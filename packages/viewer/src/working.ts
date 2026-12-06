@@ -8,5 +8,6 @@ import type { JobInfo } from './api';
 export function workingOn(job: JobInfo, name: string): string {
   if (job.building?.updating) return 'Updating the map to what was built';
   const n = job.building?.files.length ?? 0;
-  return n ? `${name} is changing the code · ${n} ${n === 1 ? 'file' : 'files'}` : `${name} is working`;
+  if (n) return `${name} is changing the code · ${n} ${n === 1 ? 'file' : 'files'}`;
+  return job.building?.acknowledged ? `${name} is making the change` : `${name} is working`;
 }

@@ -40,7 +40,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export type JobInfo = {
   kind: 'make' | 'ask'; question: string; progress: string[]; /** When it started (epoch ms; missing from older servers). */ startedAt?: number;
   /** The agent is changing the code: the files written since the question was asked, and whether the map is being updated to it. */
-  building?: { files: string[]; updating?: boolean };
+  building?: { files: string[]; acknowledged?: boolean; updating?: boolean };
 };
 export type MapPayload = {
   meta: MapMeta | null;
@@ -81,7 +81,8 @@ export const api = {
   code: (id: string, item: string, when: 'now' | 'before' = 'now') =>
     call<CodeView & { root: string }>('GET', `/api/maps/${encodeURIComponent(id)}/code?item=${encodeURIComponent(item)}${when === 'before' ? '&when=before' : ''}`),
   /** The code an answer's notes point at. */
-  answerCode: (id: string, answerId: string) => call<CodeView & { root: string }>('GET', `/api/maps/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}/code`),
+  answerCode: (id: string, answerId: string, of?: 'changed') =>
+    call<CodeView & { root: string }>('GET', `/api/maps/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}/code${of ? `?of=${of}` : ''}`),
   /** Stop the local illuminate server. Refused while Claude is working on a map. */
   stop: () => call<{ ok: true }>('POST', '/api/stop'),
 };

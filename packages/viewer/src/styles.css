@@ -666,3 +666,4 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 @media (prefers-reduced-motion: reduce) {
   .building-dot, .step.building, .step.just-built { animation: none; }
 }
+.reply-changed.failed { border-color: color-mix(in srgb, var(--dead) 45%, transparent); }

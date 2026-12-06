@@ -35,5 +35,8 @@ describe('building', () => {
     expect(workingOn({ ...job, building: { files: ['a.ts'] } }, 'Claude Code')).toBe('Claude Code is changing the code · 1 file');
     expect(workingOn({ ...job, building: { files: ['a.ts', 'b.ts'] } }, 'Codex')).toBe('Codex is changing the code · 2 files');
     expect(workingOn({ ...job, building: { files: ['a.ts'], updating: true } }, 'Claude Code')).toBe('Updating the map to what was built');
+    // After the acknowledgement of a change they asked for, before any file is written.
+    expect(workingOn({ ...job, building: { files: [], acknowledged: true } }, 'Claude Code')).toBe('Claude Code is making the change');
+    expect(workingOn({ ...job, building: { files: ['a.ts'], acknowledged: true } }, 'Claude Code')).toBe('Claude Code is changing the code · 1 file');
   });
 });

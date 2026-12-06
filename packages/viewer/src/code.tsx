@@ -132,9 +132,9 @@ export function ItemCode({ mapId, itemId, change, since, stamp, jump }: { mapId:
  * a few notes each open a whole function, and shown at once they buried a short reply. `count` is how many notes the
  * answer has; nothing is read until it's opened.
  */
-export function AnswerCode({ mapId, answerId, count, stamp }: { mapId: string; answerId: string; count: number; stamp: unknown }) {
+export function AnswerCode({ mapId, answerId, count, stamp, of }: { mapId: string; answerId: string; count: number; stamp: unknown; /** The report on a change made for the answer, not the answer itself. */ of?: 'changed' }) {
   const [open, setOpen] = useState(false);
-  const view = useCode(() => (open ? api.answerCode(mapId, answerId) : Promise.resolve(null)), [mapId, answerId, stamp, open]);
+  const view = useCode(() => (open ? api.answerCode(mapId, answerId, of) : Promise.resolve(null)), [mapId, answerId, stamp, open, of]);
   if (!count) return null;
   return (
     <>

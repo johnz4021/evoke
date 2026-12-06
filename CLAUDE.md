@@ -303,12 +303,14 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   (what is proposed is a faint shadow), With the change (what is new is solid with a "New" badge, what would go is a
   shadow), or Both (the change drawn on top, dashed: the default). When the proposals are on two or more ways through,
   each option is a view of its own, and the other option's parts are shadows. Like Before / After, nothing moves.
-  When a question asked on the map builds some of its proposals (pending when it was asked, done when it's answered,
-  `builtBetween` in `server/src/built.ts`), the answer is shown first, then, before the job ends (so the agent gets it
-  in the same turn), the session that answered updates the map to the code as it is now (`updateToBuilt`, `builtPrompt`
-  in `prompts.ts`, a patch with repair rounds like the maker's): what was built stops being proposed and cites the new
+  When a question asked on a map with proposals writes code (`writtenBetween` in `git.ts`), the answer (and the report
+  on the change) is shown first, then, before the job ends (so the agent gets it in the same turn), the session that
+  wrote the code updates the map to the code as it is now (`updateToBuilt` in `server/src/built.ts`, `builtPrompt` in
+  `prompts.ts`, a patch with repair rounds like the maker's): what was built stops being proposed and cites the new
   code, a removal becomes `removed`, and `since` is set to the commit the code was at when the question was asked, so
-  the plan becomes a map of the change with Before / After. What isn't built stays proposed; an update that can't be
+  the plan becomes a map of the change with Before / After. Claude says what it built, given every proposal and the
+  files written: what the checker sees of each is only a hint, since much of a plan can't be seen built from the code
+  (arrows between screens, a function named differently than planned, a change whose cited line is still there). What isn't built stays proposed; an update that can't be
   used leaves the map as it was. The comparison is with a commit, so uncommitted work from before the question counts
   as part of the change.
 - **Changes** (`since` and `removed` in `core/src/format.ts`, `core/src/base.ts`, `server/src/changes.ts`,
@@ -442,6 +444,13 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   working card and the question box (`working.ts`), and "Being changed" on boxes that cite a written file; a proposal
   the code just caught up with flashes once (`useJustBuilt` in `graph.tsx`). No count of proposals: a build doesn't go
   one proposal at a time. While the map is updated to what was built it says "Updating the map".
+  Asked on the map to change the code, where the agent can edit (the channel sets `agentEdits`), Claude first answers
+  with a short acknowledgement (`changesCode` on the answer; `CHANGE_ASKED` in `prompts.ts`), shown at once. While the
+  job stays open, it is then asked to make the change (`changePrompt`, `makeChange` in `server.ts`) and returns a report
+  of what it changed (`RawChangeReport`), shown under the acknowledgement in the same turn (`changed` on the answer,
+  `ChangedCard` in `panel.tsx`; its lines through `answers/<id>/code?of=changed`). Without this, Claude replied "I'll
+  build it in the terminal", the job ended, and nothing watched the build. Elsewhere (the CLI, read-only) a change is
+  still a proposed `fix`.
  Tabs learn it stopped from WebSocket close code 4000 (`STOPPED_CLOSE_CODE`), so every page must keep one
   open; they then try `window.close()` (browsers allow it only for a tab with one page of history) and otherwise say
   illuminate stopped. In the channel, a stopped page server ends any listening call (Claude is told not to listen

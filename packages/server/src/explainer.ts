@@ -61,6 +61,12 @@ export type Answer = {
    * as the other choice.
    */
   offer?: Offer | null;
+  /**
+   * They asked for a change to the code, and this answer is the acknowledgement: the agent makes the change next, and
+   * `changed` is its report once it has (`failed` when it couldn't finish). Only where the agent can edit.
+   */
+  changesCode?: boolean;
+  changed?: { concept: string; notes?: CodeNote[]; ms: number; failed?: boolean };
   cost: number;
   /** How long it took, from the question to the reply (missing on answers saved before it was kept). */
   ms?: number;
@@ -94,6 +100,8 @@ export type AnswerOptions = {
   otherMaps?: readonly { id: string; question: string }[];
   /** Answer in words from the code, drawing nothing: for a question about a different part of the app. */
   wordsOnly?: boolean;
+  /** The agent can edit (Claude Code, Codex): a change asked for is acknowledged here and made next (`changesCode`). */
+  edits?: boolean;
   /** How much a box must have inside it to open (`openable` in core); its defaults otherwise. */
   openable?: OpenableOptions;
   onProgress?: (p: Progress | { kind: 'status'; text: string }) => void;
@@ -185,7 +193,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   o.onProgress?.({ kind: 'status', text: 'Answering' });
   let read = 0;
   const res = await o.agent({
-    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly),
+    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly, !!o.edits),
     label: `Answering "${o.question}"`,
     schema: ANSWER_SCHEMA,
     cwd: o.root,
@@ -363,6 +371,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
     ...(insideArea ? { insideArea } : {}),
     ...(kind ? { kind } : {}),
     offer,
+    ...(o.edits && raw.changesCode ? { changesCode: true } : {}),
     cost: res.cost ?? 0,
     ms: Date.now() - started,
   };

@@ -10,17 +10,18 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
+import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
 import { sdkAgent, type Agent, type Progress } from './agent';
 import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
 import { headCommit, treeState, writtenBetween, type TreeState } from './git';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
-import { builtBetween, updateToBuilt, type Built } from './built';
+import { updateToBuilt } from './built';
 import { makeMap, type Status } from './maker';
 import { MAP_KINDS, type MapKind } from './kinds';
-import { areaInsideQuestion, areaInsideSection, insideQuestion, insideSection } from './prompts';
+import { areaInsideQuestion, areaInsideSection, changePrompt, insideQuestion, insideSection } from './prompts';
+import { CHANGE_REPORT_SCHEMA, RawChangeReport } from './schemas';
 import { createStore, type MapMeta, type SavedFix, type StoredMap } from './store';
 
 export type JobKind = 'make' | 'ask';
@@ -43,7 +44,12 @@ export type PageSelection = { selection: Selection; step: string | null; at: num
  * While the agent works on a question: the files it has written since the question was asked (found from the working
  * tree, since agents don't report their edits), and whether the map is now being updated to what was built.
  */
-export type Building = { files: string[]; updating?: boolean };
+export type Building = {
+  files: string[];
+  /** The reply acknowledging a change they asked for is shown, and the agent is making it now. */
+  acknowledged?: boolean;
+  updating?: boolean;
+};
 export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building };
 /** Of the boxes (or areas) of a map: which open (`openable` in core), whose inside is drawn (its map), and which are being drawn now. */
 export type InsideSet = { open: Record<string, Inside>; made: Record<string, string>; making: Record<string, string> };
@@ -80,6 +86,8 @@ export type ServerOptions = {
   viewerDir?: string;
   /** How much a box must have inside it to open (`openable` in core); its defaults otherwise. Tests use a small app. */
   openable?: OpenableOptions;
+  /** The agent can edit (the channel: Claude Code, Codex): a change asked for on the map is made, not proposed as a fix. */
+  agentEdits?: boolean;
   /** How often a map is re-checked while Claude works on a question about it (default 3 s). Tests use less. */
   recheckEvery?: number;
   /**
@@ -301,8 +309,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     broadcast({ type: 'job', mapId, job: 'ask', status: 'started', question: q, at: jobs.get(mapId)!.startedAt });
     // A map with proposals still to build: where things stand now, and the commit the code is at, so if this question
     // builds some of them the map can be updated to a map of that change (built.ts).
-    const before = check(stored.map, root);
-    const startedAt = before.summary.proposals.pending ? resolveCommit(root, 'HEAD') : null;
+    const startedAt = check(stored.map, root).summary.proposals.pending ? resolveCommit(root, 'HEAD') : null;
     const tree = treeState(root, isSecretPath);
     const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, tree); }, recheckEvery);
     ticking.unref?.();
@@ -316,7 +323,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         const otherMaps = store.list().filter((m) => m.id !== mapId).slice(0, 30).map((m) => ({ id: m.id, question: m.question }));
         const r = await answer({
           root, map: stored.map, selection, question: q, agent, session: stored.meta.explainerSession, model: o.model,
-          earlier, otherMaps, wordsOnly: opts.wordsOnly, onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
+          earlier, otherMaps, wordsOnly: opts.wordsOnly, edits: !!o.agentEdits, onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
         });
         // A saved map Claude says covers it is offered only while it is still current (fresh.ts); otherwise the
         // suggestion is a new map, which it already describes.
@@ -334,12 +341,17 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
           fixes: r.answer.fix ? withFix(latest, r.answer.fix.id, { status: 'proposed' }) : latest.fixes,
         };
         store.save(next);
-        clearInterval(ticking);
-        noteWritten(mapId, tree);
-        const shown = r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length ? publishMap(next) : recheck(mapId);
+        if (r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length) publishMap(next);
+        else recheck(mapId);
         broadcast({ type: 'answer', mapId, answer: r.answer });
-        const built = startedAt && shown ? builtBetween(before, shown) : [];
-        if (built.length) await updateBuilt(mapId, next, built, startedAt!, r.answeredIn);
+        // They asked for a change: the reply is the acknowledgement. Now the agent makes it and reports what it changed,
+        // while the job stays open, so the page keeps re-checking and showing what is being written.
+        const session = r.answer.changesCode ? await makeChange(mapId, r.answer, q, r.answeredIn) : r.answeredIn;
+        clearInterval(ticking);
+        const written = noteWritten(mapId, tree);
+        recheck(mapId);
+        // Code was written on a map with proposals: the agent updates the map to what it built.
+        if (startedAt && written.length) await updateBuilt(mapId, written, startedAt, session);
         endJob(mapId);
         broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: q, fromChat: opts.fromChat });
       } catch (err) {
@@ -351,30 +363,62 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     })();
   }
 
-  /** Tells pages what the agent is building, when that changed. */
-  function setBuilding(mapId: string, building: Building) {
+  /** Tells pages what the agent is doing to the code, when that changed. */
+  function setBuilding(mapId: string, change: Partial<Building>) {
     const job = jobs.get(mapId);
-    if (!job || JSON.stringify(job.building) === JSON.stringify(building)) return;
+    if (!job) return;
+    const building: Building = { files: [], ...job.building, ...change };
+    if (JSON.stringify(job.building) === JSON.stringify(building)) return;
     job.building = building;
     broadcast({ type: 'building', mapId, building });
   }
-  /** The files written since the question was asked (`tree`, null outside git), once some are. */
-  function noteWritten(mapId: string, tree: TreeState | null) {
+  /** The files written since the question was asked (`tree`, null outside git); pages hear once there are some. */
+  function noteWritten(mapId: string, tree: TreeState | null): string[] {
     const now = tree && treeState(root, isSecretPath);
     const files = now ? writtenBetween(tree!, now) : [];
     if (files.length) setBuilding(mapId, { files });
+    return files;
   }
 
   /**
-   * The question built some of the map's proposals: the agent that built them updates the map to the code as it is now,
-   * a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
+   * After the acknowledgement of a change they asked for: the agent makes it, then reports what it changed, which is
+   * added to the same turn of the conversation (`changed` on the answer). Returns the session that made it.
    */
-  async function updateBuilt(mapId: string, stored: StoredMap, built: Built[], since: string, session: string | null) {
-    const say = progress(mapId, 'ask');
-    setBuilding(mapId, { files: jobs.get(mapId)?.building?.files ?? [], updating: true });
-    say({ kind: 'status', text: `Updating the map to the code: ${built.length === 1 ? '1 proposed change is' : `${built.length} proposed changes are`} built` });
+  async function makeChange(mapId: string, ack: Answer, question: string, session: string | null): Promise<string | null> {
+    setBuilding(mapId, { acknowledged: true });
+    progress(mapId, 'ask')({ kind: 'status', text: 'Making the change' });
+    const started = Date.now();
+    let changed: NonNullable<Answer['changed']>;
+    let made = session;
     try {
-      const u = await updateToBuilt({ root, map: stored.map, built, since, agent, session, model: o.model, onProgress: say });
+      const res = await agent({ prompt: changePrompt(question, ack.concept), label: `Making the change asked for on the map: "${question}"`, schema: CHANGE_REPORT_SCHEMA, cwd: root, resume: session, model: o.model, onProgress: progress(mapId, 'ask') });
+      const raw = RawChangeReport.safeParse(res.output);
+      if (!raw.success) throw new Error(`the report on the change couldn't be read: ${raw.error.issues.slice(0, 3).map((i) => i.message).join('; ')}`);
+      const notes = raw.data.notes?.length ? checkNotes(root, raw.data.notes).notes : [];
+      changed = { concept: raw.data.concept, ...(notes.length ? { notes } : {}), ms: Date.now() - started };
+      made = res.sessionId;
+    } catch (err) {
+      changed = { concept: `The change wasn't finished: ${errorText(err)}`, ms: Date.now() - started, failed: true };
+    }
+    const latest = store.get(mapId);
+    const updated = { ...ack, changed };
+    if (latest) store.save({ ...latest, answers: (latest.answers ?? []).map((a) => (a.id === ack.id ? updated : a)) });
+    broadcast({ type: 'answerUpdate', mapId, answer: updated });
+    return made;
+  }
+
+  /**
+   * Code was written during a question on a map with proposals: the agent that wrote it updates the map to the code as
+   * it is now, a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
+   */
+  async function updateBuilt(mapId: string, written: string[], since: string, session: string | null) {
+    const stored = store.get(mapId);
+    if (!stored) return;
+    const say = progress(mapId, 'ask');
+    setBuilding(mapId, { updating: true });
+    say({ kind: 'status', text: 'Updating the map to the code you changed' });
+    try {
+      const u = await updateToBuilt({ root, map: stored.map, written, since, agent, session, model: o.model, onProgress: say });
       if (!u) return say({ kind: 'status', text: 'The map couldn\'t be updated, so it stays as it was' });
       const latest = store.get(mapId) ?? stored;
       const next: StoredMap = { ...latest, map: u.map, meta: { ...latest.meta, cost: latest.meta.cost + u.cost, updatedAt: new Date().toISOString() } };
@@ -595,7 +639,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       return json(res, 200, { ...view, root: root });
     }
     if (mapId && parts[2] === 'answers' && parts[3] && parts[4] === 'code' && m === 'GET') {
-      const notes = store.get(mapId)?.answers?.find((a) => a.id === parts[3])?.notes;
+      // `of=changed`: the lines the report on a change points at, rather than the answer's own.
+      const a = store.get(mapId)?.answers?.find((x) => x.id === parts[3]);
+      const notes = url.searchParams.get('of') === 'changed' ? a?.changed?.notes : a?.notes;
       if (!notes?.length) throw new HttpError(404, 'No code to show for that.');
       return json(res, 200, { ...codeForNotes(root, notes), root: root });
     }

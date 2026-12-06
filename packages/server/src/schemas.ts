@@ -66,6 +66,11 @@ export const RawAnswer = z.object({
    */
   ways: z.array(z.object({ id: z.string(), branch: Branch })).max(24).optional(),
   fix: RawFix.optional(),
+  /**
+   * Only where the agent can edit (Claude Code, Codex): they asked for a change to the code, and `concept` is the short
+   * acknowledgement. The agent is asked to make the change next, and reports what it changed (`RawChangeReport`).
+   */
+  changesCode: z.boolean().optional(),
   /** Whether Claude read any code for this answer (only labels the reply: "From the map" or "Looked in the code"). */
   readCode: z.boolean().optional(),
   /**
@@ -100,14 +105,22 @@ export const RawMapPatch = z.object({
 export type RawFix = z.output<typeof RawFix>;
 export type RawAnswer = z.output<typeof RawAnswer>;
 
+/** After making a change asked for on the map: what was changed, for the person, and the main lines it wrote. */
+export const RawChangeReport = z.object({
+  concept: z.string().min(1),
+  notes: z.array(RawNote).max(8).optional(),
+});
+
 export const MAP_SCHEMA = toSchema(WrittenMap);
 export const MAP_PATCH_SCHEMA = toSchema(RawMapPatch);
 export const ANSWER_SCHEMA = toSchema(RawAnswer);
+export const CHANGE_REPORT_SCHEMA = toSchema(RawChangeReport);
 
 /** The zod schema behind each output schema, to validate output that didn't come through structured output (the channel). */
 const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
   [MAP_SCHEMA, WrittenMap],
   [MAP_PATCH_SCHEMA, RawMapPatch],
   [ANSWER_SCHEMA, RawAnswer],
+  [CHANGE_REPORT_SCHEMA, RawChangeReport],
 ]);
 export const validatorFor = (schema: Record<string, unknown>): z.ZodType | null => VALIDATORS.get(schema) ?? null;

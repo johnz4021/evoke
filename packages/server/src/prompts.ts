@@ -1,6 +1,6 @@
 // Every prompt illuminate sends. The reader is semi-technical: they can follow a diagram but don't hold the system in
 // their head. Plain English first; code names belong in the "code" depth.
-import { settledProposals, type CheckReport, type CodeMap } from '@illuminate/core';
+import { settledProposals, type CheckReport, type ClaimCheck, type CodeMap } from '@illuminate/core';
 import { kindSection, type MapKind } from './kinds';
 
 const EVIDENCE_RULES = [
@@ -289,24 +289,53 @@ function builtViewRules(map: CodeMap): string[] {
 }
 
 /**
- * After a question on the map changed the code and built some of its proposals: update the map to the code as it is
- * now, so it reads as a map of that change (`built.ts`). Only the changes come back, like a repair round.
+ * Where the agent can edit: asked to change the code, it acknowledges first (the reply they see straight away), then is
+ * asked to make the change (`changePrompt`) and reports what it changed, so the conversation says both.
  */
-export function builtPrompt(map: CodeMap, built: readonly { id: string; what: 'box' | 'arrow'; kind: 'add' | 'change' | 'remove' }[], since: string): string {
-  const item = (b: (typeof built)[number]) => {
-    const x = b.what === 'box' ? map.nodes.find((n) => n.id === b.id) : map.edges.find((e) => e.id === b.id);
-    const did = b.kind === 'add' ? 'added' : b.kind === 'change' ? 'changed' : 'removed';
-    return `- ${b.what} ${b.id} (proposed to be ${did}; the code shows it is): ${JSON.stringify(x)}`;
-  };
+const CHANGE_ASKED = [
+  '- `changesCode`: if they ask you to change the code (build what is proposed on this map, fix something, add or remove something), set `"changesCode": true` and make `concept` a short acknowledgement: what you are about to change, in a sentence or a few bullets ("On it: …"). Don\'t change anything yet, and don\'t say you will do it somewhere else: submit this first. You are asked to make the change next, here, and to report what you changed; they watch the map update as you work. Don\'t set it for questions about a change they haven\'t asked you to make (draw those as proposals).',
+];
+
+/** After the acknowledgement: make the change asked for, then report what was changed. */
+export function changePrompt(question: string, acknowledged: string): string {
   return [
-    'The code changed while you worked on that, and this map planned the change. These proposals on it are built now:',
-    ...built.map(item),
+    `Now make the change they asked for on the map ("${question}"), as you acknowledged:`,
     '',
-    `Update the map to the code as it is now, so it shows the change that was made. A program compares the code with commit ${since.slice(0, 12)} (the code before this question) and marks what is new, changed or gone itself; that is set on the map for you.`,
-    '- Something added: drop `proposed`, and cite the code as it is now (`file`, `line`, `text`, and the function as `symbol` for a box). If it was built differently from the plan, draw it as it was built.',
-    '- Something changed: drop `proposed`, cite the code as it is now, and give a box `before` and `after`.',
-    '- Something removed: drop `proposed` and set `"removed": true`. Keep citing the code as it was at that commit.',
-    '- If what was built includes steps the plan didn\'t have and they belong in this flow, add them. Leave proposals that aren\'t built yet as they are.',
+    acknowledged,
+    '',
+    'Change the code as you normally would. The person watches the map while you work: it is checked against the code as files change, so there is nothing to tell illuminate along the way.',
+    '',
+    'When you are done, return a report for them: `concept` says what you changed, in plain words, as short Markdown (a few bullets at most, no code), and anything they should know (something you didn\'t do, a test that fails, a step left for them). `notes` may point at the main lines you wrote: `file`, `line`, the exact `text` on that line, and a sentence on what it does. If you couldn\'t make the change, say why in `concept`.',
+  ].join('\n');
+}
+
+/**
+ * After a question on the map changed the code: update the map to the code as it is now, so it reads as a map of that
+ * change (`built.ts`). The agent says what it built: the checker's view of each proposal is only a hint, since much of
+ * a plan can't be seen built from the code (an arrow between screens, a function named differently than planned). Only
+ * the changes come back, like a repair round.
+ */
+export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly string[], since: string): string {
+  const seen = (c: ClaimCheck | undefined) =>
+    c?.proposal?.state === 'done' ? 'the code looks like it has it' : c?.reasons.length ? `the program can't see it built: ${c.reasons[0]}` : 'the program can\'t see it built';
+  const item = (what: 'box' | 'arrow', x: { id: string; proposed?: { kind: string } }, c: ClaimCheck | undefined) =>
+    `- ${what} ${x.id} (proposed to be ${x.proposed!.kind === 'add' ? 'added' : x.proposed!.kind === 'change' ? 'changed' : 'removed'}; ${seen(c)}): ${JSON.stringify(x)}`;
+  const proposals = [
+    ...map.nodes.filter((n) => n.proposed).map((n) => item('box', n, report.nodes[n.id])),
+    ...map.edges.filter((e) => e.proposed).map((e) => item('arrow', e, report.edges[e.id])),
+  ];
+  return [
+    'You changed the code, and this map planned a change. These are its proposals:',
+    ...proposals,
+    '',
+    `Files written while you worked: ${written.length ? written.join(', ') : 'none found'}.`,
+    '',
+    `Update the map to the code as it is now, so it shows the change that was made. You know what you built; what the program says about each proposal is only a hint. A program compares the code with commit ${since.slice(0, 12)} (the code before this question) and marks what is new, changed or gone itself; that is set on the map for you.`,
+    '- Something you added: drop `proposed`, and cite the code as it is now (`file`, `line`, `text`, and the function as `symbol` for a box). If you built it differently from the plan, draw it as you built it (rename it, change its symbol, split or merge boxes).',
+    '- Something you changed: drop `proposed`, cite the code as it is now, and give a box `before` and `after`.',
+    '- Something you removed: drop `proposed` and set `"removed": true`. Keep citing the code as it was at that commit.',
+    '- An arrow you built: drop `proposed`, and cite the line that makes it happen now.',
+    '- Steps you built that the plan didn\'t have, if they belong in this flow: add them. Proposals you didn\'t build stay as they are.',
     ...builtViewRules(map),
     '',
     // How a map of a change cites, marks removals and words its boxes; not its heading, `since`, the whole-flow or walkthrough rules.
@@ -395,6 +424,8 @@ export function answerPrompt(
   earlier: readonly EarlierTurn[] = [],
   otherMaps: readonly { id: string; question: string }[] = [],
   wordsOnly = false,
+  /** The agent can edit (Claude Code, Codex): a change they ask for is made, after a short acknowledgement. */
+  edits = false,
 ): string {
   return [
     'You answer questions about a code map for someone semi-technical. You have Read, Grep and Glob on the repo.',
@@ -425,7 +456,7 @@ export function answerPrompt(
       '- `add`: more detail drawn on this map (new areas, nodes, edges or absences with evidence; see Drawing on this map below; ids must be new), only when it belongs to the flow this map follows and seeing it drawn helps answer the question. More detail on something already on the map (between two steps, a case it doesn\'t show, a step or two inside a box) is drawn here, not as a map of its own. A fact you can say in words stays in words. Connect new boxes to existing ones with arrows where the code really connects them.',
       '- `ways`: when the answer is another way through what the map shows (a kind of user or a role, a case or an input, an error path), draw it as a way through (see Ways through): new boxes and arrows on it carry its `branch`, and boxes and arrows already on the map that it passes through go in `ways` as `{ "id": "<its id>", "branch": "<the same name>" }`. What every way shares carries none. If the map already names other ways, use their names where yours is the same way. They can switch each way on and off, so name it the way they would ("Admin", "Payment fails").',
       '- `propose`: if they ask what a change would look like, how you would do something, or for a plan, without asking you to make it, draw it as proposals (see Proposals). New boxes and arrows go in `add` with `proposed`; for a box or arrow already on the map that would change or go, put `{ "id": "<its id>", "proposed": { "kind": "change" | "remove", "note": "…" } }` in `propose`. Say in the answer what the proposal is; nothing is edited.',
-      '- `fix`: only if they ask you to make a change. You can\'t edit, so propose one: illuminate shows it to them on the map, and if they approve, applies exactly your edits and re-checks the map. Describe it as a proposal waiting for their approval, never as something for them to apply by hand. `summary` in plain words; `edits` as exact replacements (`find` copied exactly from the file, occurring once; `replace` is the new text); `creates` for new files. If the fix creates a connection between two boxes, fill `connects` with `from`, `to`, a short `label`, and `evidenceFile` + `evidenceText` (text that will appear in the new code). Keep fixes small and in the style of the surrounding code.',
+      ...(edits ? CHANGE_ASKED : ['- `fix`: only if they ask you to make a change. You can\'t edit, so propose one: illuminate shows it to them on the map, and if they approve, applies exactly your edits and re-checks the map. Describe it as a proposal waiting for their approval, never as something for them to apply by hand. `summary` in plain words; `edits` as exact replacements (`find` copied exactly from the file, occurring once; `replace` is the new text); `creates` for new files. If the fix creates a connection between two boxes, fill `connects` with `from`, `to`, a short `label`, and `evidenceFile` + `evidenceText` (text that will appear in the new code). Keep fixes small and in the style of the surrounding code.']),
       '- `screens`: when the question is about what the person sees at a step ("what does this look like?", "where is that button?"), put `{ "node": "<box id>", "screen": { … } }` here, for a box already on the map or one in `add` (see Screens below). A wireframe can only use a page already in the map\'s `pages`; when the map has no page for it, a sketch of the component will do.',
       '- `suggest`: a map of its own, when one would show it better than words or a few boxes added here: a different part of the app that this map doesn\'t touch, or everything inside one box or area as a whole ("walk me through X", "what happens inside X", "what does the person go through in here"). Give `question` and a `title` of 3 to 6 plain words naming it (shown on its button, like "How the update check works"): `question`, for a different part of the app, their question in their own words, filling in only what it needs to make sense on its own (don\'t narrow it); for an inside, what happens inside it. Put the box\'s id in `box` (or the area\'s in `area`) when it is the inside of one on this map. If one of the other maps above already covers it, put that map\'s id in `existingMap`. For a map of its own that carries on from this one or goes deeper into part of it, put the ids of the boxes on this map where it starts, ends or goes deeper in `near`, so the two maps link to each other. Set `kind` to the kind of map that would show it best: `flow` (the usual map of steps across areas), `journey` (what a person sees and does, screen by screen) or `timeline` (parties taking turns, where the order between them is the point). It comes under your answer as a suggestion they can take up, so still answer the question in `concept` as well as you can. It shows as a button under your answer, so do not point to it, or to other maps, in `concept`. When they ask for a new or separate map, always suggest one.',
       '',

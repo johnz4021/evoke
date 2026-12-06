@@ -263,8 +263,8 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
 
         {job?.kind === 'ask' && (
           <article className="turn">
-            {/* Updating the map comes after the reply to this question, which is already above: no second question. */}
-            {!job.building?.updating && <You question={job.question} />}
+            {/* Making a change and updating the map come after the reply to this question, already above: no second question. */}
+            {!job.building?.updating && !job.building?.acknowledged && <You question={job.question} />}
             <Card eyebrow={<>{workingOn(job, s.agent.name)} · <Elapsed since={job.startedAt} /></>} tone="ai" className={cls(job.building && 'building')}>
               {job.building && !job.building.updating && job.building.files.length > 0 && <WrittenFiles files={job.building.files} />}
               <Progress lines={job.progress} working />
@@ -370,10 +370,25 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
         </section>
       )}
       {fix && <FixCard fix={fix} map={map} onApprove={() => onFix(fix.proposal.id, 'approve')} onReject={() => onFix(fix.proposal.id, 'reject')} onUndo={() => onFix(fix.proposal.id, 'undo')} />}
+      {a.changed && <ChangedCard answer={a} mapId={s.mapId} stamp={s.report} />}
       {fixProblems.length > 0 && (
         <Card eyebrow="The proposed fix can't be applied" tone="dead"><ul className="problems">{fixProblems.map((x) => <li key={x}>{x.replace('The proposed fix can\'t be applied: ', '')}</li>)}</ul><p className="muted small">Ask again, or ask for a smaller change.</p></Card>
       )}
     </article>
+  );
+}
+
+/** After the acknowledgement of a change they asked for: what the agent changed, once it has (or why it stopped). */
+function ChangedCard({ answer: a, mapId, stamp }: { answer: Answer; mapId: string; stamp: unknown }) {
+  const c = a.changed!;
+  return (
+    <section className={cls('card', 'reply', 'reply-changed', c.failed && 'failed')}>
+      <div className="reply-meta">
+        <span>{c.failed ? 'The change wasn’t finished' : 'Changed the code'}<span title="From the acknowledgement to the report"> · {duration(c.ms)}</span></span>
+      </div>
+      <Markdown text={c.concept} className="depth-text" />
+      {(c.notes ?? []).length > 0 && <AnswerCode mapId={mapId} answerId={a.id} count={c.notes!.length} stamp={stamp} of="changed" />}
+    </section>
   );
 }
 

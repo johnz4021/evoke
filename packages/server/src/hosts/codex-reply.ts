@@ -50,5 +50,7 @@ export function chatReply(root: string, a: Answer): string {
     if (view.missing) parts.push(`_${view.missing} of the lines it points at aren't in the code any more, so they're left out._`);
   }
   if (a.fix) parts.push('A fix is proposed on the map: approve or reject it there.');
+  // A change they asked for: the acknowledgement above, then what was changed.
+  if (a.changed) parts.push(a.changed.concept.trim());
   return parts.join('\n\n');
 }

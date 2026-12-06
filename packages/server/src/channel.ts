@@ -118,6 +118,8 @@ export function createChannel(o: ChannelOptions) {
         root,
         port: o.port ?? PORT,
         agent: bridge.agent,
+        // The person's own agent session does the work, and it can edit: a change asked for on the map is made there.
+        agentEdits: true,
         page: host().settings().page,
         // Stop, or closing the last tab, stops the page's server. The MCP server itself stays connected, so the next
         // illuminate tool call starts a new page server.
@@ -140,7 +142,7 @@ export function createChannel(o: ChannelOptions) {
       claims: e.report.summary.claims,
       hidden: Object.entries(e.report.screens ?? {}).filter(([, c]) => c.status !== 'confirmed').map(([id, c]) => `${id} (${c.reasons.join('; ')})`),
     });
-    if (e.type === 'answer') lastAnswer.set(e.mapId, e.answer);
+    if (e.type === 'answer' || e.type === 'answerUpdate') lastAnswer.set(e.mapId, e.answer);
     if (e.type !== 'job' || e.status === 'started') return;
     const h = host();
     let message: string;
