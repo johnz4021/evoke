@@ -106,7 +106,7 @@ export function requestText(r: BridgeRequest): string {
   return [
     `## illuminate request ${r.id}: ${r.label}`,
     '',
-    `When you're done, call illuminate_submit with request_id "${r.id}" and \`output\`: a JSON object matching the schema at the end. Don't edit any files.`,
+    `When you're done, call illuminate_submit with request_id "${r.id}" and \`output\`: a JSON object matching the schema at the end.`,
     r.tools.length ? '' : 'Answer from what is in this request alone. Don\'t read the code for this one.',
     r.continues ? 'This follows on from your earlier work for illuminate in this conversation.' : '',
     '',

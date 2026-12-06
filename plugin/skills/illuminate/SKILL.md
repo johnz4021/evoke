@@ -16,7 +16,7 @@ and ask about it, and approve fixes that illuminate applies and re-checks.
   get triggered".
 - The user is about to change code they don't understand yet and wants to see it first.
 - The user asks how a change would look before it's made ("how would we add…", "plan this"): the map shows the code as
-  it is, with the proposal drawn on top. Once the change is built, reopening the map shows which parts are done.
+  it is, with the proposal drawn on top. As the change is built, the map shows which parts are done.
 - The user asks what a change did ("what did you just change?", "what did the last commit do?"): the map shows the
   code as it is now, with what is new, different or gone since a commit marked on it.
 - The user asks what someone sees or goes through in the app (a user journey): the map follows the screens, each tied
@@ -47,8 +47,7 @@ then `illuminate_submit` your output. Keep going while results hold another requ
 `illuminate_listen` and leave it running: it moves to the background, and returns with a request when the user asks
 something on the map. Do it, submit it, and call `illuminate_listen` again. If it returns saying nothing was asked yet,
 call it again without mentioning it; if it says illuminate stopped listening, don't. If the user says "listen to
-illuminate", call `illuminate_listen`. Don't edit files while working on a request, and keep what you say in the terminal to a
-sentence or two: the map does the explaining. `illuminate_open` opens saved maps.
+illuminate", call `illuminate_listen`. Keep what you say in the terminal to a sentence or two: the map does the explaining. `illuminate_open` opens saved maps.
 
 **In Codex with the illuminate MCP server** (you have `illuminate_map` and `illuminate_ask` tools, and no
 `illuminate_listen`): read the current chat UUID using `printenv CODEX_THREAD_ID`. If available, pass it as

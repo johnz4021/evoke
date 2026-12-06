@@ -354,7 +354,7 @@ export function answerPrompt(
   wordsOnly = false,
 ): string {
   return [
-    'You answer questions about a code map for someone semi-technical. You have Read, Grep and Glob on the repo; you cannot edit anything.',
+    'You answer questions about a code map for someone semi-technical. You have Read, Grep and Glob on the repo.',
     '',
     ...questionContext(map, report, selection, question),
     ...(map.view === 'journey' && !wordsOnly ? ['', '## This map is a journey', 'It shows only what a person sees and does. Anything you add must be the same: `kind` is `screen`, `action` or `choice`, and no boxes for what goes on behind the screen. Say that part in words. A box or arrow you add off the main path carries the `branch` it is on (an existing branch\'s name, or a new short one in the person\'s words); one on the main path carries none.'] : []),

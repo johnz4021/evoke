@@ -246,6 +246,28 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
     [],
   );
 
+  // Coming back to the tab, the map is checked against the code again: it may have changed meanwhile (the agent, an
+  // editor, a commit). Code only, no model, and nothing moves unless the result did.
+  const ready = s.phase === 'ready';
+  useEffect(() => {
+    if (!ready) return;
+    let checking = false; // coming back fires both events
+    const onBack = () => {
+      if (document.visibilityState !== 'visible' || checking) return;
+      checking = true;
+      api.recheck(mapId).then(
+        (p) => dispatch({ type: 'event', event: { type: 'map', mapId, ...p } }),
+        () => {},
+      ).finally(() => { checking = false; });
+    };
+    document.addEventListener('visibilitychange', onBack);
+    window.addEventListener('focus', onBack);
+    return () => {
+      document.removeEventListener('visibilitychange', onBack);
+      window.removeEventListener('focus', onBack);
+    };
+  }, [mapId, ready]);
+
   // When questions are asked in the agent's chat (Codex), the page tells illuminate what is selected and which
   // walkthrough stop is on screen, a moment after it changes, so a question asked there is about it.
   const tourStep = s.map && s.tour !== null ? s.map.tour[s.tour]?.title ?? null : null;

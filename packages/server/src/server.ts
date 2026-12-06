@@ -73,6 +73,8 @@ export type ServerOptions = {
   viewerDir?: string;
   /** How much a box must have inside it to open (`openable` in core); its defaults otherwise. Tests use a small app. */
   openable?: OpenableOptions;
+  /** How often a map is re-checked while Claude works on a question about it (default 3 s). Tests use less. */
+  recheckEvery?: number;
   /**
    * Stop on its own when nobody is looking: no illuminate tab open and no job running, for `afterLastTabMs` (default 30 s,
    * long enough for a reload) once a tab has connected, or `beforeFirstTabMs` (default 10 min) if none ever has.
@@ -220,11 +222,30 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const stored = store.get(mapId);
     if (stored) broadcast({ type: 'insides', mapId, insides: insidesOf(stored) });
   };
+  // The report last sent to pages for each map, so a re-check that finds nothing new sends nothing.
+  const sent = new Map<string, string>();
   const publishMap = (stored: StoredMap) => {
     const report = check(stored.map, root);
+    sent.set(stored.meta.id, JSON.stringify([stored.map, report]));
     broadcast({ type: 'map', mapId: stored.meta.id, meta: stored.meta, map: stored.map, report, insides: insidesOf(stored) });
     return report;
   };
+  /**
+   * Checks a map against the code as it is now and tells pages only if that changed the result: the code may have
+   * changed since (the agent working on a question, the person editing, a commit). Code only, no model.
+   */
+  const recheck = (mapId: string): CheckReport | null => {
+    const stored = store.get(mapId);
+    if (!stored) return null;
+    const report = check(stored.map, root);
+    const now = JSON.stringify([stored.map, report]);
+    if (sent.get(mapId) === now) return report;
+    sent.set(mapId, now);
+    broadcast({ type: 'map', mapId, meta: stored.meta, map: stored.map, report, insides: insidesOf(stored) });
+    return report;
+  };
+  // While Claude works on a question it may change the code, so the map is re-checked every few seconds until it's done.
+  const recheckEvery = o.recheckEvery ?? 3000;
   const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
   function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null): string {
@@ -271,6 +292,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (!q) throw new HttpError(400, 'Ask a question.');
     jobs.set(mapId, { kind: 'ask', question: q, progress: [], startedAt: Date.now() });
     broadcast({ type: 'job', mapId, job: 'ask', status: 'started', question: q, at: jobs.get(mapId)!.startedAt });
+    const ticking = setInterval(() => recheck(mapId), recheckEvery);
+    ticking.unref?.();
     void (async () => {
       try {
         // The conversation so far (the last few turns), so a follow-up can lean on what was just said.
@@ -300,11 +323,15 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         };
         store.save(next);
         endJob(mapId);
+        clearInterval(ticking);
         if (r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length) publishMap(next);
+        else recheck(mapId);
         broadcast({ type: 'answer', mapId, answer: r.answer });
         broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: q, fromChat: opts.fromChat });
       } catch (err) {
+        clearInterval(ticking);
         endJob(mapId);
+        recheck(mapId);
         broadcast({ type: 'job', mapId, job: 'ask', status: 'failed', question: q, error: errorText(err) });
       }
     })();
@@ -476,7 +503,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         if (job || failures.has(mapId)) return json(res, 200, { meta: null, map: null, report: null, job, failure: failures.get(mapId) ?? null, answers: [], agent: page });
         throw new HttpError(404, 'No such map.');
       }
-      return json(res, 200, { ...stored, report: check(stored.map, root), insides: insidesOf(stored), job, failure: null, answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
+      const report = check(stored.map, root);
+      sent.set(mapId, JSON.stringify([stored.map, report]));
+      return json(res, 200, { ...stored, report, insides: insidesOf(stored), job, failure: null, answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
     }
     // Go inside a box or an area: the map of its inside, made now unless it's drawn or being drawn already (then it is
     // that one, whatever was asked). Only what the code finds has enough inside it opens (`openable` in core). The
@@ -540,9 +569,12 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       return json(res, 202, { ok: true });
     }
     if (mapId && parts[2] === 'recheck' && m === 'POST') {
+      // The page that asked gets the result whatever was sent before (another tab may have seen it first); the other
+      // pages hear only if it changed.
+      const report = recheck(mapId);
       const stored = store.get(mapId);
-      if (!stored) throw new HttpError(404, 'No such map.');
-      return json(res, 200, { report: publishMap(stored) });
+      if (!stored || !report) throw new HttpError(404, 'No such map.');
+      return json(res, 200, { meta: stored.meta, map: stored.map, report, insides: insidesOf(stored) });
     }
     if (mapId && parts[2] === 'fixes' && parts[3] && m === 'POST') {
       const fixId = parts[3];

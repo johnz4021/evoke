@@ -66,6 +66,8 @@ export const api = {
     call<{ id?: string; ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}/offer`, { choice }),
   /** What is selected on this page and the walkthrough stop on screen, for questions asked in the agent's chat. */
   selection: (id: string, selection: Selection, step: string | null) => call<{ ok: true }>('PUT', `/api/maps/${encodeURIComponent(id)}/selection`, { selection, step }),
+  /** Check the map against the code as it is now (code only, no model). */
+  recheck: (id: string) => call<{ meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }>('POST', `/api/maps/${encodeURIComponent(id)}/recheck`),
   ask: (id: string, question: string, selection: Selection) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/ask`, { question, selection }),
   approve: (id: string, fixId: string) =>
     call<{ edgeId: string | null; closed: string[]; files: string[] }>('POST', `/api/maps/${encodeURIComponent(id)}/fixes/${encodeURIComponent(fixId)}/approve`),
