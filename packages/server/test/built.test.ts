@@ -1,0 +1,192 @@
+// A map of a plan becomes a map of the change once a question on it builds some of the plan: the agent that built it
+// updates the map to the code as it is now, and the checker marks what is new, changed or gone since the commit the
+// code was at before the question. What isn't built yet stays proposed.
+import { execFileSync } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { afterEach, describe, expect, it } from 'vitest';
+import { check, parseMap, type CodeMap } from '@illuminate/core';
+import { builtBetween, updateToBuilt } from '../src/built';
+import { builtPrompt } from '../src/prompts';
+import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
+import { CARE_MAP, cleanup, copyCareApp, scriptedAgent, waitFor } from './helpers';
+
+const git = (dir: string, ...args: string[]) =>
+  execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: dir, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+
+const AREA = CARE_MAP.nodes.find((n: any) => n.id === 'u1').area;
+const LISTENER_FILE = 'src/automations/listeners.ts';
+const LISTENER_BOX = { id: 'pl', area: AREA, name: 'Listen for conversions', symbol: `${LISTENER_FILE}#onConverted`, proposed: { kind: 'add', note: 'Run the rules right away.' } };
+const LISTENER_ARROWS = [
+  { id: 'p1', from: 's4', to: 'pl', kind: 'then', label: 'is heard by', proposed: { kind: 'add' } }, // a `then` arrow can't be seen built
+  { id: 'p2', from: 'pl', to: 'u1', kind: 'calls', label: 'runs the rules', proposed: { kind: 'add' } },
+];
+const PLAN = { ...structuredClone(CARE_MAP), nodes: [...CARE_MAP.nodes, LISTENER_BOX], edges: [...CARE_MAP.edges, ...LISTENER_ARROWS] };
+/** What building the plan writes. */
+const build = (root: string) =>
+  writeFileSync(join(root, LISTENER_FILE), "import { evaluateRules } from './evaluate';\nexport function onConverted({ patientId }: { patientId: string }) {\n  return evaluateRules({ patientId });\n}\n");
+/** What the agent sends back: the built box and arrow, no longer proposed, citing the code it wrote. */
+const UPDATE = {
+  nodes: [{ ...LISTENER_BOX, proposed: undefined, evidence: [{ file: LISTENER_FILE, line: 2, text: 'export function onConverted' }] }],
+  edges: [{ ...LISTENER_ARROWS[1], proposed: undefined, evidence: [{ file: LISTENER_FILE, line: 3, text: 'evaluateRules(' }] }],
+};
+
+/** The care app committed, so there is a commit to compare with. */
+function committedApp(): { root: string; first: string } {
+  const root = copyCareApp();
+  git(root, 'init', '-q');
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '-m', 'the care app');
+  return { root, first: git(root, 'rev-parse', 'HEAD') };
+}
+const plan = (): CodeMap => {
+  const r = parseMap(PLAN);
+  if (!r.ok) throw new Error(r.problems.join('\n'));
+  return r.map;
+};
+
+let server: IlluminateServer | null = null;
+let ws: WebSocket | null = null;
+afterEach(async () => {
+  ws?.close();
+  await server?.close();
+  server = ws = null;
+  cleanup();
+});
+
+describe('what a question built', () => {
+  it('is each proposal that was pending before and is done now', () => {
+    const { root } = committedApp();
+    const before = check(plan(), root);
+    build(root);
+    const after = check(plan(), root);
+    expect(builtBetween(before, after)).toEqual([{ id: 'pl', what: 'box', kind: 'add' }, { id: 'p2', what: 'arrow', kind: 'add' }]);
+    expect(builtBetween(after, after)).toEqual([]);
+  });
+});
+
+describe('updating a map to what was built', () => {
+  it('drops the built proposals, cites the new code, and compares with the commit from before', async () => {
+    const { root, first } = committedApp();
+    const map = plan();
+    const before = check(map, root);
+    build(root);
+    const built = builtBetween(before, check(map, root));
+    const agent = scriptedAgent([() => UPDATE]);
+    const u = await updateToBuilt({ root, map, built, since: first, agent, session: 'session-answer' });
+    expect(u).not.toBeNull();
+    expect(u!.map.since).toBe(first);
+    expect(u!.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
+    expect(u!.report.nodes.pl!.proposal).toBeUndefined();
+    expect(u!.report.edges.p2).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
+    expect(u!.report.edges.p1).toMatchObject({ status: 'proposed', proposal: { kind: 'add', state: 'pending' } }); // not built: stays a proposal
+    expect(u!.report.nodes.s4!.change).toBeUndefined(); // unchanged steps stay unmarked
+    expect(u!.report.summary.unconfirmed).toBe(0);
+
+    const req = agent.calls[0]!;
+    expect(req.resume).toBe('session-answer'); // the session that built it, which knows what it did
+    expect(req.prompt).toContain('- box pl (proposed to be added; the code shows it is)');
+    expect(req.prompt).toContain('- arrow p2 (proposed to be added; the code shows it is)');
+    expect(req.prompt).not.toContain('arrow p1');
+    expect(req.prompt).toContain(`commit ${first.slice(0, 12)}`);
+    expect(req.prompt).toContain('`"removed": true`');
+    expect(req.prompt).toContain('`nameBefore`');
+    expect(req.prompt).not.toContain('Set `"since"`'); // the program sets it
+  });
+
+  it('sends back what does not check out, and keeps the map as it was if nothing can be used', async () => {
+    const { root, first } = committedApp();
+    const map = plan();
+    const before = check(map, root);
+    build(root);
+    const built = builtBetween(before, check(map, root));
+
+    const wrongLine = { nodes: [{ ...UPDATE.nodes[0], evidence: [{ file: LISTENER_FILE, line: 2, text: 'export function nope' }] }] };
+    const fixed = scriptedAgent([() => wrongLine, () => UPDATE]);
+    const u = await updateToBuilt({ root, map, built, since: first, agent: fixed, session: null });
+    expect(fixed.calls).toHaveLength(2);
+    expect(fixed.calls[1]!.prompt).toContain('- box pl:');
+    expect(u!.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
+
+    const unreadable = scriptedAgent([() => ({ nodes: 'no' }), () => ({ nodes: 'no' }), () => ({ nodes: 'no' })]);
+    expect(await updateToBuilt({ root, map, built, since: first, agent: unreadable, session: null })).toBeNull();
+  });
+});
+
+describe('the update keeps the kind of map', () => {
+  const built = [{ id: 'pl', what: 'box' as const, kind: 'add' as const }];
+  it('a journey stays what a person sees, with branches', () => {
+    const p = builtPrompt({ ...plan(), view: 'journey' }, built, 'a'.repeat(40));
+    expect(p).toContain('## This map is a journey');
+    expect(p).toContain('`kind` is `screen`, `action` or `choice`');
+    expect(p).toContain('`branch`');
+    expect(p).not.toContain('## This map is a timeline');
+  });
+  it('a timeline keeps a lane per party', () => {
+    const p = builtPrompt({ ...plan(), view: 'timeline' }, built, 'a'.repeat(40));
+    expect(p).toContain('## This map is a timeline');
+    expect(p).toContain('goes in the area of the party that does it');
+    expect(p).not.toContain('## This map is a journey');
+  });
+  it('a flow map gets neither', () => {
+    const p = builtPrompt(plan(), built, 'a'.repeat(40));
+    expect(p).not.toContain('## This map is a');
+  });
+});
+
+describe('a question on the map that builds part of its plan', () => {
+  it('shows the answer, then updates the map to a map of the change before the job ends', async () => {
+    const { root, first } = committedApp();
+    const agent = scriptedAgent([
+      () => PLAN,
+      () => { build(root); return { concept: 'Added the listener.', refs: ['pl'] }; }, // Claude builds it as part of the turn
+      () => UPDATE,
+    ]);
+    server = await startServer({ root, port: 0, agent, viewerDir: join(root, 'no-viewer'), recheckEvery: 60_000 });
+    const s = server;
+    const events: ServerEvent[] = [];
+    ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws?t=${s.token}`);
+    ws.on('message', (d) => events.push(JSON.parse(String(d))));
+    await new Promise((r) => ws!.once('open', r));
+    const api = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${s.url}${path}`, { method, headers: { 'x-illuminate-token': s.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+      return (await res.json()) as any;
+    };
+    const { id } = await api('POST', '/api/maps', { question: 'How would we run the rules right away?' });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'make' && e.status === 'done'));
+
+    await api('POST', `/api/maps/${id}/ask`, { question: 'Build it', selection: {} });
+    const done = await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    const answered = events.findIndex((e) => e.type === 'answer');
+    const updated = events.findIndex((e) => e.type === 'map' && e.map.since === first);
+    expect(answered).toBeGreaterThanOrEqual(0);
+    expect(updated).toBeGreaterThan(answered); // the reply first, then the map catches up
+    expect(updated).toBeLessThan(events.indexOf(done)); // before the job ends, so the agent gets it in the same turn
+    expect(agent.calls[2]!.resume).toBe('session-2');
+    expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toEqual(
+      expect.arrayContaining(['Updating the map to the code: 2 proposed changes are built', expect.stringMatching(/^Updated: \d+ of \d+ claims confirmed$/)]),
+    );
+
+    const saved = await api('GET', `/api/maps/${id}`);
+    expect(saved.map.since).toBe(first);
+    expect(saved.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
+    expect(saved.report.summary.proposals).toEqual({ pending: 1, done: 0 });
+  });
+
+  it('leaves the map alone when nothing proposed was built', async () => {
+    const { root } = committedApp();
+    const agent = scriptedAgent([() => PLAN, () => ({ concept: 'It would add a listener.', refs: ['pl'] })]);
+    server = await startServer({ root, port: 0, agent, viewerDir: join(root, 'no-viewer') });
+    const s = server;
+    const call = async (method: string, path: string, body?: unknown) =>
+      (await (await fetch(`${s.url}${path}`, { method, headers: { 'x-illuminate-token': s.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json()) as any;
+    const { id } = await call('POST', '/api/maps', { question: 'How would we run the rules right away?' });
+    await waitFor(async () => (await call('GET', `/api/maps/${id}`)).map);
+    await call('POST', `/api/maps/${id}/ask`, { question: 'What would change?', selection: {} });
+    await waitFor(async () => ((await call('GET', `/api/maps/${id}`)).answers.length ? true : null));
+    await waitFor(async () => ((await call('GET', `/api/maps/${id}`)).job ? null : true));
+    expect(agent.calls).toHaveLength(2); // no update request
+    expect((await call('GET', `/api/maps/${id}`)).map.since).toBeUndefined();
+  });
+});

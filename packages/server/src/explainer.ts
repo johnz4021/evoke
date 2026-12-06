@@ -170,7 +170,8 @@ function statusOf(report: CheckReport, id: string): RefStatus['status'] {
   return c ? c.status : 'unknown';
 }
 
-export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: CodeMap; report: CheckReport; sessionId: string | null }> {
+/** `answeredIn`: the session this answer ran in, for work that follows on from it (updating the map to what it built). */
+export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: CodeMap; report: CheckReport; sessionId: string | null; answeredIn: string | null }> {
   const before = check(o.map, o.root);
   const selection = selectionLines(o.map, o.selection);
   // What their own words say wins over Claude's: a kind of map they named, or asking for a map of its own.
@@ -365,5 +366,5 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
     cost: res.cost ?? 0,
     ms: Date.now() - started,
   };
-  return { answer: result, map, report, sessionId: o.session };
+  return { answer: result, map, report, sessionId: o.session, answeredIn: res.sessionId };
 }

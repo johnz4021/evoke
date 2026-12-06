@@ -10,13 +10,14 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
+import { QUESTION_MAX, capturePaths, check, resolveCommit, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
 import { sdkAgent, type Agent, type Progress } from './agent';
 import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
 import { headCommit } from './git';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
+import { builtBetween, updateToBuilt, type Built } from './built';
 import { makeMap, type Status } from './maker';
 import { MAP_KINDS, type MapKind } from './kinds';
 import { areaInsideQuestion, areaInsideSection, insideQuestion, insideSection } from './prompts';
@@ -292,6 +293,10 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (!q) throw new HttpError(400, 'Ask a question.');
     jobs.set(mapId, { kind: 'ask', question: q, progress: [], startedAt: Date.now() });
     broadcast({ type: 'job', mapId, job: 'ask', status: 'started', question: q, at: jobs.get(mapId)!.startedAt });
+    // A map with proposals still to build: where things stand now, and the commit the code is at, so if this question
+    // builds some of them the map can be updated to a map of that change (built.ts).
+    const before = check(stored.map, root);
+    const startedAt = before.summary.proposals.pending ? resolveCommit(root, 'HEAD') : null;
     const ticking = setInterval(() => recheck(mapId), recheckEvery);
     ticking.unref?.();
     void (async () => {
@@ -322,11 +327,12 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
           fixes: r.answer.fix ? withFix(latest, r.answer.fix.id, { status: 'proposed' }) : latest.fixes,
         };
         store.save(next);
-        endJob(mapId);
         clearInterval(ticking);
-        if (r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length) publishMap(next);
-        else recheck(mapId);
+        const shown = r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length ? publishMap(next) : recheck(mapId);
         broadcast({ type: 'answer', mapId, answer: r.answer });
+        const built = startedAt && shown ? builtBetween(before, shown) : [];
+        if (built.length) await updateBuilt(mapId, next, built, startedAt!, r.answeredIn);
+        endJob(mapId);
         broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: q, fromChat: opts.fromChat });
       } catch (err) {
         clearInterval(ticking);
@@ -335,6 +341,26 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         broadcast({ type: 'job', mapId, job: 'ask', status: 'failed', question: q, error: errorText(err) });
       }
     })();
+  }
+
+  /**
+   * The question built some of the map's proposals: the agent that built them updates the map to the code as it is now,
+   * a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
+   */
+  async function updateBuilt(mapId: string, stored: StoredMap, built: Built[], since: string, session: string | null) {
+    const say = progress(mapId, 'ask');
+    say({ kind: 'status', text: `Updating the map to the code: ${built.length === 1 ? '1 proposed change is' : `${built.length} proposed changes are`} built` });
+    try {
+      const u = await updateToBuilt({ root, map: stored.map, built, since, agent, session, model: o.model, onProgress: say });
+      if (!u) return say({ kind: 'status', text: 'The map couldn\'t be updated, so it stays as it was' });
+      const latest = store.get(mapId) ?? stored;
+      const next: StoredMap = { ...latest, map: u.map, meta: { ...latest.meta, cost: latest.meta.cost + u.cost, updatedAt: new Date().toISOString() } };
+      store.save(next);
+      publishMap(next);
+      say({ kind: 'status', text: `Updated: ${u.report.summary.confirmed} of ${u.report.summary.claims} claims confirmed` });
+    } catch (err) {
+      say({ kind: 'status', text: `The map couldn't be updated (${errorText(err)}), so it stays as it was` });
+    }
   }
 
   function askFromChat(question: string, named?: string | null) {

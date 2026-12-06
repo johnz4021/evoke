@@ -273,6 +273,49 @@ export function evidenceRepairPrompt(report: CheckReport, symbolsIn?: SymbolsIn)
   ].join('\n');
 }
 
+/** What keeps an update in the map's own kind: a journey stays what a person sees, a timeline keeps its lanes. */
+function builtViewRules(map: CodeMap): string[] {
+  if (map.view === 'journey') return [
+    '',
+    '## This map is a journey',
+    'It shows only what a person sees and does. Anything you add or update stays that way: `kind` is `screen`, `action` or `choice`, and what runs behind a screen is folded into the arrow to the next step, never a box of its own. A box or arrow you add off the main path carries the `branch` it is on (an existing branch\'s name, or a new short one in the person\'s words); one on the main path carries none.',
+  ];
+  if (map.view === 'timeline') return [
+    '',
+    '## This map is a timeline',
+    'Each area is a lane for one party, and the boxes read left to right in the order things happen. Anything you add goes in the area of the party that does it, and its arrows follow the order things happen. A new party is a new area.',
+  ];
+  return [];
+}
+
+/**
+ * After a question on the map changed the code and built some of its proposals: update the map to the code as it is
+ * now, so it reads as a map of that change (`built.ts`). Only the changes come back, like a repair round.
+ */
+export function builtPrompt(map: CodeMap, built: readonly { id: string; what: 'box' | 'arrow'; kind: 'add' | 'change' | 'remove' }[], since: string): string {
+  const item = (b: (typeof built)[number]) => {
+    const x = b.what === 'box' ? map.nodes.find((n) => n.id === b.id) : map.edges.find((e) => e.id === b.id);
+    const did = b.kind === 'add' ? 'added' : b.kind === 'change' ? 'changed' : 'removed';
+    return `- ${b.what} ${b.id} (proposed to be ${did}; the code shows it is): ${JSON.stringify(x)}`;
+  };
+  return [
+    'The code changed while you worked on that, and this map planned the change. These proposals on it are built now:',
+    ...built.map(item),
+    '',
+    `Update the map to the code as it is now, so it shows the change that was made. A program compares the code with commit ${since.slice(0, 12)} (the code before this question) and marks what is new, changed or gone itself; that is set on the map for you.`,
+    '- Something added: drop `proposed`, and cite the code as it is now (`file`, `line`, `text`, and the function as `symbol` for a box). If it was built differently from the plan, draw it as it was built.',
+    '- Something changed: drop `proposed`, cite the code as it is now, and give a box `before` and `after`.',
+    '- Something removed: drop `proposed` and set `"removed": true`. Keep citing the code as it was at that commit.',
+    '- If what was built includes steps the plan didn\'t have and they belong in this flow, add them. Leave proposals that aren\'t built yet as they are.',
+    ...builtViewRules(map),
+    '',
+    // How a map of a change cites, marks removals and words its boxes; not its heading, `since`, the whole-flow or walkthrough rules.
+    ...CHANGE_RULES.slice(3, 8),
+    '',
+    'Return only the changes, not the whole map. Put each updated box, arrow or absence (complete, with all its fields and the same id) and anything new in `nodes`, `edges`, `absences` or `areas`, and the ids of anything to drop in `remove`. Everything you leave out stays as it is.',
+  ].join('\n');
+}
+
 export function patchRepairPrompt(problems: readonly string[]): string {
   return [
     'Your changes couldn\'t be applied to the map:',

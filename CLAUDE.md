@@ -303,6 +303,14 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   (what is proposed is a faint shadow), With the change (what is new is solid with a "New" badge, what would go is a
   shadow), or Both (the change drawn on top, dashed: the default). When the proposals are on two or more ways through,
   each option is a view of its own, and the other option's parts are shadows. Like Before / After, nothing moves.
+  When a question asked on the map builds some of its proposals (pending when it was asked, done when it's answered,
+  `builtBetween` in `server/src/built.ts`), the answer is shown first, then, before the job ends (so the agent gets it
+  in the same turn), the session that answered updates the map to the code as it is now (`updateToBuilt`, `builtPrompt`
+  in `prompts.ts`, a patch with repair rounds like the maker's): what was built stops being proposed and cites the new
+  code, a removal becomes `removed`, and `since` is set to the commit the code was at when the question was asked, so
+  the plan becomes a map of the change with Before / After. What isn't built stays proposed; an update that can't be
+  used leaves the map as it was. The comparison is with a commit, so uncommitted work from before the question counts
+  as part of the change.
 - **Changes** (`since` and `removed` in `core/src/format.ts`, `core/src/base.ts`, `server/src/changes.ts`,
   `CHANGE_RULES` in `prompts.ts`): asked what a change did, Claude draws the code as it is now and sets `since` to the
   commit to compare with ("HEAD" for work not committed yet). The maker pins that to a full hash (`pinned` in

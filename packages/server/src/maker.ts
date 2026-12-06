@@ -31,7 +31,7 @@ const withQuestion = (output: unknown, question: string) =>
   output && typeof output === 'object' ? { ...(output as Record<string, unknown>), version: 1, question } : output;
 
 /** Claude's changes applied to the map they're for, or what stops them from applying. */
-function applyPatch(map: CodeMap, output: unknown): ParseResult {
+export function applyPatch(map: CodeMap, output: unknown): ParseResult {
   const raw = RawMapPatch.safeParse(output);
   if (!raw.success) return { ok: false, problems: raw.error.issues.map((i) => `${i.path.join('.') || '(changes)'}: ${i.message}`) };
   return patchMap(map, raw.data);
