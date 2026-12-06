@@ -2,7 +2,7 @@
 // between them doesn't reload the page.
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { ReactFlowProvider } from '@xyflow/react';
-import { ApiError, api, connect, pageUrl, token } from './api';
+import { ApiError, api, connect, pageUrl, token, type JobInfo } from './api';
 import { answersOnPage, asksInChat, selectionReport } from './asking';
 import { ChatAsk, Composer } from './composer';
 import { Dock } from './dock';
@@ -18,6 +18,7 @@ import { Home } from './home';
 import { navigate, usePath } from './nav';
 import { StopButton, Stopped } from './stop';
 import { Panel } from './panel';
+import { workingOn } from './working';
 import { PanelResizer, usePanelWidth } from './resize';
 import { TourBubble } from './tour';
 import { askAboutStep } from './step';
@@ -106,6 +107,18 @@ function MapStatus({ report }: { report: CheckReport | null }) {
       {proposalsAndChanges}
     </>
   );
+}
+
+/**
+ * The agent is changing the code (files it wrote turned up in the working tree), so the map may change under you. Just
+ * that it is building, not how far along: a build doesn't go one proposal at a time.
+ */
+function Building({ job, agent }: { job: JobInfo; agent: string }) {
+  const files = job.building?.files ?? [];
+  const title = job.building?.updating
+    ? `${agent} changed the code and is updating this map to it.`
+    : `${agent} is changing the code. The map is re-checked as it goes.${files.length ? ` Changed so far: ${files.slice(0, 10).join(', ')}${files.length > 10 ? ` and ${files.length - 10} more` : ''}.` : ''}`;
+  return <span className="map-status building" role="status" title={title}><i className="building-dot" aria-hidden="true" />{job.building?.updating ? 'Updating the map' : 'Building'}</span>;
 }
 
 /** On a map of a change: which commit the code is compared with, and how much on the map differs from it. */
@@ -363,6 +376,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
       selection={s.selection}
       draft={draft}
       busy={!!s.job}
+      busyText={s.job ? workingOn(s.job, s.agent.name) : undefined}
       agentName={s.agent.name}
       autoFocus={askInPanel}
       onDraft={setDraft}
@@ -389,6 +403,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
           <MapSwitcher mapId={mapId} question={s.map?.question ?? s.job?.question ?? ''} making={s.job?.kind === 'make'} />
         </div>
         <MapStatus report={s.report} />
+        {s.job?.building && <Building job={s.job} agent={s.agent.name} />}
         {drawn && <ExportMenu mapId={mapId} map={drawn} report={s.report} added={added} version={version} />}
         <a className="pill-btn" href={pageUrl()} title="Ask a new question and make a map for it">New map</a>
         <StopButton busy={!!s.job} agentName={s.agent.name} onStopped={onStopped} onError={(message) => dispatch({ type: 'error', message })} />
@@ -398,7 +413,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
         <div className={sliding ? `canvas slide-out-${sliding}` : slid === 'back' || slid === 'on' ? `canvas slide-in-${slid}` : 'canvas'}>
           {s.map && drawn ? (
             <>
-              <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} />
+              <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? s.job.building.files : null} />
               {into && outer && <EdgeContext outer={outer} into={into} onOut={out} />}
               {(cameFrom || grown.length > 0) && <RelatedEdges from={into ? null : cameFrom} grown={grown} low={!!into} onGo={goBeside} />}
               {!panel && <ConversationButton state={onPage} dispatch={dispatch} />}

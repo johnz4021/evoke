@@ -434,7 +434,15 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   after 5 s) the server stops itself once none are open and no job is running, and `POST /api/stop` is the page's Stop
   button. An open map keeps up with the code (`recheck` in `server.ts`, code only): re-checked every 3 s while a
   question about it is being worked on (Claude may change the code) and once more when it's done, and when the page
-  comes back into view (`POST /api/maps/<id>/recheck`); pages hear only when the map or its result changed. Tabs learn it stopped from WebSocket close code 4000 (`STOPPED_CLOSE_CODE`), so every page must keep one
+  comes back into view (`POST /api/maps/<id>/recheck`); pages hear only when the map or its result changed.
+  While a question runs, the server also notes which files have been written since it was asked (`treeState` and
+  `writtenBetween` in `git.ts`: file names, sizes and times from git's view of the working tree, never contents,
+  secrets and `.illuminate/` left out; agents don't report their edits) and tells the page (`building` event, kept on
+  the job). The page shows "Building" in the top bar, "<agent> is changing the code · N files" with the files in the
+  working card and the question box (`working.ts`), and "Being changed" on boxes that cite a written file; a proposal
+  the code just caught up with flashes once (`useJustBuilt` in `graph.tsx`). No count of proposals: a build doesn't go
+  one proposal at a time. While the map is updated to what was built it says "Updating the map".
+ Tabs learn it stopped from WebSocket close code 4000 (`STOPPED_CLOSE_CODE`), so every page must keep one
   open; they then try `window.close()` (browsers allow it only for a tab with one page of history) and otherwise say
   illuminate stopped. In the channel, a stopped page server ends any listening call (Claude is told not to listen
   again until asked), and the MCP server stays connected so the next illuminate call starts a new page server.

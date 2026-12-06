@@ -2,7 +2,7 @@
 // updates the map to the code as it is now, and the checker marks what is new, changed or gone since the commit the
 // code was at before the question. What isn't built yet stays proposed.
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -168,7 +168,13 @@ describe('a question on the map that builds part of its plan', () => {
       expect.arrayContaining(['Updating the map to the code: 2 proposed changes are built', expect.stringMatching(/^Updated: \d+ of \d+ claims confirmed$/)]),
     );
 
+    // The page heard which files were written, then that the map was being updated, before the job ended.
+    const building = events.filter((e): e is Extract<ServerEvent, { type: 'building' }> => e.type === 'building');
+    expect(building.map((e) => e.building)).toEqual([{ files: [LISTENER_FILE] }, { files: [LISTENER_FILE], updating: true }]);
+    expect(events.indexOf(building[1]!)).toBeLessThan(events.indexOf(done));
+
     const saved = await api('GET', `/api/maps/${id}`);
+    expect(saved.job).toBeNull();
     expect(saved.map.since).toBe(first);
     expect(saved.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
     expect(saved.report.summary.proposals).toEqual({ pending: 1, done: 0 });
@@ -188,5 +194,52 @@ describe('a question on the map that builds part of its plan', () => {
     await waitFor(async () => ((await call('GET', `/api/maps/${id}`)).job ? null : true));
     expect(agent.calls).toHaveLength(2); // no update request
     expect((await call('GET', `/api/maps/${id}`)).map.since).toBeUndefined();
+  });
+});
+
+describe('what the agent is writing', () => {
+  it('is the files written, made or deleted since the question was asked, by name and size only', async () => {
+    const { treeState, writtenBetween } = await import('../src/git');
+    const { root } = committedApp();
+    writeFileSync(join(root, 'NOTES.md'), 'there before the question\n');
+    const skip = (f: string) => f.endsWith('.env');
+    const before = treeState(root, skip)!;
+    expect(writtenBetween(before, treeState(root, skip)!)).toEqual([]); // nothing written yet; work already there doesn't count
+    build(root);
+    writeFileSync(join(root, '.env'), 'SECRET=1\n'); // never listed
+    mkdirSync(join(root, '.illuminate'), { recursive: true });
+    writeFileSync(join(root, '.illuminate/x.json'), '{}'); // illuminate's own folder isn't the agent's work
+    rmSync(join(root, 'src/jobs/nightly.ts'));
+    expect(writtenBetween(before, treeState(root, skip)!)).toEqual([LISTENER_FILE, 'src/jobs/nightly.ts']);
+    expect(treeState(copyCareApp(), skip)).toBeNull(); // not a git repo: nothing to compare
+  });
+});
+
+describe('while a question is worked on', () => {
+  it('tells the page which files the agent has written, as it writes them', async () => {
+    const { root } = committedApp();
+    const events: ServerEvent[] = [];
+    const agent = scriptedAgent([() => PLAN]);
+    let release: () => void = () => {};
+    const asked = new Promise<void>((r) => { release = r; });
+    const wrapped = (async (req: any) => {
+      if (agent.calls.length === 0) return agent(req);
+      build(root); // writes the file, then keeps working until the page has heard
+      await waitFor(() => events.find((e) => e.type === 'building'));
+      release();
+      return { output: { concept: 'Building it.', refs: [] }, sessionId: 'x', cost: 0 };
+    }) as any;
+    server = await startServer({ root, port: 0, agent: wrapped, viewerDir: join(root, 'no-viewer'), recheckEvery: 20 });
+    const s = server;
+    ws = new WebSocket(`ws://127.0.0.1:${s.port}/ws?t=${s.token}`);
+    ws.on('message', (d) => events.push(JSON.parse(String(d))));
+    await new Promise((r) => ws!.once('open', r));
+    const call = async (method: string, path: string, body?: unknown) =>
+      (await (await fetch(`${s.url}${path}`, { method, headers: { 'x-illuminate-token': s.token, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) })).json()) as any;
+    const { id } = await call('POST', '/api/maps', { question: 'How would we run the rules right away?' });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'make' && e.status === 'done'));
+    await call('POST', `/api/maps/${id}/ask`, { question: 'Build it', selection: {} });
+    await asked;
+    expect(events.find((e) => e.type === 'building')).toMatchObject({ mapId: id, building: { files: [LISTENER_FILE] } });
   });
 });

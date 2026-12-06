@@ -1,5 +1,8 @@
-// The little git illuminate needs: which commit a map was made from, and whether a file has uncommitted changes.
+// The little git illuminate needs: which commit a map was made from, whether a file has uncommitted changes, and which
+// files were written while the agent worked.
 import { execFileSync } from 'node:child_process';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -24,3 +27,32 @@ export const changedSince = (root: string, commit: string): Set<string> | null =
   if (diff === null || untracked === null) return null;
   return new Set([...diff.split('\u0000'), ...untracked.split('\u0000')].filter(Boolean));
 };
+
+/**
+ * Where the working tree stands: each file that differs from HEAD (changed, new or deleted) with its size and when it
+ * was last written, so a later look can tell which files were written in between. Only file names and sizes: nothing
+ * is read, and secret files and illuminate's own folder are left out. Null outside a git repo, or before its first
+ * commit.
+ */
+export type TreeState = ReadonlyMap<string, string>;
+export function treeState(root: string, skip: (file: string) => boolean): TreeState | null {
+  const files = changedSince(root, 'HEAD');
+  if (!files) return null;
+  const out = new Map<string, string>();
+  for (const f of files) {
+    if (f.startsWith('.illuminate/') || skip(f)) continue;
+    try {
+      const st = fs.statSync(path.join(root, f));
+      out.set(f, `${st.size}:${st.mtimeMs}`);
+    } catch {
+      out.set(f, 'gone');
+    }
+  }
+  return out;
+}
+
+/** The files written, made or deleted between two looks at the tree, sorted. */
+export function writtenBetween(before: TreeState, after: TreeState): string[] {
+  const all = new Set([...before.keys(), ...after.keys()]);
+  return [...all].filter((f) => before.get(f) !== after.get(f)).sort();
+}

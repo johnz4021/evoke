@@ -37,7 +37,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   return data as T;
 }
 
-export type JobInfo = { kind: 'make' | 'ask'; question: string; progress: string[]; /** When it started (epoch ms; missing from older servers). */ startedAt?: number };
+export type JobInfo = {
+  kind: 'make' | 'ask'; question: string; progress: string[]; /** When it started (epoch ms; missing from older servers). */ startedAt?: number;
+  /** The agent is changing the code: the files written since the question was asked, and whether the map is being updated to it. */
+  building?: { files: string[]; updating?: boolean };
+};
 export type MapPayload = {
   meta: MapMeta | null;
   map: CodeMap | null;

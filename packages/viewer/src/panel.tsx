@@ -5,6 +5,7 @@
 // closed conversation: history.tsx.)
 import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
 import { pageUrl } from './api';
+import { workingOn } from './working';
 import { asksInChat } from './asking';
 import { AnswerCode, ItemCode, useCodeShown, useDiffShown } from './code';
 import { ScreenView, screenOf } from './screen';
@@ -88,6 +89,17 @@ function Elapsed({ since }: { since?: number }) {
     return () => clearInterval(t);
   }, []);
   return <span className="elapsed">{duration(now - (since ?? start))}</span>;
+}
+
+/** The files written so far in this turn, a few of them. */
+function WrittenFiles({ files }: { files: string[] }) {
+  const shown = files.slice(0, 6);
+  return (
+    <ul className="written-files" aria-label="Files changed so far">
+      {shown.map((f) => <li key={f}><code>{f}</code></li>)}
+      {files.length > shown.length && <li className="muted">and {files.length - shown.length} more</li>}
+    </ul>
+  );
 }
 
 function Progress({ lines, working }: { lines: string[]; working: boolean }) {
@@ -251,8 +263,10 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
 
         {job?.kind === 'ask' && (
           <article className="turn">
-            <You question={job.question} />
-            <Card eyebrow={<>{s.agent.name} is working · <Elapsed since={job.startedAt} /></>} tone="ai">
+            {/* Updating the map comes after the reply to this question, which is already above: no second question. */}
+            {!job.building?.updating && <You question={job.question} />}
+            <Card eyebrow={<>{workingOn(job, s.agent.name)} · <Elapsed since={job.startedAt} /></>} tone="ai" className={cls(job.building && 'building')}>
+              {job.building && !job.building.updating && job.building.files.length > 0 && <WrittenFiles files={job.building.files} />}
               <Progress lines={job.progress} working />
             </Card>
           </article>

@@ -649,3 +649,20 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 @keyframes slide-in-on { from { transform: translateX(56px); opacity: 0; } }
 @keyframes slide-in-back { from { transform: translateX(-56px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .canvas[class*='slide-'] { animation: none; } }
+
+/* The agent is changing the code (found from the working tree): "Building" in the top bar, the files in the working
+   card, and the boxes whose code is being written, outlined (box-shadow is taken by lit and selected). A proposal the
+   code just caught up with flashes once. */
+.building-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp); margin-right: 6px; vertical-align: 1px; animation: pulse 1.2s ease-in-out infinite; }
+.map-status.building { color: var(--ink); background: var(--lamp-soft); border: 1px solid color-mix(in srgb, var(--lamp) 55%, transparent); border-radius: 999px; padding: 4px 11px; font-weight: 500; }
+.badge-building { font-size: 11px; font-weight: 600; color: var(--ink); background: var(--lamp-soft); border-radius: 999px; padding: 1px 8px; white-space: nowrap; display: inline-flex; align-items: center; }
+.badge-building .building-dot { width: 6px; height: 6px; margin-right: 5px; vertical-align: 0; }
+.step.building { outline: 2px solid var(--lamp); outline-offset: 3px; animation: building-outline 1.6s ease-in-out infinite; }
+@keyframes building-outline { 50% { outline-color: color-mix(in srgb, var(--lamp) 30%, transparent); } }
+.step.just-built { animation: just-built 2.6s ease-out; }
+@keyframes just-built { from { outline: 3px solid var(--ok); outline-offset: 3px; } to { outline: 3px solid transparent; outline-offset: 10px; } }
+.written-files { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 6px; font-size: 12px; }
+.written-files code { background: var(--lamp-soft); border-radius: 4px; padding: 1px 5px; }
+@media (prefers-reduced-motion: reduce) {
+  .building-dot, .step.building, .step.just-built { animation: none; }
+}

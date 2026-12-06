@@ -1,5 +1,5 @@
 // Everything the map screen shows, as a pure reducer over server payloads, live events and clicks.
-import type { MapPayload } from './api';
+import type { JobInfo, MapPayload } from './api';
 import { updatedAgent, DEFAULT_AGENT } from './asking';
 import type { Answer, CheckReport, CodeMap, FixProposal, Insides, MapMeta, PageAgent, Selection, ServerEvent } from './types';
 
@@ -27,7 +27,7 @@ export type State = {
   meta: MapMeta | null;
   map: CodeMap | null;
   report: CheckReport | null;
-  job: { kind: 'make' | 'ask'; question: string; progress: string[]; startedAt?: number } | null;
+  job: JobInfo | null;
   error: string | null;
   answers: Answer[];
   /** The answer shown in the panel. */
@@ -216,6 +216,7 @@ export function reducer(s: State, a: Action): State {
         if (e.status === 'failed') return { ...s, job: null, error: e.error ?? 'Something went wrong.', phase: e.job === 'make' && !s.map ? 'failed' : s.phase };
         return { ...s, job: null };
       }
+      if (e.type === 'building') return s.job ? { ...s, job: { ...s.job, building: e.building } } : s;
       if (e.type === 'progress') return s.job ? { ...s, job: { ...s.job, progress: [...s.job.progress, e.text].slice(-200) } } : s;
       if (e.type === 'map') {
         const keep = (ids: string[]) => ids.filter((id) => e.map.nodes.some((n) => n.id === id) || e.map.edges.some((x) => x.id === id) || e.map.absences.some((x) => x.id === id));

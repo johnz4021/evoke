@@ -55,6 +55,10 @@ type StepData = {
   quiet: 'before' | 'after' | null;
   /** In the Before or After view, for a box that changed: what it did then, or does now, in place of its code line. */
   delta: string | null;
+  /** The agent is writing a file this box cites, right now. */
+  building?: boolean;
+  /** A proposal on this box was just built: lit for a moment. */
+  justBuilt?: boolean;
   /** The way through this box is on, in its colour (see `branchFor`); none for what the ways share. */
   branch?: Branch | null;
   /** Set on a journey map: the box is drawn as part of a user flow, with no code on it. */
@@ -236,12 +240,17 @@ function Handles() {
   );
 }
 
+/** On a box whose code the agent is writing right now. */
+function BeingChanged() {
+  return <span className="badge-building" title="Claude is changing the code this box points at. The map is re-checked as it goes."><i className="building-dot" aria-hidden="true" />Being changed</span>;
+}
+
 function StepNode({ data }: NodeProps<StepNodeT>) {
   if (data.journey) return <JourneyNode data={data} />;
   return (
     // `nopan`: pressing on a step must not start a canvas pan, or the pan can swallow the click.
     <div
-      className={cls('step', 'nopan', `kind-${data.kind}`, !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
+      className={cls('step', 'nopan', `kind-${data.kind}`, !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
       onClick={(e) => {
         e.stopPropagation();
         data.onClick(e.shiftKey || e.metaKey);
@@ -256,8 +265,9 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
     >
       <Handles />
       {/* Plain steps need no label; the other kinds say what they are. */}
-      {(KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside) && (
+      {(KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside || data.building) && (
         <div className="step-head">
+          {data.building && <BeingChanged />}
           {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
           {data.proposal && <span className="badge-proposal">{data.proposal.quiet && data.proposal.state === 'pending' ? QUIET[data.proposal.kind] : PROPOSAL[data.proposal.kind][data.proposal.state]}</span>}
           {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}{data.changeSize && !data.quiet && <span className="change-size"> {data.changeSize}</span>}</span>}
@@ -297,7 +307,7 @@ function JourneyNode({ data }: { data: StepData }) {
   const p = data.proposal;
   return (
     <div
-      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
+      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
       style={{ width: j.w, height: j.h }}
       onClick={(e) => {
         e.stopPropagation();
@@ -314,6 +324,7 @@ function JourneyNode({ data }: { data: StepData }) {
         </svg>
       )}
       <div className="j-tags">
+        {data.building && <BeingChanged />}
         {p && <span className="badge-proposal">{PROPOSAL[p.kind][p.state]}</span>}
         {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
         {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}</span>}
@@ -427,7 +438,39 @@ export type GraphProps = {
   onShown?: () => void;
   /** Room kept free at the sides of the whole-map view (a sub-map's arrows in and out sit there). */
   room?: { left: number; right: number };
+  /** Files the agent has written during the question it is working on now (found from the working tree). */
+  building?: readonly string[] | null;
 };
+
+/** Whether a box points at one of these files: its function's file or a line it cites. */
+function cites(n: CodeMap['nodes'][number], files: ReadonlySet<string>): boolean {
+  if (n.symbol && files.has(n.symbol.slice(0, n.symbol.indexOf('#')))) return true;
+  return n.evidence.some((e) => files.has(e.file));
+}
+
+/**
+ * Boxes whose proposal the code has just caught up with (pending in the last report, done or no longer a proposal in
+ * this one), for a moment after each report, so it's seen when a part gets built.
+ */
+function useJustBuilt(report: CheckReport | null): ReadonlySet<string> {
+  const last = useRef<CheckReport | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [lit, setLit] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    const was = last.current;
+    last.current = report;
+    if (!was || !report) return;
+    const built = Object.entries(was.nodes)
+      .filter(([id, c]) => c.proposal?.state === 'pending' && report.nodes[id] && report.nodes[id]!.proposal?.state !== 'pending')
+      .map(([id]) => id);
+    if (!built.length) return;
+    setLit(new Set(built));
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => setLit(new Set()), 2600);
+  }, [report]);
+  useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
+  return lit;
+}
 
 /** Node ids a view is about: boxes directly, plus the ends of any arrows or gaps it names. */
 function nodesOf(map: CodeMap, ids: readonly string[]): string[] {
@@ -567,6 +610,10 @@ export function MapGraph(p: GraphProps) {
     return branchNamed(e?.branch ?? end(e?.to) ?? end(e?.from));
   };
 
+  // While the agent changes the code: the files it has written, and the proposals that were just built (lit briefly).
+  const writing = useMemo(() => (p.building?.length ? new Set(p.building) : null), [p.building]);
+  const justBuilt = useJustBuilt(p.report);
+
   const nodes = useMemo((): (StepNodeT | AreaNodeT)[] => {
     if (!layout) return [];
     const l = layout.layout;
@@ -648,6 +695,8 @@ export function MapGraph(p: GraphProps) {
           ghost: ghostOf(n.id),
           quiet: view === 'both' ? null : view,
           delta: view !== 'both' && check?.change?.kind === 'changed' ? (view === 'before' ? n.before : n.after) ?? null : null,
+          building: !!writing && cites(n, writing),
+          justBuilt: justBuilt.has(n.id),
           branch,
           ...(l.flat && { journey: { w: box.w, h: box.h, shape: n.kind === 'choice' ? 'choice' as const : n.kind === 'action' ? 'action' as const : 'screen' as const, outside: n.kind === 'external', stage: stageAt.get(n.id) ?? null, show: pictured.includes(n.id) ? p.report?.screens?.[n.id]?.show ?? null : null, branch } }),
           onClick: (additive) => p.onSelect('nodes', n.id, additive),
@@ -659,7 +708,7 @@ export function MapGraph(p: GraphProps) {
       }];
     });
     return [...areaNodes, ...stepNodes];
-  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen]);
+  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen, writing, justBuilt]);
 
   const edges = useMemo((): LinkEdgeT[] => {
     if (!layout) return [];

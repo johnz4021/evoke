@@ -10,11 +10,11 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, resolveCommit, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
+import { QUESTION_MAX, capturePaths, check, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
 import { sdkAgent, type Agent, type Progress } from './agent';
 import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
-import { headCommit } from './git';
+import { headCommit, treeState, writtenBetween, type TreeState } from './git';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
 import { builtBetween, updateToBuilt, type Built } from './built';
@@ -39,7 +39,12 @@ export type PageAgent = {
 /** What a map page last reported: what is selected on it, and the walkthrough stop on screen. */
 export type PageSelection = { selection: Selection; step: string | null; at: number };
 /** `inside`: a map being made of the inside of a box or an area on another map (Go inside). */
-export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string } };
+/**
+ * While the agent works on a question: the files it has written since the question was asked (found from the working
+ * tree, since agents don't report their edits), and whether the map is now being updated to what was built.
+ */
+export type Building = { files: string[]; updating?: boolean };
+export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building };
 /** Of the boxes (or areas) of a map: which open (`openable` in core), whose inside is drawn (its map), and which are being drawn now. */
 export type InsideSet = { open: Record<string, Inside>; made: Record<string, string>; making: Record<string, string> };
 /** The boxes of a map that open into a map of their inside, and its areas (`areas`, missing from servers before areas opened). */
@@ -55,6 +60,7 @@ export type ServerEvent =
   | { type: 'agent'; agent: PageAgent }
   | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; fromChat?: boolean; /** When it started (epoch ms), on `started`. */ at?: number }
   | { type: 'progress'; mapId: string; job: JobKind; kind: string; text: string }
+  | { type: 'building'; mapId: string; building: Building }
   | { type: 'map'; mapId: string; meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }
   /** Which of a map's boxes have an inside drawn, or being drawn, changed. */
   | { type: 'insides'; mapId: string; insides: Insides }
@@ -297,7 +303,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     // builds some of them the map can be updated to a map of that change (built.ts).
     const before = check(stored.map, root);
     const startedAt = before.summary.proposals.pending ? resolveCommit(root, 'HEAD') : null;
-    const ticking = setInterval(() => recheck(mapId), recheckEvery);
+    const tree = treeState(root, isSecretPath);
+    const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, tree); }, recheckEvery);
     ticking.unref?.();
     void (async () => {
       try {
@@ -328,6 +335,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         };
         store.save(next);
         clearInterval(ticking);
+        noteWritten(mapId, tree);
         const shown = r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length ? publishMap(next) : recheck(mapId);
         broadcast({ type: 'answer', mapId, answer: r.answer });
         const built = startedAt && shown ? builtBetween(before, shown) : [];
@@ -343,12 +351,27 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     })();
   }
 
+  /** Tells pages what the agent is building, when that changed. */
+  function setBuilding(mapId: string, building: Building) {
+    const job = jobs.get(mapId);
+    if (!job || JSON.stringify(job.building) === JSON.stringify(building)) return;
+    job.building = building;
+    broadcast({ type: 'building', mapId, building });
+  }
+  /** The files written since the question was asked (`tree`, null outside git), once some are. */
+  function noteWritten(mapId: string, tree: TreeState | null) {
+    const now = tree && treeState(root, isSecretPath);
+    const files = now ? writtenBetween(tree!, now) : [];
+    if (files.length) setBuilding(mapId, { files });
+  }
+
   /**
    * The question built some of the map's proposals: the agent that built them updates the map to the code as it is now,
    * a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
    */
   async function updateBuilt(mapId: string, stored: StoredMap, built: Built[], since: string, session: string | null) {
     const say = progress(mapId, 'ask');
+    setBuilding(mapId, { files: jobs.get(mapId)?.building?.files ?? [], updating: true });
     say({ kind: 'status', text: `Updating the map to the code: ${built.length === 1 ? '1 proposed change is' : `${built.length} proposed changes are`} built` });
     try {
       const u = await updateToBuilt({ root, map: stored.map, built, since, agent, session, model: o.model, onProgress: say });

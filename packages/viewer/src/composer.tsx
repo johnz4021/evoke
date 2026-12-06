@@ -11,6 +11,8 @@ export type ComposerProps = {
   selection: Sel;
   draft: string;
   busy: boolean;
+  /** What the agent is doing while busy, in words ("Claude Code is changing the code · 2 files"). */
+  busyText?: string;
   /** Who answers, named while they work. */
   agentName?: string;
   /** Focus the box when it appears (it moves into the conversation when that opens). */
@@ -27,7 +29,7 @@ export type ComposerProps = {
 const chipsOf = (selection: Sel) => (['areas', 'nodes', 'edges', 'absences'] as const).flatMap((kind) => selection[kind].map((id) => ({ kind, id })));
 const chipName = (map: CodeMap, c: { kind: keyof Sel; id: string }) => (c.kind === 'areas' ? map.areas.find((a) => a.id === c.id)?.label ?? c.id : nameOf(map, c.id));
 
-export function Composer({ map, selection, draft, busy, agentName = 'Claude', autoFocus, onDraft, onRemove, step, onRemoveStep, onSend }: ComposerProps) {
+export function Composer({ map, selection, draft, busy, busyText, agentName = 'Claude', autoFocus, onDraft, onRemove, step, onRemoveStep, onSend }: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const chips = chipsOf(selection);
 
@@ -74,7 +76,7 @@ export function Composer({ map, selection, draft, busy, agentName = 'Claude', au
         id="ask"
         rows={1}
         value={draft}
-        placeholder={busy ? `${agentName} is working…` : chips.length === 1 && chips[0]!.kind === 'nodes' ? 'Ask, or try “what if it fails?”' : chips.length ? 'Ask about what you selected…' : step ? 'Ask about this step…' : 'Ask about this map…'}
+        placeholder={busy ? `${busyText ?? `${agentName} is working`}…` : chips.length === 1 && chips[0]!.kind === 'nodes' ? 'Ask, or try “what if it fails?”' : chips.length ? 'Ask about what you selected…' : step ? 'Ask about this step…' : 'Ask about this map…'}
         onChange={(e) => onDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
