@@ -15,6 +15,7 @@ import type { CallFact, EntryFact, FileFacts, RouteFact, SymbolFact, SymbolKind,
 import { hashText, squash } from './hash';
 import { routeFact } from './routes';
 import { normalizePath } from '../imports';
+import { aroundOf, stubOf, type StubLang } from './stub';
 
 type TS = typeof import('@vscode/tree-sitter-wasm');
 type Node = import('@vscode/tree-sitter-wasm').Node;
@@ -150,6 +151,11 @@ class Extraction {
   private site(map: Map<string, WriteSite>, table: string, symbol: string | null, via: string) {
     map.set(`${table}\u0000${symbol}\u0000${via}`, { table, symbol, via });
   }
+  private stub(s: SymbolFact, body: string, node: Node, lang: StubLang, bases = '') {
+    const where = { inner: s.kind === 'method' || s.parent !== null, contract: /\b(ABC|ABCMeta|Protocol|Interface)\b/.test(bases) };
+    const stub = stubOf(s.name, body, aroundOf(this.source, node.startIndex, node.endIndex), lang, where);
+    if (stub) s.stub = stub;
+  }
   private symbol(name: string, kind: SymbolKind, node: Node, parent: SymbolFact | null, sig: string, body: string, exported: boolean): SymbolFact {
     const s: SymbolFact = {
       id: `${this.path}#${name}`, file: this.path, name, kind, exported, parent: parent?.id ?? null,
@@ -250,7 +256,7 @@ class Extraction {
     }
 
     // 2. symbols: functions, classes, methods (decorators belong to the definition)
-    const defs = (block: Node | null, parent: SymbolFact | null) => {
+    const defs = (block: Node | null, parent: SymbolFact | null, bases = '') => {
       for (const child of block?.namedChildren ?? []) {
         if (!child) continue;
         const def = child.type === 'decorated_definition' ? child.childForFieldName('definition') : child;
@@ -263,10 +269,11 @@ class Extraction {
           const sig = `${decorators} class ${name}${def.childForFieldName('superclasses')?.text ?? ''}`;
           const s = this.symbol(qualified, 'class', child, parent, sig, body?.text ?? '', !name.startsWith('_'));
           this.pyTableName(name, body);
-          defs(body, s);
+          defs(body, s, def.childForFieldName('superclasses')?.text ?? '');
         } else {
           const sig = `${decorators} def ${name}${def.childForFieldName('parameters')?.text ?? ''}->${def.childForFieldName('return_type')?.text ?? ''}`;
           const s = this.symbol(qualified, parent?.kind === 'class' ? 'method' : 'function', child, parent, sig, body?.text ?? '', !name.startsWith('_'));
+          this.stub(s, body?.text ?? '', child, 'python', parent?.kind === 'class' ? bases : '');
           if (child.type === 'decorated_definition') this.pyRoutes(child, s);
           if (parent?.kind !== 'function' && parent?.kind !== 'method') defs(body, s); // nested functions one level
         }
@@ -481,7 +488,7 @@ class Extraction {
       if (d.type === 'function_declaration') {
         const name = d.childForFieldName('name')!.text;
         const sig = `func ${name}${d.childForFieldName('type_parameters')?.text ?? ''}${d.childForFieldName('parameters')?.text ?? ''} ${d.childForFieldName('result')?.text ?? ''}`;
-        this.symbol(name, 'function', d, null, sig, d.childForFieldName('body')?.text ?? '', /^[A-Z]/.test(name));
+        this.stub(this.symbol(name, 'function', d, null, sig, d.childForFieldName('body')?.text ?? '', /^[A-Z]/.test(name)), d.childForFieldName('body')?.text ?? '', d, 'go');
         if (name === 'main' && pkg === 'main') this.entry('main', this.path, `${this.path}#main`);
       } else if (d.type === 'type_declaration') {
         for (const spec of d.namedChildren) {
@@ -499,7 +506,7 @@ class Extraction {
       const name = d.childForFieldName('name')!.text;
       const parent = recv ? this.symbols.find((s) => s.name === recv) ?? null : null;
       const sig = `func (${d.childForFieldName('receiver')?.text ?? ''}) ${name}${d.childForFieldName('parameters')?.text ?? ''} ${d.childForFieldName('result')?.text ?? ''}`;
-      this.symbol(recv ? `${recv}.${name}` : name, 'method', d, parent, sig, d.childForFieldName('body')?.text ?? '', /^[A-Z]/.test(name));
+      this.stub(this.symbol(recv ? `${recv}.${name}` : name, 'method', d, parent, sig, d.childForFieldName('body')?.text ?? '', /^[A-Z]/.test(name)), d.childForFieldName('body')?.text ?? '', d, 'go');
     }
 
     // 3. calls and routes

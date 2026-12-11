@@ -87,7 +87,13 @@ function MapStatus({ report }: { report: CheckReport | null }) {
       {done === 0 ? `${proposed} proposed ${proposed === 1 ? 'change' : 'changes'}` : `${done} of ${proposed} proposed changes done`}
     </span>
   );
-  const proposalsAndChanges = <>{proposals}<ChangeStatus report={report} /></>;
+  const stubs = report.summary.stubs ?? 0;
+  const notBuilt = !stubs ? null : (
+    <span className="map-status stubs" title="These steps' code is there but is only a placeholder: empty, saying it isn't implemented, or returning a value marked as temporary. They're marked Not built yet on the map.">
+      {stubs === 1 ? '1 step isn’t built yet' : `${stubs} steps aren’t built yet`}
+    </span>
+  );
+  const proposalsAndChanges = <>{notBuilt}{proposals}<ChangeStatus report={report} /></>;
   if (!off) {
     return (
       <>

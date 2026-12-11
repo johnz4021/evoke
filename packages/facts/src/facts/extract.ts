@@ -8,6 +8,7 @@ import { BULK_MIN, isMinified, parseModule, parseName, remember, type ModuleReco
 import { packageName } from './resolver';
 import { nextRoutes, routeFact } from './routes';
 import { findReads, sqlFacts } from './tables';
+import { aroundOf, stubOf } from './stub';
 import { extractTreeSitter, treeSitterLang, type LangContext } from './treesitter';
 
 /** `(from, spec)` → repo path, `vendor:<pkg>`, or null (unresolved). */
@@ -367,7 +368,10 @@ class Walker {
 
   private fn(name: string, node: N, exported: boolean, parent: SymbolFact | null, span: N, kind?: SymbolKind) {
     const k = kind ?? (this.jsx && /^[A-Z]/.test(name) ? 'component' : 'function');
-    const sym = this.define(name, k, exported, parent, span, this.fnSig(node), this.text(node.body));
+    const body = this.text(node.body);
+    const sym = this.define(name, k, exported, parent, span, this.fnSig(node), body);
+    const stub = stubOf(sym.name, body, aroundOf(this.source, span.start, span.end), 'js', { inner: k === 'method' || parent !== null });
+    if (stub) sym.stub = stub;
     this.nodeSym.set(node, sym.id);
     this.locals.push(this.localFns(node, sym));
     this.inside(sym, () => this.fnBody(node));

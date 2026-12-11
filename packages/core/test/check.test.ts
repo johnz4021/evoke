@@ -37,7 +37,12 @@ describe('the hand-written care-app map', () => {
   const report = check(load(), APP);
 
   it('is confirmed claim by claim: 8 boxes, 6 arrows, 1 missing connection', () => {
-    expect(report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 0, done: 0 } });
+    expect(report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 0, done: 0 }, stubs: 1 });
+  });
+
+  it('says which box is a placeholder: the email is sent by a function with nothing in it yet', () => {
+    expect(report.nodes.u3).toMatchObject({ status: 'confirmed', stub: { why: 'empty', symbol: 'src/email/send.ts#sendEmail', line: 1 } });
+    expect(Object.entries(report.nodes).filter(([, c]) => c.stub).map(([id]) => id)).toEqual(['u3']);
   });
 
   it('proves boxes with symbols, and arrows with call and request facts, not just line text', () => {

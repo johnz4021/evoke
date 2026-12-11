@@ -5,7 +5,7 @@
 // open ("Go inside"). An area opens on what its boxes reach together. It is not a claim about the code, so it isn't
 // part of `check()`.
 import type { SymbolFact } from '@illuminate/facts';
-import { checkEvidence, DEFAULT_LINE_WINDOW, sidesOf, type Side } from './check';
+import { functionsOf, sidesOf, type Side } from './check';
 import type { CodeMap, MapNode } from './format';
 
 /** What a box that can open reaches: how many functions, and the first few of them (`file#name`). */
@@ -28,35 +28,7 @@ const within = (id: string, symbol: string) => id === symbol || id.startsWith(`$
 const isFunction = (s: SymbolFact) => s.kind !== 'property' && s.kind !== 'type';
 
 /** The function a box is about: the one it names, or the innermost one around its first cited line that's found. */
-function functionOf(side: Side, node: MapNode): string | null {
-  if (node.symbol) return node.symbol;
-  for (const e of node.evidence) {
-    const c = checkEvidence(side.repo, e, DEFAULT_LINE_WINDOW);
-    const text = side.repo.text(e.file);
-    const facts = side.facts.get(e.file);
-    if (!c.ok || c.foundAt === null || text === null || !facts) continue;
-    const starts = [0];
-    for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
-    const lineOf = (offset: number) => {
-      let lo = 0;
-      let hi = starts.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (starts[mid]! <= offset) lo = mid;
-        else hi = mid - 1;
-      }
-      return lo + 1;
-    };
-    const line = c.foundAt;
-    const around = facts.symbols
-      .filter(isFunction)
-      .map((s) => ({ id: s.id, from: lineOf(s.span.start), to: lineOf(Math.max(s.span.start, s.span.end - 1)) }))
-      .filter((s) => s.from <= line && line <= s.to)
-      .sort((a, b) => a.to - a.from - (b.to - b.from))[0];
-    if (around) return around.id;
-  }
-  return null;
-}
+const functionOf = (side: Side, node: MapNode): string | null => functionsOf(side, node)[0] ?? null;
 
 type Reach = { fn: string; reached: string[]; lines: number };
 

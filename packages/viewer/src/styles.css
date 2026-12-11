@@ -525,6 +525,12 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .link-label.change-removed { color: var(--dead); }
 .link-label.change-removed .link-text { text-decoration: line-through; }
 .map-status.changes { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; font-weight: 500; }
+/* A placeholder: its code is there but does nothing yet. Striped like work in progress, with a quiet badge. */
+.step.stub { background: repeating-linear-gradient(135deg, var(--surface) 0 7px, color-mix(in srgb, var(--muted) 9%, var(--surface)) 7px 14px); }
+.step.stub .step-name, .step.stub .j-name { color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
+.badge-stub { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; white-space: nowrap; color: var(--muted); border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+.stub-note { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--muted); background: color-mix(in srgb, var(--muted) 10%, var(--surface)); border-radius: 0 6px 6px 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.map-status.stubs { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, var(--surface)); border-radius: 999px; padding: 4px 11px; font-weight: 500; }
 .change-note { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--changed); background: var(--changed-soft); border-radius: 0 6px 6px 0; font-size: 13px; line-height: 1.45; }
 .change-note.change-note-added { border-left-color: var(--ok); background: var(--ok-soft); }
 .change-note.change-note-removed { border-left-color: var(--dead); background: var(--dead-soft); }

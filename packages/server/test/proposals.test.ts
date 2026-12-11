@@ -29,7 +29,7 @@ describe('a map with a proposal', () => {
     const agent = scriptedAgent([() => drafted]);
     const r = await makeMap({ root, question: 'How would we send the welcome email right away?', agent });
     expect(r.rounds).toBe(1);
-    expect(r.report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 3, done: 0 } });
+    expect(r.report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 3, done: 0 }, stubs: 1 });
     expect(agent.calls[0]!.prompt).toContain('## Proposals (`proposed` on a box or arrow; only when a change is asked for)');
     expect(agent.calls[0]!.prompt).toContain('## When the question is about what a person sees or does');
   });

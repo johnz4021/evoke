@@ -48,6 +48,8 @@ type StepData = {
   fresh: boolean;
   /** On a map of a change: how this box differs from the commit it is compared with (the checker's verdict). */
   change: Change | null;
+  /** The checker found its code is only a placeholder (empty, not implemented, or a fixed value marked temporary). */
+  stub: boolean;
   /** For a changed box: how many lines were added and removed, e.g. "+3 −1". */
   changeSize: string | null;
   /** In the Before or After view: this box isn't part of that version, so it is drawn as a shadow of itself. */
@@ -78,6 +80,8 @@ const PROPOSAL: Record<Proposed['kind'], { pending: string; done: string; mark: 
   remove: { pending: 'Would be removed', done: 'Removed', mark: '−', title: 'Proposed: this code would be removed' },
 };
 const proposalClass = (p: Proposed | null | undefined) => p && `proposal proposal-${p.kind} proposal-${p.state}${p.quiet && p.state === 'pending' ? ' proposal-quiet' : ''}`;
+const STUB_TITLE = 'Its code is there but is only a placeholder: it does nothing yet, says it isn\'t implemented, or returns a value marked as temporary. Select it to see which.';
+
 /** A proposal's badge in the version with the change made: what it is there, not what is proposed. */
 const QUIET: Record<Proposed['kind'], string> = { add: 'New', change: 'Changed', remove: 'Removed' };
 /** What a difference from the commit a map is compared with is called on the map. */
@@ -278,7 +282,7 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
   return (
     // `nopan`: pressing on a step must not start a canvas pan, or the pan can swallow the click.
     <div
-      className={cls('step', 'nopan', `kind-${data.kind}`, data.compact && 'compact', !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
+      className={cls('step', 'nopan', `kind-${data.kind}`, data.compact && 'compact', !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
       onClick={(e) => {
         e.stopPropagation();
         data.onClick(e.shiftKey || e.metaKey);
@@ -293,12 +297,13 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
     >
       <Handles />
       {/* Plain steps need no label; the other kinds say what they are. */}
-      {!data.compact && (KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside) && (
+      {!data.compact && (KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside || data.stub) && (
         <div className="step-head">
           {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
           {data.proposal && <span className="badge-proposal">{data.proposal.quiet && data.proposal.state === 'pending' ? QUIET[data.proposal.kind] : PROPOSAL[data.proposal.kind][data.proposal.state]}</span>}
           {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}{data.changeSize && !data.quiet && <span className="change-size"> {data.changeSize}</span>}</span>}
-          {KIND[data.kind] && !data.proposal && !data.change && !data.ghost && <><i className="step-mark" aria-hidden="true">{KIND[data.kind]![1]}</i>{KIND[data.kind]![0]}</>}
+          {data.stub && <span className="badge-stub" title={STUB_TITLE}>Not built yet</span>}
+          {KIND[data.kind] && !data.proposal && !data.change && !data.ghost && !data.stub && <><i className="step-mark" aria-hidden="true">{KIND[data.kind]![1]}</i>{KIND[data.kind]![0]}</>}
           {data.screen && <span className="badge-screen" title="Select this step to see the screen">▣ Screen</span>}
           {data.inside === 'made' && <span className="badge-inside" title="Select this step to see what's inside, or double-click to go in">⤵ Map inside</span>}
           {data.inside === 'making' && <span className="badge-inside making" title="The map of what's inside this step is being drawn">Drawing inside…</span>}
@@ -334,7 +339,7 @@ function JourneyNode({ data }: { data: StepData }) {
   const p = data.proposal;
   return (
     <div
-      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
+      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
       style={{ width: j.w, height: j.h }}
       onClick={(e) => {
         e.stopPropagation();
@@ -354,6 +359,7 @@ function JourneyNode({ data }: { data: StepData }) {
         {p && <span className="badge-proposal">{PROPOSAL[p.kind][p.state]}</span>}
         {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
         {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}</span>}
+        {data.stub && <span className="badge-stub" title={STUB_TITLE}>Not built yet</span>}
         {!data.confirmed && <span className="j-q" title="The checker couldn't confirm this against the code">?</span>}
         {data.fresh && <span className="badge-new">New</span>}
       </div>
@@ -702,6 +708,7 @@ export function MapGraph(p: GraphProps) {
           dim: !!lit && !lit.has(n.id) && !sel.nodes.includes(n.id), // what you picked is never dimmed: its bubble points at it
           fresh: p.fresh.includes(n.id),
           change: drawnAs(p.report?.nodes[n.id]?.change?.kind ?? null),
+          stub: !!check?.stub && check.status === 'confirmed' && !n.proposed && !n.removed,
           changeSize: changeSize(p.report?.nodes[n.id]?.change?.diff),
           ghost: ghostOf(n.id),
           quiet: view === 'both' ? null : view,

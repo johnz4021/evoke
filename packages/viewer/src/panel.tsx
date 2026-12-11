@@ -429,6 +429,9 @@ function addedSays(layer: { ids: string[]; ways: { branch: string }[] }): string
   return ways ? `Added ${layer.ids.length} to the map, and ${ways}` : `Added ${layer.ids.length} to the map`;
 }
 
+/** What a placeholder does instead of its job, after its name. */
+const STUB_SAYS = { empty: 'is empty', 'not-implemented': 'says it isn’t implemented yet', 'fixed-value': 'returns a fixed value' } as const;
+
 export function Selected({ mapId, map, report, ids, area, onClose, extra }: { mapId: string; map: CodeMap; report: CheckReport | null; ids: string[]; area?: string; onClose: () => void; extra?: ReactNode }) {
   const [diffShown, setDiffShown] = useDiffShown();
   // The cited line whose code is open under its chip, for this item only: each box starts as its list of lines.
@@ -465,6 +468,7 @@ export function Selected({ mapId, map, report, ids, area, onClose, extra }: { ma
   const proposal = c?.proposal ?? null;
   const note = (node ?? edge)?.proposed?.note;
   const change = c && 'change' in c ? c.change ?? null : null;
+  const stub = node && c && 'stub' in c && c.status === 'confirmed' && !node.proposed ? c.stub ?? null : null;
   const since = report?.since?.commit?.slice(0, 7) ?? 'the commit this map is compared with';
   const gapCheck = gap ? report?.absences[gap.id] ?? null : null;
   return (
@@ -478,6 +482,11 @@ export function Selected({ mapId, map, report, ids, area, onClose, extra }: { ma
         <div className={cls('proposal-note', `proposal-note-${proposal.state}`)}>
           <strong>{PROPOSAL_SAYS[proposal.kind][proposal.state]}</strong>
           {note && <> {note}</>}
+        </div>
+      )}
+      {stub && (
+        <div className="stub-note">
+          <strong>Not built yet.</strong> <code>{stub.symbol.slice(stub.symbol.indexOf('#') + 1)}</code> (line {stub.line}) {STUB_SAYS[stub.why]}{stub.why === 'fixed-value' && stub.marker ? <> (<em>{stub.marker}</em>)</> : null}, so this step doesn't do its job yet.
         </div>
       )}
       {change && (

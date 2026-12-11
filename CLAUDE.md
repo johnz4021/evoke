@@ -461,6 +461,19 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   `updateAdvice` in its `hosts/` file), the CLI prints it. It never updates
   anything itself. Claude Code's own plugin auto-update is off by default for third-party marketplaces; the README says
   how to turn it on.
+- **Placeholders** (`facts/src/facts/stub.ts`, `stub` on a symbol fact and on a box's `ClaimCheck`): a tester's
+  architecture map showed stubs as working code, and the check couldn't tell (it proves code exists, not that it does
+  anything). The scan marks a function a placeholder when its body is empty (`pass`, `...`, `{}`), only raises or throws
+  "not implemented", or only returns a fixed value with a TODO, mock or hard-coded comment by it (or returns something
+  named mock, fake, dummy or sample). Never flagged: abstract and Protocol/ABC methods, overloads, constructors and
+  names meant to be empty (`noop`, `dispose`, `deactivate`…), anything whose comment says it does nothing on purpose,
+  and, outside Python, an empty method or inner function with no TODO-like comment (a hook or callback left empty).
+  Measured on 28 repos (~14,000 functions): 5 flagged, 3 real; none of the 1,206 boxes on saved maps. `check()` puts
+  `stub` on a confirmed box whose function (its `symbol`, else the one around a cited line, `functionsOf`) is one, and
+  counts them (`summary.stubs`); a proposed addition whose function is only a placeholder stays `pending`. The map
+  badges the box "Not built yet" with stripes, its bubble says which function and why, and the top bar says how many
+  aren't built yet beside "Every part is in the code" (the code is there). The head start lists the repo's
+  placeholders, and `DRAWING_RULES` asks Claude to say what such a step does now. The export doesn't show it yet.
 - **Fix** (`fixes.ts`): `proposeFix` records file hashes → `applyFix` writes only if they still match →
   `connectAfterFix` draws the new edge and closes the gaps it fills → `undoFix`.
 - **Serve** (`server.ts`, `store.ts`): maps persist as `<repo>/.illuminate/maps/<id>.json`, with their answers and where
