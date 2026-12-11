@@ -74,8 +74,8 @@ export const api = {
   selection: (id: string, selection: Selection, step: string | null) => call<{ ok: true }>('PUT', `/api/maps/${encodeURIComponent(id)}/selection`, { selection, step }),
   /** Put away the changes proposed on related maps that are waiting on this one, without drawing them. */
   dismissIncoming: (id: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/incoming/dismiss`),
-  /** Allow or refuse something the agent is asking permission for. */
-  permission: (id: string, ask: string, allow: boolean) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, allow }),
+  /** Allow or refuse something the agent is asking permission for (null: have the agent ask in its own window). */
+  permission: (id: string, ask: string, allow: boolean | null) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, allow }),
   /** Check the map against the code as it is now (code only, no model). */
   recheck: (id: string) => call<{ meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }>('POST', `/api/maps/${encodeURIComponent(id)}/recheck`),
   /** `expand: 'kinds'`: asked with a box's Kinds pill, so Claude shows its kinds in the form that reads best. */
@@ -106,9 +106,18 @@ export function connect(onEvent: (e: ServerEvent) => void, onStatus: (connected:
   let ws: WebSocket | null = null;
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
+  // Whether the page is in view, so an agent that holds its own prompt back for the map doesn't wait on a hidden tab.
+  const sayInView = () => {
+    if (ws?.readyState === WebSocket.OPEN) ws.send(document.visibilityState === 'visible' ? 'in view' : 'out of view');
+  };
+  const beat = setInterval(sayInView, 5_000);
+  document.addEventListener('visibilitychange', sayInView);
   const open = () => {
     ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?t=${encodeURIComponent(token)}${mapId ? `&m=${encodeURIComponent(mapId)}` : ''}`);
-    ws.onopen = () => onStatus(true);
+    ws.onopen = () => {
+      sayInView();
+      onStatus(true);
+    };
     ws.onmessage = (m) => {
       try {
         onEvent(JSON.parse(String(m.data)) as ServerEvent);
@@ -127,6 +136,8 @@ export function connect(onEvent: (e: ServerEvent) => void, onStatus: (connected:
   open();
   return () => {
     stopped = true;
+    clearInterval(beat);
+    document.removeEventListener('visibilitychange', sayInView);
     if (retry) clearTimeout(retry);
     ws?.close();
   };

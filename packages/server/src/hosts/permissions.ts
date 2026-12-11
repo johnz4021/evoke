@@ -14,7 +14,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { Asking } from '../agent';
-import type { Bridge } from '../bridge';
+import type { AtWork, Bridge } from '../bridge';
 import { text, type Extra, type Text } from './common';
 
 export const PERMISSION_TOOL = 'illuminate_hook_permission';
@@ -27,9 +27,11 @@ export const ASKING_DIR = path.join(os.homedir(), '.cache', 'illuminate', 'askin
 const MOST = 20_000;
 /** Tools whose prompt is a question or a choice, which yes or no doesn't answer. */
 const CHOICES: Record<string, string> = { AskUserQuestion: 'ask you something', ExitPlanMode: 'show you its plan' };
-const NO_DECISION = text('{}');
+/** Hands the prompt back to the agent's own program. */
+export const NO_DECISION = text('{}');
 
-const decide = (allow: boolean): Text => text(JSON.stringify({
+/** The person's answer, as a PermissionRequest hook gives it (Claude Code and Codex read the same). */
+export const decide = (allow: boolean): Text => text(JSON.stringify({
   hookSpecificOutput: {
     hookEventName: 'PermissionRequest',
     decision: allow ? { behavior: 'allow' } : {
@@ -43,6 +45,13 @@ const decide = (allow: boolean): Text => text(JSON.stringify({
 const plain = (s: string): string =>
   s.replace(/\r\n/g, '\n').replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
 
+/** One thing to approve: in words, with the command or change itself whole (or not here at all, when it's too long). */
+export function describeChange(what: string, detail = '', why = ''): Omit<Asking, 'id'> {
+  const d = plain(detail);
+  if (d.length > MOST) return { what: plain(what), inTerminal: true };
+  return { what: plain(what), ...(d ? { detail: d } : {}), ...(why ? { why: plain(why).slice(0, 300) } : {}) };
+}
+
 /** What Claude Code is asking to do, in words, with the command or change itself. */
 export function describeAsk(tool: string, input: Record<string, unknown>, cwd: string): Omit<Asking, 'id'> {
   const str = (k: string) => (typeof input[k] === 'string' ? (input[k] as string) : '');
@@ -51,11 +60,7 @@ export function describeAsk(tool: string, input: Record<string, unknown>, cwd: s
     return plain(rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? rel : p);
   };
   const marked = (mark: string, s: string) => s.split('\n').map((l) => `${mark} ${l}`).join('\n');
-  const ask = (what: string, detail = '', why = ''): Omit<Asking, 'id'> => {
-    const d = plain(detail);
-    if (d.length > MOST) return { what, inTerminal: true };
-    return { what, ...(d ? { detail: d } : {}), ...(why ? { why: plain(why).slice(0, 300) } : {}) };
-  };
+  const ask = describeChange;
   const choice = CHOICES[tool];
   if (choice) return { what: choice, inTerminal: true };
   switch (tool) {
@@ -84,11 +89,11 @@ export function createPermissions(o: { bridge: Bridge; dir?: string; /** How lon
   const dir = o.dir ?? ASKING_DIR;
   const open: Open[] = [];
   /** Tells the map being worked on; kept so what it was told can be taken back once its request is handed in. */
-  let tell: ((asking: Asking[]) => void) | null = null;
+  let tell: AtWork | null = null;
   let polling: ReturnType<typeof setInterval> | null = null;
 
   const marker = (by: string) => path.join(dir, by);
-  const show = () => tell?.(open.map(({ by: _by, settle: _settle, ...a }) => a));
+  const show = () => tell?.asking(open.map(({ by: _by, settle: _settle, ...a }) => a));
 
   function drop(gone: Open[], answer: Text = NO_DECISION) {
     if (!gone.length) return;

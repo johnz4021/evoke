@@ -287,8 +287,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   Claude. The session's own tools are used, so read-only and the secret guard are instructions there, not enforced.
   A session started without `--dangerously-load-development-channels` drops that push without telling anyone, so a
   request nobody picks up says so on the map after 30 s and fails after 5 min (`NOT_PICKED_UP`, `NEVER_PICKED_UP`).
-- **Permission prompts on the map** (`hosts/permissions.ts`, `plugin/hooks/`, `viewer/src/permission.tsx`; Claude Code
-  only): a build used to sit waiting on a prompt in a terminal nobody was looking at, with the map saying "working". The
+- **Permission prompts on the map** (`hosts/permissions.ts`, `plugin/hooks/`, `viewer/src/permission.tsx`; this is Claude
+  Code's, Codex's is next): a build used to sit waiting on a prompt in a terminal nobody was looking at, with the map saying "working". The
   plugin's hooks call two tools on this session's own MCP server (`mcp_tool` hooks; the tools are answered but not
   listed, so Claude never sees them). `PermissionRequest` can allow or deny; the terminal's prompt shows at the same
   time and the first answer wins, so the hook waits (up to 25 min) without blocking anyone. Only while the session has a
@@ -301,6 +301,23 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   `PostToolUseFailure` can't reach the server at all. The hooks file isn't `hooks/hooks.json`, so nothing but Claude
   Code's manifest picks it up. The channel's own permission relay was not used: it needs `claude` started with the
   channels flag, which nobody does. In the preview, ask to "run the tests" (or about the "computer").
+- **Permission prompts from Codex** (`hosts/codex-permissions.ts`, `plugin/hooks/codex.json`): Codex waits for its
+  `PermissionRequest` hook before it shows its own prompt, so whatever waits on the map holds Codex up. People work on the
+  map first, so the map asks first, but only what they can see there: exactly one request must be in hand for the hook's
+  chat and turn (`takenBy` in `codex.ts`, from the `_meta` of the call it was handed over in: it moves to a later turn only
+  when handed to the same chat again, and never to another chat), and a tab must be open on the map that asks (`showing`
+  in `server.ts`). Otherwise it returns `{}` at once and Codex asks itself; later it does so when the person presses
+  Answer in Codex (`handTo` on `Asking`, so the page never asks which agent it is), the tab has been gone 3 s or out of
+  view for 1 min (the page says over its WebSocket every 5 s that it is in view), or after 5 min. The bar says where it
+  happens and the most that allowing it can mean (`where`, `scope`), since the hook doesn't say what access goes with it.
+  A tool or payload it doesn't know, or too much to show, is left to Codex, and Allow stays off until the end of the
+  text has been in view (Claude Code's prompts too). How a prompt ends in Codex can't be seen from here, so the map only adds a line that Codex asked. Esc in
+  Codex cancels the call, which clears the map. The hook sees commands, patches and MCP tools; not direct network grants
+  or Codex's questions. Codex stops at the shorter of the hook's `timeout` and the server's `tool_timeout_sec` (60 s by
+  default), so `.codex-mcp.json` raises that; `tool_input` arrives as an object; and naming a field the event lacks
+  (`${agent_id}`) fails the hook. Codex runs a plugin's hook only once the person trusts it, and any change to the
+  plugin, the version alone included, asks for that again. Checked with the real CLI (0.173.0) and the one in the
+  desktop app (0.176.0-alpha.10) and a scripted model. `PREVIEW_AGENT=codex npm run preview` shows its three buttons.
 - **Codex** (`hosts/codex.ts`, `hosts/codex-queue.ts`, `hosts/codex-reply.ts`): Codex identifies itself as `codex-mcp-client` and opens maps in the
   default browser. The skill passes the project path and the current chat ID from `printenv CODEX_THREAD_ID`
   to `illuminate_map` or `illuminate_open`. With a paired chat, the page

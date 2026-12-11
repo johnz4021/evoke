@@ -113,8 +113,8 @@ export type ServerOptions = {
   onStop?: (reason: 'idle' | 'requested') => void;
   /** Every event sent to the open tabs, also handed here (the Claude Code channel uses it to know when work is done). */
   onEvent?: (event: ServerEvent) => void;
-  /** The person allowed or refused something the agent asked permission for; false if it's no longer asked. */
-  onPermission?: (id: string, allow: boolean) => boolean;
+  /** The person allowed or refused something the agent asked permission for (null: they'd rather answer in the agent's own window); false if it's no longer asked. */
+  onPermission?: (id: string, allow: boolean | null) => boolean;
   /** Who does the model work, for the page (default: Claude, asked on the page). */
   page?: PageAgent;
 };
@@ -134,6 +134,8 @@ export type IlluminateServer = {
   lastSeen(): { mapId: string; at: number } | null;
   /** Whether a map is being made or a question answered right now. */
   working(): boolean;
+  /** Whether a tab is open on the map that asks this (an `Asking` id), and in view. */
+  showing(ask: string): 'in view' | 'open' | null;
   close(): Promise<void>;
 };
 
@@ -146,6 +148,9 @@ const TYPES: Record<string, string> = {
   '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.map': 'application/json',
 };
 const MAX_BODY = 1_000_000;
+/** How long a tab counts as in view after it says so; the page says it every 5 s (viewer/src/api.ts). */
+const IN_VIEW_FOR_MS = 12_000;
+
 /** WebSocket close code that tells open tabs illuminate stopped on purpose, so they say so instead of reconnecting. */
 export const STOPPED_CLOSE_CODE = 4000;
 
@@ -181,6 +186,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     return out;
   };
   const clients = new Set<WebSocket>();
+  /** The map each open tab is on, and when it last said it was in view (a tab put to sleep stops saying so). */
+  const onPage = new Map<WebSocket, { map: string; inViewAt: number }>();
   let port = 0;
   const initialPage: PageAgent = o.page ?? { name: 'Claude', asks: 'page' };
   let page = initialPage;
@@ -750,8 +757,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     // Allow or refuse what the agent is asking permission for. Whatever the terminal said first stands.
     if (mapId && parts[2] === 'permission' && parts.length === 3 && m === 'POST') {
       const body = await readBody(req);
-      if (typeof body.allow !== 'boolean') throw new HttpError(400, 'Say whether to allow it.');
       const asked = jobs.get(mapId)?.asking?.find((a) => a.id === body.ask && !a.inTerminal);
+      // `null` leaves it to the agent's own prompt, where the agent holds that back for the map.
+      if (typeof body.allow !== 'boolean' && !(body.allow === null && (!asked || asked.handTo))) throw new HttpError(400, 'Say whether to allow it.');
       if (!asked || !o.onPermission?.(asked.id, body.allow)) throw new HttpError(409, 'That was already answered.');
       return json(res, 200, { ok: true });
     }
@@ -847,11 +855,21 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (closing) return ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');
       if (onMap && /^[a-z0-9-]{1,80}$/.test(onMap) && store.get(onMap)) sawPage(onMap);
       clients.add(ws);
+      if (onMap) {
+        const at = { map: onMap, inViewAt: 0 };
+        onPage.set(ws, at);
+        ws.on('message', (data) => {
+          const said = String(data);
+          if (said === 'in view') at.inViewAt = Date.now();
+          else if (said === 'out of view') at.inViewAt = 0;
+        });
+      }
       if (page !== initialPage) ws.send(JSON.stringify({ type: 'agent', agent: page }));
       visited = true;
       armIdle();
       ws.on('close', () => {
         clients.delete(ws);
+        onPage.delete(ws);
         armIdle();
       });
     });
@@ -919,6 +937,10 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     },
     askFromChat,
     lastSeen: () => seen,
+    showing(ask) {
+      const pages = [...onPage.values()].filter((p) => jobs.get(p.map)?.asking?.some((a) => a.id === ask));
+      return pages.some((p) => Date.now() - p.inViewAt < IN_VIEW_FOR_MS) ? 'in view' : pages.length ? 'open' : null;
+    },
     working: () => jobs.size > 0,
     close,
   };

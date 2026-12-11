@@ -117,7 +117,7 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
         } as unknown as ServerNotification)
         .catch(() => {});
     },
-    deliver,
+    deliver: (r) => deliver(r),
     async beforeCall(name) {
       if (name !== 'illuminate_listen' && !isHookTool(name)) quiet = 0;
     },
@@ -126,7 +126,8 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
       return name === 'illuminate_listen' ? listen(extra) : null;
     },
     forget: () => permissions.clear(),
-    answerAsk: (id, allow) => permissions.answer(id, allow),
+    // Never null here: the terminal has the prompt all along, so nothing is handed over.
+    answerAsk: (id, allow) => allow !== null && permissions.answer(id, allow),
     closed() {
       permissions.clear();
       for (const l of [...closedListeners]) l();

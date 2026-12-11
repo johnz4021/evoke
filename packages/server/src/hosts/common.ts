@@ -157,16 +157,16 @@ export type HostAdapter = {
   tools: ToolDef[];
   /** New work, made while no tool call was waiting for it. */
   announce(r: BridgeRequest): void;
-  /** A request as a tool result (`after` is said once the request is read). */
-  deliver(r: BridgeRequest, after?: string): string;
+  /** A request as a tool result, for the call that gets it. */
+  deliver(r: BridgeRequest, extra: Extra): string;
   /** Before any tool call is handled. */
   beforeCall(name: string, args: Record<string, unknown>, extra: Extra): Promise<void>;
   /** This agent's own tools, or its own take on a shared one; null leaves the call to the channel. */
   call(name: string, args: Record<string, unknown>, extra: Extra): Promise<Text | null>;
   /** A request is finished with: handed in, or given up. */
   forget?(id: string): void;
-  /** The person allowed or refused, on the page, something this agent asked permission for; false if it's no longer asked. */
-  answerAsk?(id: string, allow: boolean): boolean;
+  /** The person allowed or refused, on the page, something this agent asked permission for (null: they'd rather answer in the agent's own program); false if it's no longer asked. */
+  answerAsk?(id: string, allow: boolean | null): boolean;
   /** Every page server has stopped (Stop, or the last tab closed). */
   closed(): void;
   /** `illuminate_next` with no request waiting. */

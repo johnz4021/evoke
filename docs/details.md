@@ -54,6 +54,15 @@ the Codex chat (select a box or a walkthrough step first to ask about it), and C
 Asking on the map needs Codex 0.149.0 or later (check with `codex --version`). With an older Codex, the map says so,
 and you ask about it in the Codex chat until you update.
 
+When Codex needs your permission while it works for illuminate (to run a command, change a file), the map asks: it shows
+the command or change and the folder it runs in, with Allow, Deny and Answer in Codex. Codex doesn't say exactly what
+access it wants, so the map tells you the most that allowing it could mean. Codex holds its own prompt back until then, and shows it
+when you choose Answer in Codex, when no tab is open on that map, when the map has been out of view for a minute, or
+after 5 minutes. It also asks in its own window when it is working on two maps at once. Network access and Codex's own
+questions are asked only in Codex, and so is anything else you do in that chat. This needs the plugin's hook, which Codex
+asks you to review when you install illuminate, and again after each update (`/hooks` in the CLI, **Review hooks** in the
+app). Without it everything else works, and Codex asks in its own window.
+
 Differences from Claude Code:
 - Codex cuts off a tool call after a minute by default (`tool_timeout_sec`), so illuminate's calls return within about 40
   seconds and Codex picks up where it left off. Long requests come in parts.
@@ -81,7 +90,9 @@ illuminate; without it, npx can keep running the one it downloaded first. Withou
 `/illuminate` skill: ask for a map in the chat, for example “Map what happens when a user signs up.” Claude Code's
 permission prompts also stay in the terminal, since the map gets them through the plugin's hooks. To have them on the map
 anyway, copy the `hooks` in `plugin/hooks/claude-code.json` into your `~/.claude/settings.json`, with `"server":
-"illuminate"` and the full path to a copy of `plugin/hooks/settled.mjs`.
+"illuminate"` and the full path to a copy of `plugin/hooks/settled.mjs`. For Codex, copy the `hooks` in
+`plugin/hooks/codex.json` into `~/.codex/hooks.json`, and set `tool_timeout_sec = 330` under `[mcp_servers.illuminate]` in
+`~/.codex/config.toml` (otherwise Codex stops waiting for the map after a minute).
 
 From a checkout of this repo instead (for working on illuminate):
 

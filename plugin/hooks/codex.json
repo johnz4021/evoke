@@ -1,0 +1,19 @@
+{
+  "description": "Shows Codex's permission prompts on the map while it works for illuminate.",
+  "hooks": {
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "illuminate",
+            "tool": "illuminate_hook_permission",
+            "timeout": 330,
+            "statusMessage": "Waiting for your answer on the illuminate map",
+            "input": { "tool": "${tool_name}", "input": "${tool_input}", "cwd": "${cwd}", "session": "${session_id}", "turn": "${turn_id}" }
+          }
+        ]
+      }
+    ]
+  }
+}

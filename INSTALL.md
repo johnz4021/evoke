@@ -30,6 +30,9 @@ There's no API key to set up: illuminate uses the agent's own session and sign-i
 2. Run `codex plugin marketplace add johnz4021/illuminate`, then `codex plugin add illuminate@illuminate`. If
    `codex plugin` isn't a command, tell them, and suggest updating Codex.
 3. Run `codex plugin list` and check illuminate@illuminate shows "installed, enabled".
+   Tell them Codex will ask them to review illuminate's one hook when it restarts, and what it does: it puts Codex's
+   permission prompts on the map while Codex works for illuminate. Trusting it is their choice; without it, Codex asks in
+   its own window and everything else works.
 4. Run `codex --version`. If it's older than 0.149.0, tell them asking on the map needs Codex 0.149.0 or later, and
    that until they update Codex they'll ask about a map in the Codex chat rather than on the map itself.
 5. Tell them to restart Codex, then call illuminate and ask a question about the repo they're in (suggest one, such as

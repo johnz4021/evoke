@@ -65,7 +65,7 @@ async function narrate(req: AgentRequest, steps: [string, string][]) {
 }
 
 /** What was said on the page to each thing the stand-in asked permission for. */
-const answers = new Map<string, (allow: boolean) => void>();
+const answers = new Map<string, (allow: boolean | null) => void>();
 
 const agent: Agent = async (req) => {
   if (req.schema === MAP_SCHEMA) {
@@ -138,9 +138,11 @@ const agent: Agent = async (req) => {
     const edit = { id: 'preview-edit', what: 'edit src/automations/evaluate.ts', detail: "-   await queueEmail(patientId, rule.template);\n+   await queueEmail(patientId, rule.template, { now: true });" };
     const allowed: boolean[] = [];
     for (const a of [{ id: 'preview-command', what: 'run a command', why: 'Run the test suite', detail: 'npm test -- --run src/automations' }, edit]) {
-      const said = new Promise<boolean>((r) => answers.set(a.id, r));
-      ask([a]);
-      allowed.push(await said);
+      const said = new Promise<boolean | null>((r) => answers.set(a.id, r));
+      ask([{ ...a, ...(process.env.PREVIEW_AGENT?.startsWith('codex') ? { handTo: 'Codex', where: root, scope: 'If you allow it, it can run outside Codex\'s sandbox.' } : {}) }]);
+      const answer = await said;
+      if (answer === null) req.onProgress?.({ kind: 'status', text: `Codex asked in its own window to ${a.what}` });
+      allowed.push(!!answer);
       ask([]);
       await sleep(500);
     }

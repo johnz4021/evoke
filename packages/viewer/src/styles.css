@@ -709,5 +709,6 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .permission-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 8; display: grid; gap: 8px; width: min(560px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--lamp); border-radius: 12px; box-shadow: 0 0 0 3px var(--lamp-glow), var(--shadow); padding: 12px 14px; font-size: 13px; }
 .permission-bar p { margin: 0; }
 .permission-what { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.permission-where { overflow-wrap: anywhere; }
 .permission-bar .diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(260px, 35vh); overflow-y: auto; }
 .map-status.needs-you { color: var(--ink); background: var(--lamp-soft); border: 1px solid var(--lamp); border-radius: 999px; padding: 4px 11px; font-weight: 600; }

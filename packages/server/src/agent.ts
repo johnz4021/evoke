@@ -13,8 +13,14 @@ export type Asking = {
   why?: string;
   /** The command or change itself, whole. */
   detail?: string;
+  /** The folder it happens in. */
+  where?: string;
+  /** The most that allowing it can mean, when the agent doesn't say exactly. */
+  scope?: string;
   /** It can only be answered in the agent's terminal. */
   inTerminal?: true;
+  /** The agent holds its own prompt back until this is answered: where the person can have it asked instead ("Codex"). */
+  handTo?: string;
 };
 /** `asking`: everything being asked now (none: it was answered). */
 export type Progress = { kind: 'read' | 'search' | 'list' | 'status'; text: string } | { kind: 'asking'; text: string; asking: Asking[] };

@@ -7,5 +7,6 @@
   "repository": "https://github.com/johnz4021/illuminate",
   "license": "MIT",
   "keywords": ["code-review", "architecture", "diagram", "onboarding"],
-  "mcpServers": "./.codex-mcp.json"
+  "mcpServers": "./.codex-mcp.json",
+  "hooks": "./hooks/codex.json"
 }

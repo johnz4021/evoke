@@ -10,12 +10,15 @@
 //   what is selected on the page, and the checked reply comes back for Codex to post there (codex-reply.ts). A paired
 //   chat can ask that way too;
 // - no call waits longer than about 40 s (Codex's tool timeout), and `illuminate_next` is how Codex carries on waiting;
-// - a request longer than Codex keeps of a tool result comes in parts (`illuminate_more`).
+// - a request longer than Codex keeps of a tool result comes in parts (`illuminate_more`);
+// - what it needs permission for is asked on the map first, and in Codex only after (codex-permissions.ts).
 import { randomUUID } from 'node:crypto';
 import type { BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { IlluminateServer } from '../server';
 import { browserLink, local, requestText, TELL_ABOUT_MAP, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
+import { createCodexPermissions } from './codex-permissions';
+import { PERMISSION_TOOL } from './permissions';
 import { findQueueCommand, QUEUE_SINCE, queueRequest, takesQueuedTurns } from './codex-queue';
 import { chatReply } from './codex-reply';
 
@@ -141,7 +144,14 @@ export type QueueClient = { findCommand: typeof findQueueCommand; send: typeof q
 
 const CHAT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: QueueClient }): HostAdapter {
+/** The chat and turn a tool call came from, as Codex says with each one. */
+function callerOf(extra: Extra): { thread: string; turn: string } | null {
+  const turn = extra._meta?.['x-codex-turn-metadata'] as { turn_id?: unknown } | undefined;
+  const thread = extra._meta?.threadId;
+  return typeof thread === 'string' && typeof turn?.turn_id === 'string' ? { thread, turn: turn.turn_id } : null;
+}
+
+export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: QueueClient; askWaitMs?: number; pageGoneMs?: number; pageHiddenMs?: number }): HostAdapter {
   const queueClient = o.queue ?? { findCommand: findQueueCommand, send: queueRequest };
   /** The paired chat, and the Codex CLI that queues turns in it. */
   let queue: { command: string; thread: string } | null = null;
@@ -152,6 +162,26 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   const instance = randomUUID();
   /** Requests that came in parts, and the next part to hand over. */
   const parts = new Map<string, { parts: string[]; next: number }>();
+  /** The chat and turn each request was handed to, so only what Codex asks while on it goes to its map. */
+  const takenBy = new Map<string, { thread: string; turn: string }>();
+
+  const permissions = createCodexPermissions({
+    requestOf(thread, turn) {
+      // With two in hand, the hook doesn't say which one it is for: Codex asks itself.
+      const mine = [...takenBy].flatMap(([id, by]) => {
+        const at = by.thread === thread && by.turn === turn ? kit.bridge.working((r) => r === id) : null;
+        return at ? [{ id, at }] : [];
+      });
+      return mine.length === 1 ? mine[0]! : null;
+    },
+    async showing(id) {
+      const pages = (await running()).map((s) => s.showing(id));
+      return pages.find((p) => p === 'in view') ?? pages.find((p) => p) ?? null;
+    },
+    waitMs: o.askWaitMs,
+    goneMs: o.pageGoneMs,
+    hiddenMs: o.pageHiddenMs,
+  });
 
   /** The version of a Codex too old to be sent questions from the map, or null. */
   const tooOld = (): string | null => {
@@ -196,8 +226,13 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     ].join('\n');
 
   /** A request as a tool result; one too long for a tool result comes in parts, the rest with illuminate_more. */
-  const deliver = (r: BridgeRequest, after = ''): string => {
-    const whole = `${requestText(r)}${after ? `\n\n${after}` : ''}`;
+  const deliver = (r: BridgeRequest, extra: Extra): string => {
+    const from = callerOf(extra);
+    // The chat that took it keeps it: handed to that chat again in a later turn ("carry on with illuminate"), it belongs
+    // to that turn. Another chat that is given it can work on it, but what that chat asks stays in Codex.
+    const by = takenBy.get(r.id);
+    if (from && (!by || by.thread === from.thread)) takenBy.set(r.id, from);
+    const whole = requestText(r);
     if (whole.length <= o.partChars) return whole;
     const all = partsOf(whole, o.partChars);
     parts.set(r.id, { parts: all, next: 1 });
@@ -278,10 +313,10 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   }
 
   /** A queued turn's ticket: this process's id and the request's. */
-  function claim(ticket: string) {
+  function claim(ticket: string, extra: Extra) {
     const [source, id, suffix] = ticket.split('/');
     const request = source === instance && id && suffix === undefined ? kit.bridge.next(id) : null;
-    return text(request ? deliver(request) : 'That map request has already been handled or expired.');
+    return text(request ? deliver(request, extra) : 'That map request has already been handled or expired.');
   }
 
   return {
@@ -305,6 +340,8 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     },
     async call(name, args, extra) {
       switch (name) {
+        case PERMISSION_TOOL:
+          return permissions.call(args, extra);
         case 'illuminate_ask':
           return ask(args, extra);
         case 'illuminate_more':
@@ -313,15 +350,18 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
           // Not offered in Codex: a waiting call there holds up the person's turn.
           return text('illuminate_listen isn\'t used in Codex. When the person asks about the map in the chat, call illuminate_ask.', true);
         case 'illuminate_next':
-          return typeof args.ticket === 'string' ? claim(args.ticket) : null;
+          return typeof args.ticket === 'string' ? claim(args.ticket, extra) : null;
         default:
           return null;
       }
     },
     forget(id) {
       parts.delete(id);
+      takenBy.delete(id);
+      permissions.clear(id);
     },
-    closed() {},
+    answerAsk: (id, allow) => permissions.answer(id, allow),
+    closed: () => permissions.clear(),
     // This is also how Codex keeps waiting (calls here can't run long) while illuminate has work going.
     async idle(extra) {
       const busy = (await Promise.all([...kit.servers.values()].map((s) => s.then((x) => x.working(), () => false)))).some(Boolean);

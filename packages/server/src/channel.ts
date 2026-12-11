@@ -51,6 +51,12 @@ export type ChannelOptions = {
   afterLastTabMs?: number;
   /** Where markers for what Claude Code is asking go (tests; default ~/.cache/illuminate/asking). */
   askingDir?: string;
+  /** In Codex, how long the map can answer a permission prompt before Codex asks itself (default 5 min). */
+  askWaitMs?: number;
+  /** In Codex, how long the map's page can be gone before Codex asks a permission prompt itself (default 3 s). */
+  pageGoneMs?: number;
+  /** In Codex, how long that page can be open but out of view before Codex asks itself (default 1 min). */
+  pageHiddenMs?: number;
   /** Port for the local server (default 4317, or the next free one). */
   port?: number;
   /** How illuminate was installed (the plugin passes `--via plugin`), which decides how an update is suggested. */
@@ -199,7 +205,7 @@ export function createChannel(o: ChannelOptions) {
         done.then((message) => ({ message })),
         timer,
       ]);
-      if (winner && 'request' in winner) return text(host().deliver(winner.request));
+      if (winner && 'request' in winner) return text(host().deliver(winner.request, extra));
       if (winner && 'message' in winner) return text(winner.message);
       return text(host().stillWorking);
     } finally {
@@ -220,7 +226,7 @@ export function createChannel(o: ChannelOptions) {
   };
   hosts = {
     'claude-code': createClaudeCode(kit, { listenMs: o.listenMs ?? 25 * 60_000, quietListens: o.quietListens ?? 5, askingDir: o.askingDir }),
-    codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue }),
+    codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue, askWaitMs: o.askWaitMs, pageGoneMs: o.pageGoneMs, pageHiddenMs: o.pageHiddenMs }),
   };
 
   // A newer version is mentioned once, with the first map of the session, if the check answers within a moment.
@@ -265,7 +271,7 @@ export function createChannel(o: ChannelOptions) {
         }
         case 'illuminate_next': {
           const r = bridge.next();
-          return r ? text(h.deliver(r)) : await h.idle(extra);
+          return r ? text(h.deliver(r, extra)) : await h.idle(extra);
         }
         case 'illuminate_submit': {
           const id = String(args.request_id ?? '');

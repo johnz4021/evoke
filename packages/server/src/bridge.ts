@@ -26,7 +26,10 @@ export type BridgeRequest = {
   continues: boolean;
 };
 
-type Entry = BridgeRequest & { handed: boolean; claimed: () => void; asking: (a: Asking[]) => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
+/** Where the agent is at work, for what its own program asks meanwhile: what it needs permission for, and a line in its progress. */
+export type AtWork = { asking(a: Asking[]): void; say(line: string): void };
+
+type Entry = BridgeRequest & AtWork & { handed: boolean; claimed: () => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
 export type SubmitResult = { ok: true } | { ok: false; problems: string[] };
 
 export type Bridge = {
@@ -38,8 +41,8 @@ export type Bridge = {
   waitForNext(signal: AbortSignal): Promise<BridgeRequest | null>;
   submit(id: string, output: unknown): SubmitResult;
   fail(id: string, reason: string): boolean;
-  /** Says on the map of the request the agent is on what it needs permission for; null when it isn't on one. */
-  working(): ((asking: Asking[]) => void) | null;
+  /** The map of the request the agent is on (the latest of those `mine` picks); null when it isn't on one. */
+  working(mine?: (id: string) => boolean): AtWork | null;
   /** Requests still waiting for output. */
   outstanding(): BridgeRequest[];
 };
@@ -81,6 +84,7 @@ export function createBridge(o: {
         handed: false,
         claimed: () => req.onProgress?.({ kind: 'status', text: h.claimed }),
         asking: (asking) => req.onProgress?.({ kind: 'asking', text: '', asking }),
+        say: (line) => req.onProgress?.({ kind: 'status', text: line }),
         timers: [],
         resolve: (r) => {
           settle(entry);
@@ -189,7 +193,10 @@ export function createBridge(o: {
       e.reject(new Error(`${host().name} couldn't finish this: ${reason}`));
       return true;
     },
-    working: () => entries.findLast((e) => e.handed)?.asking ?? null,
+    working(mine) {
+      const e = entries.findLast((x) => x.handed && (!mine || mine(x.id)));
+      return e ? { asking: e.asking, say: e.say } : null;
+    },
     outstanding: () => entries.map(view),
   };
 }
