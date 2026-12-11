@@ -4,15 +4,21 @@
 // is an optional extra the code checks: what it adds must pass the checker or it isn't drawn, a requested change comes
 // back as a validated fix proposal (never an edit), and a suggested map becomes Go inside or the offer of a new map.
 import * as crypto from 'node:crypto';
-import { addToMap, check, checkNotes, createBaseReader, createRepoReader, mapIds, openable, openableAreas, parseMap, removeFromMap, settledProposals, type CheckReport, type CodeMap, type CodeNote, type OpenableOptions, type Status } from '@illuminate/core';
+import { addToMap, check, checkNotes, createBaseReader, createRepoReader, mapIds, openable, openableAreas, parseMap, removeFromMap, settledProposals, variantsOf, type CheckReport, type CodeMap, type CodeNote, type OpenableOptions, type Status } from '@illuminate/core';
 import type { Agent, Progress } from './agent';
 import { proposeFix, type FixProposal } from './fixes';
 import { asksForNewMap, namedKind, type MapKind } from './kinds';
 import { answerPrompt, type EarlierTurn, type SelectionLine } from './prompts';
 import { ANSWER_SCHEMA, RawAnswer } from './schemas';
+import type { Incoming } from './store';
 
 export type Selection = { nodes?: string[]; edges?: string[]; absences?: string[]; areas?: string[] };
 export type RefStatus = { id: string; status: Status | 'unknown' };
+/** A related map, as the explainer is told of it. */
+export type RelatedMap = { id: string; title: string; boxes: { id: string; name: string }[] };
+/** A related map that a proposal in an answer would change, how in a few words, and the boxes there it touches (checked to be there). */
+export type Elsewhere = { mapId: string; title: string; note: string; boxes: { id: string; name: string }[] };
+
 export type Answer = {
   id: string;
   question: string;
@@ -25,6 +31,19 @@ export type Answer = {
   added: string[];
   /** Boxes and arrows already on the map that this answer marked as to change or remove. Missing on answers saved before proposals existed. */
   proposed?: string[];
+  /**
+   * Set when code written while this answer was worked on built some of the map's plan, and the map was updated to it
+   * (a map of the change, `updateToBuilt`). The page's switch follows what the conversation did last: Before / After
+   * after a build, the proposal's versions after a proposal (`lastDone` in the viewer's views.ts).
+   */
+  built?: true;
+  /**
+   * Related maps that what this answer proposes would change. Each records it (`meta.incoming`) and offers to bring it
+   * in when opened. Missing on answers that change nothing elsewhere.
+   */
+  elsewhere?: Elsewhere[];
+  /** Changes proposed on related maps that this answer drew here (ids in `meta.incoming`), which then go from there. */
+  broughtIn?: string[];
   /** Boxes whose picture of the screen this answer set (all confirmed). Missing on answers saved before screens existed. */
   screens?: string[];
   /**
@@ -33,6 +52,21 @@ export type Answer = {
    * checker ignores it, like `branch`. Missing on answers saved before ways could be added.
    */
   ways?: { id: string; branch: string }[];
+  /**
+   * Boxes whose kinds this answer listed (`variants` on the box, only the kinds the checker confirmed). Written into the
+   * map, like what an answer adds. Missing on answers saved before kinds could be listed.
+   */
+  variants?: string[];
+  /**
+   * Set when this answer was asked for with a box's Kinds pill: the box. The pill then shows or hides what this answer
+   * drew, rather than asking again. Missing on other answers.
+   */
+  kindsOf?: string;
+  /**
+   * A box shown as its kinds, in its place: while this answer's layer is shown, the box gives way to the boxes in `into`
+   * (all added by this answer and confirmed, each joined to the rest of the map). Drawing only, like `ways`.
+   */
+  split?: { box: string; into: string[] };
   /**
    * Lines of code the answer points at, each with what it says about that line. Only ones the checker found are kept,
    * and they are checked again whenever they are shown. Missing on answers saved before notes existed.
@@ -98,8 +132,14 @@ export type AnswerOptions = {
   earlier?: readonly EarlierTurn[];
   /** Other maps saved in this repo, so a suggestion can point at one that already covers the question. */
   otherMaps?: readonly { id: string; question: string }[];
+  /** Related maps (`familyOf` in built.ts) and their boxes, so a proposal here can say which of them it changes. */
+  related?: readonly RelatedMap[];
+  /** Changes proposed on related maps that would change this one, not drawn here yet (`meta.incoming`). */
+  incoming?: readonly Incoming[];
   /** Answer in words from the code, drawing nothing: for a question about a different part of the app. */
   wordsOnly?: boolean;
+  /** Asked with a box's Kinds pill (the selected box): show its kinds in whatever form reads best. */
+  expand?: 'kinds';
   /** The agent can edit (Claude Code, Codex): a change asked for is acknowledged here and made next (`changesCode`). */
   edits?: boolean;
   /** How much a box must have inside it to open (`openable` in core); its defaults otherwise. */
@@ -186,6 +226,10 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const started = Date.now();
   const named = namedKind(o.question);
   const wantsMap = !o.wordsOnly && asksForNewMap(o.question);
+  // What the code guesses each selected box stands for several of, for Claude to look at (and drop when it's wrong).
+  const guessed = o.wordsOnly ? {} : variantsOf(o.map, o.root, o.openable);
+  const kindsBox = !o.wordsOnly && o.expand === 'kinds' ? o.selection.nodes?.find((id) => o.map.nodes.some((n) => n.id === id)) : undefined;
+  const candidates = Object.fromEntries((o.selection.nodes ?? []).flatMap((id) => (guessed[id] ? [[id, guessed[id]!] as const] : [])));
 
   // One request: the map, the code around its citations and the conversation, with read-only tools. Claude answers
   // straight away when that is enough and reads only what is missing. A fresh session each time: the prompt carries
@@ -193,14 +237,14 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   o.onProgress?.({ kind: 'status', text: 'Answering' });
   let read = 0;
   const res = await o.agent({
-    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly, !!o.edits),
+    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly, candidates, kindsBox ? { kindsOf: kindsBox } : {}, !!o.edits, o.related ?? [], o.incoming ?? []),
     label: `Answering "${o.question}"`,
     schema: ANSWER_SCHEMA,
     cwd: o.root,
     resume: null,
     model: o.model,
     onProgress: (p) => {
-      if (p.kind !== 'status') read++;
+      if (p.kind !== 'status' && p.kind !== 'asking') read++;
       o.onProgress?.(p);
     },
     signal: o.signal,
@@ -208,7 +252,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const parsed = RawAnswer.safeParse(res.output);
   if (!parsed.success) throw new Error(`Claude's answer couldn't be read: ${parsed.error.issues.slice(0, 3).map((i) => i.message).join('; ')}`);
   // An answer in words draws nothing, proposes nothing and suggests nothing, whatever came back.
-  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined } : parsed.data;
+  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined, variants: undefined, split: undefined, elsewhere: undefined, broughtIn: undefined } : parsed.data;
 
   const problems: string[] = [];
   let map = o.map;
@@ -292,6 +336,50 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   }
   if (screened.length) report = check(map, o.root);
 
+  // Kinds listed on boxes already on the map. Only the kinds the checker confirms are kept; a box none of whose kinds
+  // check out keeps whatever list it had, and the answer says why.
+  const listed: string[] = [];
+  for (const v of raw.variants ?? []) {
+    const node = map.nodes.find((n) => n.id === v.box);
+    if (!node || node.proposed || node.removed) {
+      problems.push(`No kinds listed: "${node?.name ?? v.box}" isn't a box on this map whose code is there`);
+      continue;
+    }
+    const withList = (m: CodeMap, list: typeof v.variants): CodeMap => ({ ...m, nodes: m.nodes.map((n) => (n.id === v.box ? { ...n, variants: list } : n)) });
+    const next = parseMap(withList(map, v.variants));
+    if (!next.ok) {
+      problems.push(`No kinds listed on "${node.name}": ${next.problems.join('; ')}`);
+      continue;
+    }
+    const checks = check(next.map, o.root).variants?.[v.box] ?? [];
+    for (const c of checks) if (c.status !== 'confirmed') problems.push(`"${c.name}" wasn't listed on "${node.name}", the code doesn't show it: ${c.reasons.join('; ')}`);
+    const kept = next.map.nodes.find((n) => n.id === v.box)!.variants!.filter((_, i) => checks[i]?.status === 'confirmed');
+    if (!kept.length) continue;
+    map = withList(map, kept);
+    listed.push(v.box);
+  }
+  if (listed.length) report = check(map, o.root);
+
+  // A box shown as its kinds, in its place. Only when it is a confirmed box of the map as it was, and every kind is a
+  // box this answer added that checked out and is joined to the rest of the map (not only to the box it replaces, which
+  // isn't drawn meanwhile). Otherwise its kinds stay where additions go, beside it.
+  let split: Answer['split'];
+  if (raw.split) {
+    const box = o.map.nodes.find((n) => n.id === raw.split!.box);
+    // Each kind stands where the box stood, so it must be in the box's area.
+    const into = [...new Set(raw.split.into)].filter((id) => added.includes(id) && map.nodes.some((n) => n.id === id && n.area === box?.area));
+    const joined = (id: string) => map.edges.some((e) => (e.from === id && e.to !== box?.id && !into.includes(e.to)) || (e.to === id && e.from !== box?.id && !into.includes(e.from)));
+    const why = !box || box.proposed || box.removed || statusOf(report, box.id) !== 'confirmed'
+      ? `"${box?.name ?? raw.split.box}" isn't a confirmed box on this map`
+      : into.length < 2
+        ? 'fewer than two of its kinds checked out'
+        : !into.every(joined)
+          ? 'each kind needs an arrow to the rest of the map'
+          : null;
+    if (why) problems.push(`Not drawn in place of "${box?.name ?? raw.split.box}": ${why}; its kinds are drawn beside it`);
+    else split = { box: box!.id, into };
+  }
+
   // A way through what was already drawn: it marks boxes and arrows that are on the map (not ones it added, which carry
   // their own) and on no other way. The map itself isn't changed; the page draws them while this answer is shown.
   const ways: { id: string; branch: string }[] = [];
@@ -319,6 +407,23 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const noted = notesOf(o.root, raw.notes);
   problems.push(...noted.problems);
 
+  // Related maps that what this answer proposes would change. Only with a proposal that is drawn (one that didn't
+  // check out changes nothing), and only on a related map; the boxes named are kept only if that map has them.
+  const proposes = marked.length > 0 || added.some((id) => [...map.nodes, ...map.edges].some((x) => x.id === id && x.proposed));
+  const elsewhere: Elsewhere[] = [];
+  for (const e of raw.elsewhere ?? []) {
+    const rel = (o.related ?? []).find((r) => r.id === e.map);
+    if (!proposes || !rel) {
+      problems.push(!rel ? `Not passed on to "${e.map}": it isn't a map related to this one` : `Not passed on to "${rel.title}": nothing proposed here was drawn`);
+      continue;
+    }
+    if (elsewhere.some((x) => x.mapId === rel.id)) continue;
+    const boxes = [...new Set(e.boxes ?? [])].flatMap((id) => rel.boxes.filter((b) => b.id === id));
+    elsewhere.push({ mapId: rel.id, title: rel.title, note: e.note.trim(), boxes });
+  }
+  // Changes from related maps it drew here: only ones waiting here, and only when something proposed was drawn.
+  const broughtIn = proposes ? [...new Set(raw.broughtIn ?? [])].filter((id) => (o.incoming ?? []).some((c) => c.id === id)) : [];
+
   // A map of its own, under the answer: Go inside when it names a box or area that can open, else the offer of a new
   // map (or of a saved one that covers it). Asking for a map always gets one; otherwise there's none when the reply
   // already drew on this map, or when the box or area named has too little inside it to be a map of its own.
@@ -327,7 +432,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   let inside: string | undefined;
   let insideArea: string | undefined;
   let offer: Offer | null = null;
-  if (suggest && (wantsMap || !added.length)) {
+  if (suggest && (wantsMap || (!added.length && !listed.length))) {
     const box = suggest.box ? map.nodes.find((n) => n.id === suggest.box) : undefined;
     const area = !box && suggest.area ? map.areas.find((a) => a.id === suggest.area) : undefined;
     if (box && openable(map, o.root, o.openable)[box.id]) inside = box.id;
@@ -362,7 +467,12 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
     proposed: marked,
     screens: screened.filter((id) => live.has(id)),
     ...(ways.length ? { ways } : {}),
+    ...(listed.length ? { variants: listed } : {}),
+    ...(kindsBox ? { kindsOf: kindsBox } : {}),
+    ...(split ? { split } : {}),
     notes: noted.notes,
+    ...(elsewhere.length ? { elsewhere } : {}),
+    ...(broughtIn.length ? { broughtIn } : {}),
     problems,
     fix,
     // Claude Code doesn't report the files Claude read, so its own word counts too; it only labels the reply.

@@ -49,6 +49,8 @@ export type ChannelOptions = {
   quietListens?: number;
   /** How long after the last illuminate tab closes the page's server stops (default 5 s, enough for a reload). */
   afterLastTabMs?: number;
+  /** Where markers for what Claude Code is asking go (tests; default ~/.cache/illuminate/asking). */
+  askingDir?: string;
   /** Port for the local server (default 4317, or the next free one). */
   port?: number;
   /** How illuminate was installed (the plugin passes `--via plugin`), which decides how an update is suggested. */
@@ -129,6 +131,7 @@ export function createChannel(o: ChannelOptions) {
           if (!servers.size) host().closed();
         },
         onEvent: (e) => void onEvent(root, e),
+        onPermission: (id, allow) => host().answerAsk?.(id, allow) ?? false,
       });
       s.catch(() => servers.delete(root));
       servers.set(root, s);
@@ -216,7 +219,7 @@ export function createChannel(o: ChannelOptions) {
     client: () => mcp.getClientVersion(),
   };
   hosts = {
-    'claude-code': createClaudeCode(kit, { listenMs: o.listenMs ?? 25 * 60_000, quietListens: o.quietListens ?? 5 }),
+    'claude-code': createClaudeCode(kit, { listenMs: o.listenMs ?? 25 * 60_000, quietListens: o.quietListens ?? 5, askingDir: o.askingDir }),
     codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue }),
   };
 

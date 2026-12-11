@@ -127,19 +127,26 @@ body.resizing { cursor: col-resize; user-select: none; }
 .handle { opacity: 0; width: 1px; height: 1px; min-width: 0; min-height: 0; border: 0; }
 
 .step {
-  position: relative; width: 232px; height: 96px; padding: 11px 14px 10px; border-radius: 16px; background: var(--surface);
-  border: 1.5px solid var(--ink); cursor: pointer; display: grid; align-content: center; gap: 7px;
+  position: relative; width: 232px; height: 96px; padding: 8px 13px 7px; border-radius: 16px; background: var(--surface);
+  border: 1.5px solid var(--ink); cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; gap: 5px;
   transition: opacity 0.25s, background 0.2s, box-shadow 0.2s;
 }
 .step:hover { box-shadow: 0 0 0 4px var(--line); }
-.step-head { display: flex; align-items: center; gap: 7px; margin-bottom: -2px; font-size: 12px; color: var(--muted); min-width: 0; }
-.step-mark { width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10.5px; line-height: 1; background: var(--bg); color: var(--muted); flex: none; }
+.step-head { display: flex; align-items: center; gap: 7px; margin-bottom: -2px; font-size: 11.5px; line-height: 16px; color: var(--muted); min-width: 0; white-space: nowrap; overflow: hidden; }
+.step-head > * { flex: none; }
+/* The kind's words are the first to give way on a crowded line; its mark stays, with the words as its tooltip. */
+.step-head > .step-kind { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.step-mark { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 10.5px; line-height: 1; background: var(--bg); color: var(--muted); flex: none; }
 .kind-entry .step-mark { background: var(--ok-soft); color: var(--ok); }
 .kind-store .step-mark { background: var(--accent-soft); color: var(--accent); }
 .kind-external .step-mark { background: var(--ai-soft); color: var(--ai); }
 .kind-job .step-mark { background: var(--lamp-soft); color: #8a6500; }
-.step-name { font-weight: 600; font-size: 15px; line-height: 1.25; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.step-code { display: flex; align-items: center; gap: 6px; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 2px 9px; font-size: 11px; }
+/* Up to two lines, so a name is read whole rather than cut short: the box's spacing (and its height, NODE_H in
+   layout.ts) leaves room for both under the kind line. */
+.step-name { font-weight: 600; font-size: 14.5px; line-height: 1.18; letter-spacing: -0.01em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.step-foot { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.step-foot > .step-code { flex: 1 1 auto; }
+.step-code { display: flex; align-items: center; gap: 6px; min-width: 0; border: 1px solid var(--line); border-radius: 999px; padding: 1px 9px; font-size: 11px; }
 .step-sub { font: 11px/1.4 var(--mono); color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .step.kind-job, .step.kind-external { border-style: dashed; }
 .step.unconfirmed { border-style: dashed; border-color: var(--line-strong); }
@@ -602,6 +609,25 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 /* Going inside a box (submap.ts, submap-view.tsx). */
 .badge-inside { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .badge-screen + .badge-inside { margin-left: 6px; }
+/* The kinds a box stands for (variants.tsx): a count on the box that opens the list just below it, over the map. */
+.badge-kinds { flex: none; font: inherit; font-size: 11px; font-weight: 600; color: var(--accent); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 999px; padding: 0 7px; line-height: 17px; cursor: pointer; white-space: nowrap; }
+.badge-kinds:hover, .badge-kinds[aria-expanded="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.badge-inside + .badge-kinds, .badge-screen + .badge-kinds, .badge-new + .badge-kinds { margin-left: 6px; }
+/* Pills on a box that extend the map from it (graph.tsx): ≡ Kinds and ⤵ Inside. Pressed, the Kinds pill is filled. */
+.step-pill { flex: none; font: inherit; font-size: 10.5px; font-weight: 600; color: var(--accent); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 0 6px; line-height: 17px; cursor: pointer; white-space: nowrap; }
+.step-pill:hover { border-color: var(--accent); }
+.step-pill.on { color: var(--surface); background: var(--accent); border-color: var(--accent); }
+.step-kinds { position: absolute; top: calc(100% + 6px); left: -1.5px; right: -1.5px; max-height: 260px; overflow-y: auto; cursor: default; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; padding: 8px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
+.variant-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.variant-list li { display: grid; gap: 1px; min-width: 0; }
+.variant-list.compact { gap: 6px; }
+.variant-name { font-weight: 600; font-size: 13px; }
+.variant-when, .variant-what { font-size: 12px; color: var(--muted); }
+.variant-when::before { content: 'When: '; }
+.variant-list.compact .variant-name { font-size: 12px; }
+.variant-at { font-size: 11px; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); }
+.kinds-card { display: grid; gap: 6px; margin: 4px 0; }
+
 .badge-inside.making { color: var(--ai); animation: pulse 1.6s ease-in-out infinite; }
 /* A map of its own, one quiet button: under a reply (last), or in a box's bubble. Works on the dark reply too. */
 .suggest-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
@@ -667,3 +693,16 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
   .building-dot, .step.building, .step.just-built { animation: none; }
 }
 .reply-changed.failed { border-color: color-mix(in srgb, var(--dead) 45%, transparent); }
+/* Changes proposed on related maps, waiting to be brought in (incoming.tsx). */
+.incoming-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: min(640px, calc(100% - 32px)); background: var(--surface); border: 1px solid color-mix(in srgb, var(--ai) 35%, var(--line)); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); padding: 8px 12px; font-size: 13px; }
+.incoming-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.incoming-head .grow { flex: 1; min-width: 0; }
+.incoming-list { margin: 8px 0 2px; padding-left: 18px; }
+.incoming-list li { margin: 3px 0; line-height: 1.4; }
+.reply-elsewhere { font-size: 12px; color: var(--muted); margin: 6px 0; }
+.reply-elsewhere p { margin: 2px 0; }
+.permission-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 8; display: grid; gap: 8px; width: min(560px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--lamp); border-radius: 12px; box-shadow: 0 0 0 3px var(--lamp-glow), var(--shadow); padding: 12px 14px; font-size: 13px; }
+.permission-bar p { margin: 0; }
+.permission-what { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.permission-bar .diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(260px, 35vh); overflow-y: auto; }
+.map-status.needs-you { color: var(--ink); background: var(--lamp-soft); border: 1px solid var(--lamp); border-radius: 999px; padding: 4px 11px; font-weight: 600; }

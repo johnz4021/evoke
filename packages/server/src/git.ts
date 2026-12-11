@@ -31,16 +31,33 @@ export const changedSince = (root: string, commit: string): Set<string> | null =
 /**
  * Where the working tree stands: each file that differs from HEAD (changed, new or deleted) with its size and when it
  * was last written, so a later look can tell which files were written in between. Only file names and sizes: nothing
- * is read, and secret files and illuminate's own folder are left out. Null outside a git repo, or before its first
+ * is read, and secret files, illuminate's own folder and what editors write on their own are left out. Null outside a git repo, or before its first
  * commit.
  */
 export type TreeState = ReadonlyMap<string, string>;
+
+/**
+ * Folders that editors and their extensions write into on their own while someone works (chat logs, local history,
+ * workspace state), and files the system leaves. A repo that doesn't ignore them would otherwise look as if the agent
+ * were writing code whenever the editor saves its chat: SpecStory saved one mid-question, and a plan map became a map
+ * of a change that never happened.
+ */
+const EDITOR_FOLDERS = ['.specstory', '.history', '.lh', '.vscode', '.idea', '.cursor', '.windsurf', '.zed', '.fleet'];
+const EDITOR_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini'];
+/** Written by an editor or the system, not by anyone working on the code. Any folder level counts (a monorepo's packages). */
+export const isEditorWritten = (file: string): boolean => {
+  const parts = file.split('/');
+  const name = parts.pop() ?? '';
+  return parts.some((p) => EDITOR_FOLDERS.includes(p)) || EDITOR_FILES.includes(name) || name.startsWith('.aider.')
+    || (parts.at(-1) === '.claude' && name === 'settings.local.json'); // Claude Code saves permissions there; skills it writes are work
+};
+
 export function treeState(root: string, skip: (file: string) => boolean): TreeState | null {
   const files = changedSince(root, 'HEAD');
   if (!files) return null;
   const out = new Map<string, string>();
   for (const f of files) {
-    if (f.startsWith('.illuminate/') || skip(f)) continue;
+    if (f.startsWith('.illuminate/') || isEditorWritten(f) || skip(f)) continue;
     try {
       const st = fs.statSync(path.join(root, f));
       out.set(f, `${st.size}:${st.mtimeMs}`);

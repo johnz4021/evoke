@@ -13,6 +13,7 @@ import { Markdown } from './markdown';
 import { splitStep } from './step';
 import { InsideCard, kindTag, short, shownAs } from './submap-view';
 import { followTarget, latestBelow } from './follow';
+import { ElsewhereLine } from './incoming';
 import { loopCycle } from './layout';
 import { layersOf, type Action, type FixState, type State } from './state';
 import type { Answer, CheckReport, ClaimCheck, CodeMap, PageAgent } from './types';
@@ -360,6 +361,7 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
               <button className="link-btn small" onClick={() => dispatch({ type: 'layer', answerId: a.id, visible: !layer.visible })}>{layer.visible ? 'Hide' : 'Show'}</button>
             </div>
           )}
+          <ElsewhereLine answer={a} />
           {otherProblems.length > 0 && (
             <details className="problems-box"><summary>{otherProblems.length} thing{otherProblems.length === 1 ? '' : 's'} Claude found but couldn't confirm or show</summary><ul className="problems">{otherProblems.map((x) => <li key={x}>{x}</li>)}</ul></details>
           )}

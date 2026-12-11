@@ -1,5 +1,5 @@
 // @illuminate/server: map making, answering and fixing with Claude, plus the local server the viewer talks to.
-export { DEFAULT_MODEL, progressOf, sdkAgent, secretGuard, type Agent, type AgentRequest, type AgentResponse, type Progress } from './agent';
+export { DEFAULT_MODEL, progressOf, sdkAgent, secretGuard, type Agent, type AgentRequest, type AgentResponse, type Asking, type Progress } from './agent';
 export { answer, type Answer, type AnswerOptions, type RefStatus, type Selection } from './explainer';
 export { MAP_KINDS, type MapKind } from './kinds';
 export { applyFix, connectAfterFix, proposeFix, undoFix, type AppliedFix, type FixFile, type FixProposal } from './fixes';

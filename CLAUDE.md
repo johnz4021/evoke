@@ -117,7 +117,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   carries the conversation. The answer always comes (`concept`); anything else is an optional extra beside it, in any
   combination: `add` (more drawn on this map, via `addToMap` in `core/src/edit.ts`, written to the same box and arrow
   rules as the map, `DRAWING_RULES` in `prompts.ts`, with a budget of a few boxes; more detail on anything already on
-  the map is drawn here, never a new map), `ways`, `propose`, `fix`, `screens`, `notes`, and `suggest`, a map of its own
+  the map is drawn here, never a new map), `ways`, `propose`, `fix`, `screens`, `notes`, `variants` (the kinds a box stands
+  for, see Kinds on a box), and `suggest`, a map of its own
   (a different part of the app, or the whole inside of a box or area). Code decides what of it is shown: additions that
   don't pass `check` are dropped, not shown as unconfirmed; a suggestion naming a box or area the code finds `openable`
   becomes Go inside (`inside`, `insideArea`; see Inside a box), one naming a box or area too small is left out, and any
@@ -280,6 +281,20 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   Claude. The session's own tools are used, so read-only and the secret guard are instructions there, not enforced.
   A session started without `--dangerously-load-development-channels` drops that push without telling anyone, so a
   request nobody picks up says so on the map after 30 s and fails after 5 min (`NOT_PICKED_UP`, `NEVER_PICKED_UP`).
+- **Permission prompts on the map** (`hosts/permissions.ts`, `plugin/hooks/`, `viewer/src/permission.tsx`; Claude Code
+  only): a build used to sit waiting on a prompt in a terminal nobody was looking at, with the map saying "working". The
+  plugin's hooks call two tools on this session's own MCP server (`mcp_tool` hooks; the tools are answered but not
+  listed, so Claude never sees them). `PermissionRequest` can allow or deny; the terminal's prompt shows at the same
+  time and the first answer wins, so the hook waits (up to 25 min) without blocking anyone. Only while the session has a
+  request in hand (`bridge.working`): other prompts are the terminal's alone. The map shows what is asked whole, hidden
+  characters written out, or (too long, a question, a plan) says to answer in the terminal. Computer use's app prompt
+  never reaches that hook; the `permission_prompt` notification does, after 6 s, and says to go to the terminal. A "no"
+  in the terminal cancels the hook's call; a "yes" says nothing, so a marker file is left in `~/.cache/illuminate/asking/`
+  and `settled.mjs`, a background script after each step, removes it. That one is a script because an MCP hook on an
+  event after every step prints an error each time when the server isn't running, and in Claude Code 2.1.345 one on
+  `PostToolUseFailure` can't reach the server at all. The hooks file isn't `hooks/hooks.json`, so nothing but Claude
+  Code's manifest picks it up. The channel's own permission relay was not used: it needs `claude` started with the
+  channels flag, which nobody does. In the preview, ask to "run the tests" (or about the "computer").
 - **Codex** (`hosts/codex.ts`, `hosts/codex-queue.ts`, `hosts/codex-reply.ts`): Codex identifies itself as `codex-mcp-client` and opens maps in the
   default browser. The skill passes the project path and the current chat ID from `printenv CODEX_THREAD_ID`
   to `illuminate_map` or `illuminate_open`. With a paired chat, the page
@@ -311,8 +326,27 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   the plan becomes a map of the change with Before / After. Claude says what it built, given every proposal and the
   files written: what the checker sees of each is only a hint, since much of a plan can't be seen built from the code
   (arrows between screens, a function named differently than planned, a change whose cited line is still there). What isn't built stays proposed; an update that can't be
-  used leaves the map as it was. The comparison is with a commit, so uncommitted work from before the question counts
-  as part of the change.
+  used leaves the map as it was, and so does an empty one (the agent built nothing on the map: the files were an
+  editor's autosave, a formatter, the person's own edits), so a plan never turns into a change map of nothing. The comparison is with a commit, so uncommitted work from before
+  the question counts as part of the change.
+  A map that is both (part built, more proposed since) still shows one switch, the one for what the conversation did
+  last (`lastDone` and `switchOf` in `viewer/src/views.ts`: the answer a build came from is marked `built`; a later
+  answer that proposed something wins over it): Before / After with what is still proposed dashed on top, or the
+  proposal's versions on the code as it is now. The map follows the conversation instead of piling up contexts; the
+  export offers the same switch.
+  Related maps (linked through `meta.parent` either way, `familyOf` in `built.ts`) follow too: a question on one that
+  writes code updates, after its own map, each related map with proposals the build may have reached (`mayHaveBuilt`:
+  a proposal that wasn't done now is, or a file it cites was written; only a hint, the agent says, and an empty reply
+  leaves it), in the same session and the same job. That map records `meta.builtFrom` (which map, after how many of its
+  answers), so its switch shows Before / After until a later answer there proposes something.
+  A proposal on one map that would change a related map names that map (`elsewhere` on the answer, given the related
+  maps' boxes in `answerPrompt`'s Related maps; only when something proposed was drawn). That map records it
+  (`meta.incoming`) and shows one bar over the canvas, "A change proposed on <map> would change this map", with Bring
+  it in and Dismiss (`viewer/src/incoming.tsx`). Nothing is drawn or spent until then: related maps catch up when the
+  person goes to them, never in the background (the agent is one session, so background work would hold up the next
+  question). Bring it in asks an ordinary question; every question on that map lists what is waiting, Claude draws it
+  only when asked (as proposals, up to 8 boxes) and names what it drew in `broughtIn`, which then stops waiting. No
+  per-box flags: one bar says it all, without cluttering the boxes.
 - **Changes** (`since` and `removed` in `core/src/format.ts`, `core/src/base.ts`, `server/src/changes.ts`,
   `CHANGE_RULES` in `prompts.ts`): asked what a change did, Claude draws the code as it is now and sets `since` to the
   commit to compare with ("HEAD" for work not committed yet). The maker pins that to a full hash (`pinned` in
@@ -380,6 +414,26 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   breadcrumb back. Esc (with nothing else open), the breadcrumb, an edge chip or the browser's back button goes out:
   the canvas shrinks back into the box. Going out steps back through history when we came in, so back and forward
   don't loop. Reduced motion cuts instead. In an agent's chat (Codex unpaired) the bubble says to ask there instead.
+- **Kinds on a box** (`Variant` in `core/src/format.ts`, `variantsOf` in `core/src/inside.ts`, `viewer/src/variants.tsx`,
+  `kindsSection` in `prompts.ts`): extending a box has two meanings, so a box carries up to two pills (graph.tsx):
+  ⤵ Inside (how it works: draws its inside map, where the box can open and nothing is drawn yet) and ≡ Kinds (what
+  several like things it stands for: its agents, kinds of message, plans), which a tester's "agents" box opened into
+  the machinery around instead of the agents. ≡ Kinds shows where code guesses the box stands for several kinds
+  (`variantsOf`, sent in `insides.variants`: a `switch` with 3+ named cases, 3+ functions it calls sharing a first or
+  last word, 3+ self-named entries in a list, or 3+ values compared against one field that isn't a state; measured on
+  two repos' saved maps, these found all 16 real cases and about as many false ones, so it only suggests). Pressing it
+  asks about the box with `expand: 'kinds'`: Claude gets the guessed names to look at and picks the form that reads
+  best, saying why: in the box's place (`split` on the answer: a box per kind in `add`, each on its own way through and
+  joined to the rest of the map; the server accepts it only if every kind checked out, is in the box's area and is
+  joined beyond the box, else they stay as ordinary additions), ways through, a few boxes after it, or a list on the
+  box (`variants`). The form is Claude's judgement, not a rule; up to 8 boxes for this. While the answer is shown, a
+  split box gives way to its kinds (`splitsOf` and `visibleMap` in `state.ts`): the layout starts from the full map and
+  stacks them where it stood, moving only what was below it in its area (`Splits` in `layout.ts`, the export too).
+  Pressing the pill again (on the first kind while split) hides or shows that answer, with no new request. A listed
+  `variants` list: `check()` confirms each kind (`report.variants`; not claims, one that fails is left off), the
+  pill opens it below the box, and the bubble lists them with where each is. Journeys have none. In an agent's chat
+  (Codex unpaired) there are no pills: the bubble says what to ask there. `npm run preview` answers a Kinds press on
+  the rules box by splitting it, and a question with "kinds" or "types" with a list.
 - **Timelines** (`TIMELINE_RULES` in `prompts.ts`, `view: 'timeline'` in the format, `layoutLanes` in
   `viewer/src/layout.ts`): Claude's call, like a journey, for parties that take turns where the order between them is
   the point (a handshake, a login through an outside service, a payment and its webhook, a swap across chains). Each
@@ -439,7 +493,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   comes back into view (`POST /api/maps/<id>/recheck`); pages hear only when the map or its result changed.
   While a question runs, the server also notes which files have been written since it was asked (`treeState` and
   `writtenBetween` in `git.ts`: file names, sizes and times from git's view of the working tree, never contents,
-  secrets and `.illuminate/` left out; agents don't report their edits) and tells the page (`building` event, kept on
+  secrets, `.illuminate/` and what editors write on their own (`isEditorWritten`: `.specstory`, `.vscode`, `.idea`,
+  `.DS_Store`…) left out; agents don't report their edits) and tells the page (`building` event, kept on
   the job). The page shows "Building" in the top bar, "<agent> is changing the code · N files" with the files in the
   working card and the question box (`working.ts`), and "Being changed" on boxes that cite a written file; a proposal
   the code just caught up with flashes once (`useJustBuilt` in `graph.tsx`). No count of proposals: a build doesn't go
@@ -450,8 +505,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   of what it changed (`RawChangeReport`), shown under the acknowledgement in the same turn (`changed` on the answer,
   `ChangedCard` in `panel.tsx`; its lines through `answers/<id>/code?of=changed`). Without this, Claude replied "I'll
   build it in the terminal", the job ended, and nothing watched the build. Elsewhere (the CLI, read-only) a change is
-  still a proposed `fix`.
- Tabs learn it stopped from WebSocket close code 4000 (`STOPPED_CLOSE_CODE`), so every page must keep one
+  still a proposed `fix`. Tabs learn it stopped from WebSocket close code 4000 (`STOPPED_CLOSE_CODE`), so every page must keep one
   open; they then try `window.close()` (browsers allow it only for a tab with one page of history) and otherwise say
   illuminate stopped. In the channel, a stopped page server ends any listening call (Claude is told not to listen
   again until asked), and the MCP server stays connected so the next illuminate call starts a new page server.

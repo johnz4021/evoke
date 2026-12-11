@@ -1,7 +1,7 @@
 // What the model must return, as JSON Schema for structured output. Derived from the map format's zod schemas, so the
 // two can't drift. Output is still validated with zod (and the map with `parseMap`) after it comes back.
 import { z } from 'zod';
-import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Proposal, Screen } from '@illuminate/core';
+import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Proposal, Screen, Variant } from '@illuminate/core';
 
 /** Keywords some structured-output validators reject; zod and `parseMap` enforce them after the fact anyway. */
 const STRIP = new Set(['$schema', '$id', 'pattern', 'default', 'format']);
@@ -65,7 +65,24 @@ export const RawAnswer = z.object({
    * ones carry their own `branch`). Drawing only, like `branch`: the checker ignores it, and hiding the answer undoes it.
    */
   ways: z.array(z.object({ id: z.string(), branch: Branch })).max(24).optional(),
+  /**
+   * The several like things a box on the map stands for (its agents, its kinds of message), listed on it. Each replaces
+   * the box's list; the checker confirms each kind, and one it can't is left off.
+   */
+  variants: z.array(z.object({ box: z.string(), variants: z.array(Variant).min(1).max(12) })).max(3).optional(),
+  /**
+   * A box on the map shown as the several like things it stands for, in its place: `into` names the boxes in `add` (one
+   * per kind) that take its place while the answer is shown. Drawing only; the boxes and their arrows are checked.
+   */
+  split: z.object({ box: z.string(), into: z.array(z.string()).min(2).max(8) }).optional(),
   fix: RawFix.optional(),
+  /**
+   * Related maps (made from this one, or it from them) that what this answer proposes would change, how in a few words,
+   * and the boxes there it touches, if any. That map can bring it in when it is opened. Only with a proposal.
+   */
+  elsewhere: z.array(z.object({ map: z.string(), note: z.string().min(1), boxes: z.array(z.string()).max(8).optional() })).max(4).optional(),
+  /** Changes proposed on related maps (their ids, from the prompt) that this answer drew here as proposals. */
+  broughtIn: z.array(z.string()).max(12).optional(),
   /**
    * Only where the agent can edit (Claude Code, Codex): they asked for a change to the code, and `concept` is the short
    * acknowledgement. The agent is asked to make the change next, and reports what it changed (`RawChangeReport`).

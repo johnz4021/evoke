@@ -25,6 +25,11 @@ listening. If a question on the map says Claude Code isn't listening, tell Claud
 approving each illuminate tool call, allow its tools when Claude Code asks (`mcp__plugin_illuminate_illuminate__*` from
 the plugin, `mcp__illuminate__*` otherwise).
 
+When Claude Code needs your permission while it works for illuminate (to run a command, edit a file), the map asks too:
+it shows the command or change, with Allow and Deny. The prompt stays in your terminal as well, and the first answer
+counts. Some can only be answered in the terminal (a question from Claude, computer use asking to control an app); then
+the map says it's waiting for you there. Prompts from anything else you do in that session stay in the terminal.
+
 Moving long tool calls to the background is on by default; if you've turned it off (`CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`),
 listening holds your terminal until you ask on the map. Starting Claude Code with
 `--dangerously-load-development-channels server:illuminate` is optional: it also pushes questions into the session
@@ -73,7 +78,10 @@ codex mcp add illuminate -- npx -y @johnz4021/illuminate@latest channel
 
 `@latest` makes npx look for the newest version each time your agent starts illuminate, so restarting it updates
 illuminate; without it, npx can keep running the one it downloaded first. Without the plugin there's no
-`/illuminate` skill: ask for a map in the chat, for example “Map what happens when a user signs up.”
+`/illuminate` skill: ask for a map in the chat, for example “Map what happens when a user signs up.” Claude Code's
+permission prompts also stay in the terminal, since the map gets them through the plugin's hooks. To have them on the map
+anyway, copy the `hooks` in `plugin/hooks/claude-code.json` into your `~/.claude/settings.json`, with `"server":
+"illuminate"` and the full path to a copy of `plugin/hooks/settled.mjs`.
 
 From a checkout of this repo instead (for working on illuminate):
 

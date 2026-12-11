@@ -7,6 +7,7 @@
   "repository": "https://github.com/johnz4021/illuminate",
   "license": "MIT",
   "keywords": ["code-review", "architecture", "diagram", "onboarding"],
+  "hooks": "./hooks/claude-code.json",
   "mcpServers": {
     "illuminate": {
       "command": "npx",

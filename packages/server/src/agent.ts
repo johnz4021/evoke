@@ -4,7 +4,20 @@ import * as path from 'node:path';
 import type { HookCallback, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { isSecretPath } from '@illuminate/core';
 
-export type Progress = { kind: 'read' | 'search' | 'list' | 'status'; text: string };
+/** Something the agent's own program needs the person's permission for before it can go on (hosts/permissions.ts). */
+export type Asking = {
+  id: string;
+  /** What it wants to do, to finish "Claude Code wants to …" (empty when only that it is waiting is known). */
+  what: string;
+  /** The agent's own words for it. */
+  why?: string;
+  /** The command or change itself, whole. */
+  detail?: string;
+  /** It can only be answered in the agent's terminal. */
+  inTerminal?: true;
+};
+/** `asking`: everything being asked now (none: it was answered). */
+export type Progress = { kind: 'read' | 'search' | 'list' | 'status'; text: string } | { kind: 'asking'; text: string; asking: Asking[] };
 
 export type AgentRequest = {
   prompt: string;

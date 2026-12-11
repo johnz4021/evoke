@@ -20,7 +20,21 @@ export type MapMeta = {
    * the boxes it touches (`near`) link to, named by the suggestion's few words (`title`).
    */
   parent?: { mapId: string; question: string; box?: { id: string; name: string }; area?: { id: string; name: string }; near?: { id: string; name: string }[]; title?: string } | null;
+  /**
+   * Set when a question on a related map built some of this map's plan and this map was updated to it (a map of the
+   * change): that map, and how many of this map's answers came before, so the page's switch knows the build came after
+   * them (Before / After, until a later answer here proposes something).
+   */
+  builtFrom?: { mapId: string; question: string; afterAnswers: number; at: string } | null;
+  /**
+   * Changes proposed on related maps that would change this one (`elsewhere` on those answers), not drawn here yet. The
+   * page offers to bring them in: Claude is told of them with every question here, and draws them only when asked.
+   * Each goes once drawn (`broughtIn` on the answer) or when the person dismisses them.
+   */
+  incoming?: Incoming[];
 };
+/** One change proposed on a related map: where, the question asked there, how it changes this map, and the boxes it touches. */
+export type Incoming = { id: string; mapId: string; title: string; answerId: string; question: string; note: string; boxes: string[]; at: string };
 /** Where a proposed fix stands. Undo isn't saved: it needs the files as they were, which only the running server has. */
 export type SavedFix = { status: 'proposed' | 'applied' | 'rejected'; edgeId?: string | null; closed?: string[] };
 export type StoredMap = { meta: MapMeta; map: CodeMap; answers?: Answer[]; fixes?: Record<string, SavedFix> };

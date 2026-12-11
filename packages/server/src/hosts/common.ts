@@ -165,6 +165,8 @@ export type HostAdapter = {
   call(name: string, args: Record<string, unknown>, extra: Extra): Promise<Text | null>;
   /** A request is finished with: handed in, or given up. */
   forget?(id: string): void;
+  /** The person allowed or refused, on the page, something this agent asked permission for; false if it's no longer asked. */
+  answerAsk?(id: string, allow: boolean): boolean;
   /** Every page server has stopped (Stop, or the last tab closed). */
   closed(): void;
   /** `illuminate_next` with no request waiting. */

@@ -2,6 +2,7 @@
 import type { JobInfo, MapPayload } from './api';
 import { updatedAgent, DEFAULT_AGENT } from './asking';
 import type { Answer, CheckReport, CodeMap, FixProposal, Insides, MapMeta, PageAgent, Selection, ServerEvent } from './types';
+import type { Splits } from './layout';
 
 /** What is selected on the map: boxes, arrows, missing connections, and whole areas. */
 export type Sel = { nodes: string[]; edges: string[]; absences: string[]; areas: string[] };
@@ -110,6 +111,24 @@ export function layersOf(s: State): { answerId: string; question: string; ids: s
   });
 }
 
+/**
+ * Boxes shown as their kinds, in their place, by answers whose layer is shown (an answer's `split`, explainer.ts): the
+ * box gives way to its kinds while the answer is shown, and comes back when it is hidden. `full` is the map with the box
+ * still in it, for the layout (layout.ts). Null when no shown answer splits a box.
+ */
+export function splitsOf(s: State): Splits | null {
+  if (!s.map) return null;
+  const visible = new Set(layersOf(s).filter((l) => l.visible).map((l) => l.answerId));
+  const live = new Set(s.map.nodes.map((n) => n.id));
+  const into: Record<string, string[]> = {};
+  for (const a of s.answers) {
+    if (!a.split || !visible.has(a.id) || into[a.split.box] || !live.has(a.split.box)) continue;
+    const kinds = a.split.into.filter((id) => live.has(id));
+    if (kinds.length) into[a.split.box] = kinds;
+  }
+  return Object.keys(into).length ? { full: s.map, into } : null;
+}
+
 /** Everything answers added (shown or not): the layout keeps the original map's boxes in place around these. */
 export const addedIds = (s: State): string[] => layersOf(s).flatMap((l) => l.ids);
 
@@ -120,7 +139,8 @@ export const addedIds = (s: State): string[] => layersOf(s).flatMap((l) => l.ids
 export function visibleMap(s: State): CodeMap | null {
   if (!s.map) return null;
   const layers = layersOf(s);
-  const hide = new Set(layers.filter((l) => !l.visible).flatMap((l) => l.ids));
+  // What hidden answers added, and boxes that give way to their kinds while a shown answer is.
+  const hide = new Set([...layers.filter((l) => !l.visible).flatMap((l) => l.ids), ...Object.keys(splitsOf(s)?.into ?? {})]);
   const way = new Map<string, string>();
   for (const l of layers) if (l.visible) for (const w of l.ways) if (!way.has(w.id)) way.set(w.id, w.branch);
   if (!hide.size && !way.size) return s.map;
@@ -217,6 +237,7 @@ export function reducer(s: State, a: Action): State {
         return { ...s, job: null };
       }
       if (e.type === 'building') return s.job ? { ...s, job: { ...s.job, building: e.building } } : s;
+      if (e.type === 'asking') return s.job ? { ...s, job: { ...s.job, asking: e.asking } } : s;
       if (e.type === 'progress') return s.job ? { ...s, job: { ...s.job, progress: [...s.job.progress, e.text].slice(-200) } } : s;
       if (e.type === 'map') {
         const keep = (ids: string[]) => ids.filter((id) => e.map.nodes.some((n) => n.id === id) || e.map.edges.some((x) => x.id === id) || e.map.absences.some((x) => x.id === id));

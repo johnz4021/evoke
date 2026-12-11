@@ -11,7 +11,7 @@
 // the session wasn't started with channels, so the announcement is dropped and nothing tells us. In Codex, work started
 // on the page (rather than in its chat) is never heard on its own. So a request no one has picked up says so on the map
 // after `nudgeMs`, and gives up after `giveUpMs` rather than wait forever.
-import type { Agent, AgentRequest, AgentResponse } from './agent';
+import type { Agent, AgentRequest, AgentResponse, Asking } from './agent';
 import { CLAUDE_CODE, type AgentHost } from './host';
 import { validatorFor } from './schemas';
 
@@ -26,7 +26,7 @@ export type BridgeRequest = {
   continues: boolean;
 };
 
-type Entry = BridgeRequest & { handed: boolean; claimed: () => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
+type Entry = BridgeRequest & { handed: boolean; claimed: () => void; asking: (a: Asking[]) => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
 export type SubmitResult = { ok: true } | { ok: false; problems: string[] };
 
 export type Bridge = {
@@ -38,6 +38,8 @@ export type Bridge = {
   waitForNext(signal: AbortSignal): Promise<BridgeRequest | null>;
   submit(id: string, output: unknown): SubmitResult;
   fail(id: string, reason: string): boolean;
+  /** Says on the map of the request the agent is on what it needs permission for; null when it isn't on one. */
+  working(): ((asking: Asking[]) => void) | null;
   /** Requests still waiting for output. */
   outstanding(): BridgeRequest[];
 };
@@ -78,6 +80,7 @@ export function createBridge(o: {
         continues: !!req.resume,
         handed: false,
         claimed: () => req.onProgress?.({ kind: 'status', text: h.claimed }),
+        asking: (asking) => req.onProgress?.({ kind: 'asking', text: '', asking }),
         timers: [],
         resolve: (r) => {
           settle(entry);
@@ -186,6 +189,7 @@ export function createBridge(o: {
       e.reject(new Error(`${host().name} couldn't finish this: ${reason}`));
       return true;
     },
+    working: () => entries.findLast((e) => e.handed)?.asking ?? null,
     outstanding: () => entries.map(view),
   };
 }

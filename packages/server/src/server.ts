@@ -10,19 +10,22 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, type CheckReport, type CodeMap, type Inside, type OpenableOptions } from '@illuminate/core';
-import { sdkAgent, type Agent, type Progress } from './agent';
-import { answer, type Answer, type Selection } from './explainer';
+import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
+import { sdkAgent, type Agent, type Asking, type Progress } from './agent';
+import { answer, type Answer, type Elsewhere, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
 import { headCommit, treeState, writtenBetween, type TreeState } from './git';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
-import { updateToBuilt } from './built';
+import { familyOf, mayHaveBuilt, updateToBuilt } from './built';
 import { makeMap, type Status } from './maker';
 import { MAP_KINDS, type MapKind } from './kinds';
 import { areaInsideQuestion, areaInsideSection, changePrompt, insideQuestion, insideSection } from './prompts';
 import { CHANGE_REPORT_SCHEMA, RawChangeReport } from './schemas';
-import { createStore, type MapMeta, type SavedFix, type StoredMap } from './store';
+import { createStore, type Incoming, type MapMeta, type SavedFix, type StoredMap } from './store';
+
+/** What a map is called to a person: the few words it was offered under, else its question. */
+const titleOf = (m: StoredMap): string => m.meta.parent?.title ?? m.meta.question;
 
 export type JobKind = 'make' | 'ask';
 /**
@@ -50,23 +53,33 @@ export type Building = {
   acknowledged?: boolean;
   updating?: boolean;
 };
-export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building };
+export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building; /** What the agent needs the person's permission for right now. */ asking?: Asking[] };
 /** Of the boxes (or areas) of a map: which open (`openable` in core), whose inside is drawn (its map), and which are being drawn now. */
 export type InsideSet = { open: Record<string, Inside>; made: Record<string, string>; making: Record<string, string> };
 /** The boxes of a map that open into a map of their inside, and its areas (`areas`, missing from servers before areas opened). */
 export type Insides = InsideSet & {
   areas?: InsideSet;
   /**
+   * Boxes whose code looks like it picks between several like things, with what the code calls them (`variantsOf`): the
+   * box offers Show the kinds. A guess, not a claim: Claude decides when asked. Missing from servers before kinds existed.
+   */
+  variants?: Record<string, VariantCandidates>;
+  /**
    * Maps made from this one, not as its insides: doorways at the map's right edge. `near` names the boxes on this map
    * each starts from or carries on from (from the suggestion it was made from), lit when its doorway is pointed at.
    */
   grown?: { id: string; question: string; title?: string; near?: string[] }[];
 };
+/** Whether an answer changed the map itself (drew on it, put a screen on a box, marked a proposal, listed kinds). */
+const drewOnMap = (a: Answer): boolean => !!(a.added.length || a.screens?.length || a.proposed?.length || a.variants?.length);
+
 export type ServerEvent =
   | { type: 'agent'; agent: PageAgent }
   | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; fromChat?: boolean; /** When it started (epoch ms), on `started`. */ at?: number }
   | { type: 'progress'; mapId: string; job: JobKind; kind: string; text: string }
   | { type: 'building'; mapId: string; building: Building }
+  /** What the agent needs the person's permission for, all of it (empty once it's answered, here or in the terminal). */
+  | { type: 'asking'; mapId: string; asking: Asking[] }
   | { type: 'map'; mapId: string; meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }
   /** Which of a map's boxes have an inside drawn, or being drawn, changed. */
   | { type: 'insides'; mapId: string; insides: Insides }
@@ -100,6 +113,8 @@ export type ServerOptions = {
   onStop?: (reason: 'idle' | 'requested') => void;
   /** Every event sent to the open tabs, also handed here (the Claude Code channel uses it to know when work is done). */
   onEvent?: (event: ServerEvent) => void;
+  /** The person allowed or refused something the agent asked permission for; false if it's no longer asked. */
+  onPermission?: (id: string, allow: boolean) => boolean;
   /** Who does the model work, for the page (default: Claude, asked on the page). */
   page?: PageAgent;
 };
@@ -201,6 +216,12 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     for (const ws of clients) if (ws.readyState === ws.OPEN) ws.send(data);
   };
   const progress = (mapId: string, job: JobKind) => (p: Progress | Status) => {
+    if (p.kind === 'asking') {
+      const running = jobs.get(mapId);
+      if (!running) return;
+      running.asking = p.asking;
+      return broadcast({ type: 'asking', mapId, asking: p.asking });
+    }
     jobs.get(mapId)?.progress.push(p.text);
     broadcast({ type: 'progress', mapId, job, kind: p.kind, text: p.text });
   };
@@ -231,7 +252,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (j.inside.box && boxes.has(j.inside.box)) making[j.inside.box] = jobId;
       if (j.inside.area && areas.has(j.inside.area)) areaMaking[j.inside.area] = jobId;
     }
-    return { open: openable(stored.map, root, o.openable), made, making, areas: { open: openableAreas(stored.map, root, o.openable), made: areaMade, making: areaMaking }, grown };
+    return { open: openable(stored.map, root, o.openable), made, making, areas: { open: openableAreas(stored.map, root, o.openable), made: areaMade, making: areaMaking }, variants: variantsOf(stored.map, root, o.openable), grown };
   };
   const tellInsides = (mapId: string) => {
     const stored = store.get(mapId);
@@ -299,7 +320,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     return id;
   }
 
-  function startAsk(mapId: string, question: string, selection: Selection, opts: { wordsOnly?: boolean; fromChat?: boolean } = {}) {
+  function startAsk(mapId: string, question: string, selection: Selection, opts: { wordsOnly?: boolean; fromChat?: boolean; expand?: 'kinds' } = {}) {
     const stored = store.get(mapId);
     if (!stored) throw new HttpError(404, 'No such map.');
     if (jobs.has(mapId)) throw new HttpError(409, busy);
@@ -308,8 +329,16 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     jobs.set(mapId, { kind: 'ask', question: q, progress: [], startedAt: Date.now() });
     broadcast({ type: 'job', mapId, job: 'ask', status: 'started', question: q, at: jobs.get(mapId)!.startedAt });
     // A map with proposals still to build: where things stand now, and the commit the code is at, so if this question
-    // builds some of them the map can be updated to a map of that change (built.ts).
-    const startedAt = check(stored.map, root).summary.proposals.pending ? resolveCommit(root, 'HEAD') : null;
+    // builds some of them the map can be updated to a map of that change (built.ts). Related maps too (made from one
+    // another): what is built here may be what one of them planned.
+    const pendingHere = check(stored.map, root).summary.proposals.pending;
+    const family = familyOf(mapId, store.list());
+    const relatedPlans = family.flatMap((id) => {
+      const m = store.get(id);
+      const pending = m ? check(m.map, root).summary.proposals.pending : 0;
+      return pending ? [{ id, pending }] : [];
+    });
+    const startedAt = pendingHere || relatedPlans.length ? resolveCommit(root, 'HEAD') : null;
     const tree = treeState(root, isSecretPath);
     const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, tree); }, recheckEvery);
     ticking.unref?.();
@@ -321,9 +350,14 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
           .filter((a) => a.concept)
           .slice(-6);
         const otherMaps = store.list().filter((m) => m.id !== mapId).slice(0, 30).map((m) => ({ id: m.id, question: m.question }));
+        // Related maps and their boxes: a proposal here may rethink what one of them shows (`elsewhere`).
+        const related = family.slice(0, 6).flatMap((id) => {
+          const m = store.get(id);
+          return m ? [{ id, title: titleOf(m), boxes: m.map.nodes.filter((n) => !n.removed).slice(0, 40).map((n) => ({ id: n.id, name: n.name })) }] : [];
+        });
         const r = await answer({
           root, map: stored.map, selection, question: q, agent, session: stored.meta.explainerSession, model: o.model,
-          earlier, otherMaps, wordsOnly: opts.wordsOnly, edits: !!o.agentEdits, onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
+          earlier, otherMaps, related, incoming: stored.meta.incoming ?? [], wordsOnly: opts.wordsOnly, edits: !!o.agentEdits, ...(opts.expand ? { expand: opts.expand } : {}), onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
         });
         // A saved map Claude says covers it is offered only while it is still current (fresh.ts); otherwise the
         // suggestion is a new map, which it already describes.
@@ -333,25 +367,37 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
           if (!saved || !stillCurrent(root, saved)) r.answer.offer = { ...r.answer.offer!, existing: null };
         }
         const latest = store.get(mapId) ?? stored;
+        // Changes from related maps it drew here are no longer waiting.
+        const incoming = (latest.meta.incoming ?? []).filter((c) => !r.answer.broughtIn?.includes(c.id));
         const next: StoredMap = {
           ...latest,
-          meta: { ...latest.meta, explainerSession: r.sessionId, cost: latest.meta.cost + r.answer.cost, updatedAt: new Date().toISOString() },
-          map: r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length ? r.map : latest.map,
+          meta: { ...latest.meta, incoming, explainerSession: r.sessionId, cost: latest.meta.cost + r.answer.cost, updatedAt: new Date().toISOString() },
+          map: drewOnMap(r.answer) ? r.map : latest.map,
           answers: [...(latest.answers ?? []), r.answer],
           fixes: r.answer.fix ? withFix(latest, r.answer.fix.id, { status: 'proposed' }) : latest.fixes,
         };
         store.save(next);
-        if (r.answer.added.length || r.answer.screens?.length || r.answer.proposed?.length) publishMap(next);
+        if (drewOnMap(r.answer) || r.answer.broughtIn?.length) publishMap(next);
         else recheck(mapId);
         broadcast({ type: 'answer', mapId, answer: r.answer });
+        for (const e of r.answer.elsewhere ?? []) passOn(e, { mapId, title: titleOf(next), answerId: r.answer.id, question: q });
         // They asked for a change: the reply is the acknowledgement. Now the agent makes it and reports what it changed,
         // while the job stays open, so the page keeps re-checking and showing what is being written.
         const session = r.answer.changesCode ? await makeChange(mapId, r.answer, q, r.answeredIn) : r.answeredIn;
         clearInterval(ticking);
         const written = noteWritten(mapId, tree);
         recheck(mapId);
-        // Code was written on a map with proposals: the agent updates the map to what it built.
-        if (startedAt && written.length) await updateBuilt(mapId, written, startedAt, session);
+        // Code was written on a map with proposals: the agent updates the map to what it built. Then each related map
+        // whose plan it may have built, in turn, in the same session, so the agent knows what it did.
+        if (startedAt && written.length) {
+          let s = session;
+          if (pendingHere) s = await updateBuilt(mapId, { answerId: r.answer.id }, written, startedAt, s);
+          for (const rel of relatedPlans) {
+            const other = store.get(rel.id);
+            if (!other || jobs.has(rel.id) || !mayHaveBuilt(other.map, root, rel.pending, written)) continue;
+            s = await updateBuilt(rel.id, { from: { mapId, question: stored.meta.question }, via: mapId }, written, startedAt, s);
+          }
+        }
         endJob(mapId);
         broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: q, fromChat: opts.fromChat });
       } catch (err) {
@@ -411,22 +457,60 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
    * Code was written during a question on a map with proposals: the agent that wrote it updates the map to the code as
    * it is now, a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
    */
-  async function updateBuilt(mapId: string, written: string[], since: string, session: string | null) {
+  /**
+   * A proposal on one map would change a related one: that map records it, and offers to bring it in when opened. One
+   * record per answer; nothing is drawn there until the person asks.
+   */
+  function passOn(e: Elsewhere, from: { mapId: string; title: string; answerId: string; question: string }) {
+    const target = store.get(e.mapId);
+    if (!target) return;
+    const boxes = e.boxes.map((b) => b.id).filter((id) => target.map.nodes.some((n) => n.id === id));
+    const change: Incoming = { id: `${from.mapId}:${from.answerId}`, ...from, note: e.note, boxes, at: new Date().toISOString() };
+    const next: StoredMap = { ...target, meta: { ...target.meta, incoming: [...(target.meta.incoming ?? []).filter((c) => c.id !== change.id), change] } };
+    store.save(next);
+    publishMap(next);
+  }
+
+  /**
+   * `mark`: the answer here it was built in, or for a related map, the map whose question built it (`via`: whose job
+   * this runs in, which says how it goes). Returns the session to continue with.
+   */
+  async function updateBuilt(mapId: string, mark: { answerId: string } | { from: { mapId: string; question: string }; via: string }, written: string[], since: string, session: string | null): Promise<string | null> {
     const stored = store.get(mapId);
-    if (!stored) return;
-    const say = progress(mapId, 'ask');
-    setBuilding(mapId, { updating: true });
-    say({ kind: 'status', text: 'Updating the map to the code you changed' });
+    if (!stored) return session;
+    const jobOf = 'via' in mark ? mark.via : mapId;
+    const say = progress(jobOf, 'ask');
+    setBuilding(jobOf, { updating: true });
+    say({ kind: 'status', text: 'via' in mark ? `Updating the related map "${stored.meta.parent?.title ?? stored.meta.question}" too` : 'Updating the map to the code you changed' });
     try {
-      const u = await updateToBuilt({ root, map: stored.map, written, since, agent, session, model: o.model, onProgress: say });
-      if (!u) return say({ kind: 'status', text: 'The map couldn\'t be updated, so it stays as it was' });
+      const u = await updateToBuilt({ root, map: stored.map, written, since, agent, session, model: o.model, onProgress: say, ...('from' in mark ? { askedOn: mark.from.question } : {}) });
+      if (!u) {
+        say({ kind: 'status', text: 'The map couldn\'t be updated, so it stays as it was' });
+        return session;
+      }
+      if ('nothingBuilt' in u) {
+        const latest = store.get(mapId);
+        if (latest && u.cost) store.save({ ...latest, meta: { ...latest.meta, cost: latest.meta.cost + u.cost } });
+        say({ kind: 'status', text: 'Nothing on the map was built, so it stays as it was' });
+        return u.sessionId ?? session;
+      }
       const latest = store.get(mapId) ?? stored;
-      const next: StoredMap = { ...latest, map: u.map, meta: { ...latest.meta, cost: latest.meta.cost + u.cost, updatedAt: new Date().toISOString() } };
+      // What built it is marked, so the page shows Before / After, what the conversation did last: the answer here, or
+      // on a related map, that the build came after this map's answers so far.
+      const now = new Date().toISOString();
+      const answerId = 'answerId' in mark ? mark.answerId : null;
+      const answers = (latest.answers ?? []).map((a) => (a.id === answerId ? { ...a, built: true as const } : a));
+      const builtFrom = 'from' in mark ? { builtFrom: { ...mark.from, afterAnswers: answers.length, at: now } } : {};
+      const next: StoredMap = { ...latest, map: u.map, answers, meta: { ...latest.meta, ...builtFrom, cost: latest.meta.cost + u.cost, updatedAt: now } };
       store.save(next);
+      const marked = answers.find((a) => a.id === answerId);
+      if (marked) broadcast({ type: 'answerUpdate', mapId, answer: marked });
       publishMap(next);
       say({ kind: 'status', text: `Updated: ${u.report.summary.confirmed} of ${u.report.summary.claims} claims confirmed` });
+      return u.sessionId ?? session;
     } catch (err) {
       say({ kind: 'status', text: `The map couldn't be updated (${errorText(err)}), so it stays as it was` });
+      return session;
     }
   }
 
@@ -660,8 +744,25 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     }
     if (mapId && parts[2] === 'ask' && m === 'POST') {
       const body = await readBody(req);
-      startAsk(mapId, String(body.question ?? ''), asSelection(body.selection));
+      startAsk(mapId, String(body.question ?? ''), asSelection(body.selection), body.expand === 'kinds' ? { expand: 'kinds' } : {});
       return json(res, 202, { ok: true });
+    }
+    // Allow or refuse what the agent is asking permission for. Whatever the terminal said first stands.
+    if (mapId && parts[2] === 'permission' && parts.length === 3 && m === 'POST') {
+      const body = await readBody(req);
+      if (typeof body.allow !== 'boolean') throw new HttpError(400, 'Say whether to allow it.');
+      const asked = jobs.get(mapId)?.asking?.find((a) => a.id === body.ask && !a.inTerminal);
+      if (!asked || !o.onPermission?.(asked.id, body.allow)) throw new HttpError(409, 'That was already answered.');
+      return json(res, 200, { ok: true });
+    }
+    // Put away the changes proposed on related maps that are waiting here, without drawing them.
+    if (mapId && parts[2] === 'incoming' && parts[3] === 'dismiss' && parts.length === 4 && m === 'POST') {
+      const stored = store.get(mapId);
+      if (!stored) throw new HttpError(404, 'No such map.');
+      const next: StoredMap = { ...stored, meta: { ...stored.meta, incoming: [] } };
+      store.save(next);
+      publishMap(next);
+      return json(res, 200, { ok: true });
     }
     if (mapId && parts[2] === 'recheck' && m === 'POST') {
       // The page that asked gets the result whatever was sent before (another tab may have seen it first); the other
@@ -706,7 +807,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       'content-type': TYPES[path.extname(target)] ?? 'application/octet-stream',
       'cache-control': target === index ? 'no-store' : 'public, max-age=31536000, immutable',
       'x-content-type-options': 'nosniff',
-      ...(target === index ? { 'content-security-policy': "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'" } : {}),
+      ...(target === index ? { 'content-security-policy': "default-src 'self'; connect-src 'self' ws://127.0.0.1:* ws://localhost:*; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; frame-ancestors 'none'" } : {}),
     });
     fs.createReadStream(target).pipe(res);
   }

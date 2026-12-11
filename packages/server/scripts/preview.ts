@@ -6,7 +6,7 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Agent, AgentRequest } from '../src/agent';
+import type { Agent, AgentRequest, Asking } from '../src/agent';
 import { MAP_SCHEMA } from '../src/schemas';
 import { startServer } from '../src/server';
 import { CODEX } from '../src/host';
@@ -64,6 +64,9 @@ async function narrate(req: AgentRequest, steps: [string, string][]) {
   }
 }
 
+/** What was said on the page to each thing the stand-in asked permission for. */
+const answers = new Map<string, (allow: boolean) => void>();
+
 const agent: Agent = async (req) => {
   if (req.schema === MAP_SCHEMA) {
     await narrate(req, [
@@ -91,6 +94,74 @@ const agent: Agent = async (req) => {
         concept: 'Billing isn\'t part of this map: it follows a patient converting, and nothing here sends invoices.',
         refs: [],
         suggest: { question: 'How does the app bill patients and send invoices?', title: 'Billing and invoices', kind: 'flow' },
+      },
+      sessionId: null,
+      cost: 0,
+    };
+  }
+  // Pressed Kinds on the rules box: shown in its place, a box per kind, each on its own way and joined to the map.
+  if (req.prompt.includes('## They pressed Kinds on')) {
+    await sleep(600);
+    const rules = 'src/automations/evaluate.ts';
+    const kind = (id: string, name: string, line: number, text: string, explain: string) => ({ id, area: 'automations', kind: 'step', name, branch: name, explain: { concept: explain }, evidence: [{ file: rules, line, text }] });
+    return {
+      output: {
+        concept: 'Each rule is a separate thing picked by what set it off, so they take the place of **Check the rules**.',
+        refs: ['u1'],
+        add: {
+          nodes: [
+            kind('k-convert', 'Conversion rules', 5, "trigger: 'converted'", 'Finds the rules set off by a patient converting.'),
+            kind('k-welcome', 'Welcome email rule', 6, "rule.action === 'welcome_email'", 'The one rule that queues the welcome email.'),
+          ],
+          edges: [
+            { id: 'ek-night', from: 'j1', to: 'k-convert', kind: 'then', label: 'each night, checks', branch: 'Conversion rules', evidence: [{ file: 'src/jobs/nightly.ts', line: 10, text: 'await evaluateRules({ patientId: patient.id })' }] },
+            { id: 'ek-queue', from: 'k-welcome', to: 'u2', kind: 'then', label: 'queues', branch: 'Welcome email rule', evidence: [{ file: rules, line: 6, text: 'await queueEmail(patientId, rule.template)' }] },
+          ],
+        },
+        split: { box: 'u1', into: ['k-convert', 'k-welcome'] },
+      },
+      sessionId: null,
+      cost: 0,
+    };
+  }
+  // Asked to run the tests, it needs permission first, as Claude Code does: Allow and Deny on the map answer it, or
+  // with "computer" in the question, only the terminal could (here it gives up waiting after a few seconds).
+  if (/\brun\b.*\btests?\b|computer/i.test(q)) {
+    const ask = (asking: Asking[]) => req.onProgress?.({ kind: 'asking', text: '', asking });
+    await sleep(600);
+    if (/computer/i.test(q)) {
+      ask([{ id: 'preview-waiting', what: '', inTerminal: true }]);
+      await sleep(8000);
+      ask([]);
+      return { output: { concept: 'That one could only be answered in the terminal.', refs: [] }, sessionId: null, cost: 0 };
+    }
+    const edit = { id: 'preview-edit', what: 'edit src/automations/evaluate.ts', detail: "-   await queueEmail(patientId, rule.template);\n+   await queueEmail(patientId, rule.template, { now: true });" };
+    const allowed: boolean[] = [];
+    for (const a of [{ id: 'preview-command', what: 'run a command', why: 'Run the test suite', detail: 'npm test -- --run src/automations' }, edit]) {
+      const said = new Promise<boolean>((r) => answers.set(a.id, r));
+      ask([a]);
+      allowed.push(await said);
+      ask([]);
+      await sleep(500);
+    }
+    return { output: { concept: `You ${allowed[0] ? 'allowed' : 'refused'} the command and ${allowed[1] ? 'allowed' : 'refused'} the edit.`, refs: [] }, sessionId: null, cost: 0 };
+  }
+  // Asked what kinds there are: the rules box lists the two things its code picks between, each checked.
+  if (/\bkinds?\b|\btypes?\b/i.test(q)) {
+    await sleep(600);
+    const rules = 'src/automations/evaluate.ts';
+    return {
+      output: {
+        concept: 'Rules are picked by what sets them off, and each one does a single thing. The list is on **Check the rules**.',
+        refs: ['u1'],
+        moves: { focus: 'u1', highlight: ['u1'] },
+        variants: [{
+          box: 'u1',
+          variants: [
+            { name: 'On conversion', when: 'A patient converts', what: 'Finds the rules set off by it', evidence: [{ file: rules, line: 5, text: "trigger: 'converted'" }] },
+            { name: 'Welcome email', when: 'The rule says to send one', what: 'Queues the welcome email', evidence: [{ file: rules, line: 6, text: "rule.action === 'welcome_email'" }] },
+          ],
+        }],
       },
       sessionId: null,
       cost: 0,
@@ -180,7 +251,7 @@ const cleanUp = () => rmSync(root, { recursive: true, force: true });
 const page = process.env.PREVIEW_AGENT === 'codex'
   ? CODEX.page
   : process.env.PREVIEW_AGENT === 'codex-old' ? { ...CODEX.page, whyChat: tooOldOnPage('0.139.0') } : undefined;
-const server = await startServer({ root, port: Number(process.env.PORT ?? 4318), agent, page, onStop: () => { cleanUp(); process.exit(0); } });
+const server = await startServer({ root, port: Number(process.env.PORT ?? 4318), agent, page, onPermission: (id, allow) => { const said = answers.get(id); said?.(allow); return answers.delete(id); }, onStop: () => { cleanUp(); process.exit(0); } });
 const id = server.startMap(process.env.PREVIEW_QUESTION ?? 'What happens when a patient converts? Does the welcome email go out?');
 console.log(`\nilluminate preview (scripted Claude, no model calls) on a copy of the care app:\n\n  ${server.pageUrl(id)}\n`);
 const stop = () => void server.close().then(() => { cleanUp(); process.exit(0); });

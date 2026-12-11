@@ -3,7 +3,7 @@
 // room for its words becomes a number on its arrow, listed under the diagram. The footer says what the check proved, as
 // the top bar does. Pure: the same map, report and options always make the same SVG.
 import { placeLabels, type LabelInput } from './labels';
-import { labelWidth, layoutMap, loopsBack, type Layout } from './layout';
+import { labelWidth, layoutMap, loopsBack, type Layout, type Splits } from './layout';
 import { boxAt, linkGeometry, type Link } from './paths';
 import { samplePath } from './score';
 import type { CheckReport, CodeMap } from './types';
@@ -354,6 +354,6 @@ export function renderSvg(map: CodeMap, report: CheckReport | null, layout: Layo
 }
 
 /** The map as the page lays it out (`layoutMap`, what answers added included), as an SVG. */
-export async function exportSvg(map: CodeMap, report: CheckReport | null, added: ReadonlySet<string>, o: ExportOptions): Promise<string> {
-  return renderSvg(map, report, await layoutMap(map, [], added), o);
+export async function exportSvg(map: CodeMap, report: CheckReport | null, added: ReadonlySet<string>, o: ExportOptions, splits: Splits | null = null): Promise<string> {
+  return renderSvg(map, report, await layoutMap(map, [], added, new Set(), splits), o);
 }

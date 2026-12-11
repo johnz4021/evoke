@@ -48,6 +48,12 @@ export type SinceCheck = { ref: string; commit: string | null; date: string | nu
 /** `searched` is how many files the search covered, so a person can judge whether it looked widely enough. */
 export type AbsenceCheck = { status: Exclude<Status, 'proposed'>; found: number; searched: number; locations: { file: string; line: number }[]; reasons: string[] };
 export type TourCheck = { status: 'ok' | 'mentions-unconfirmed'; unconfirmed: string[] };
+/**
+ * One kind listed on a box (`variants`, in the order the box lists them): `confirmed` when every line it cites is there
+ * and the function it names, if any, exists. Not a claim: one that fails is left off the list, never shown as
+ * unconfirmed.
+ */
+export type VariantCheck = { name: string; status: Exclude<Status, 'proposed'>; reasons: string[] };
 export type CheckReport = {
   nodes: Record<string, ClaimCheck>;
   edges: Record<string, ClaimCheck>;
@@ -55,6 +61,8 @@ export type CheckReport = {
   tour: Record<string, TourCheck>;
   /** By box id, for boxes that carry a screen. Not counted as claims: a screen that fails is simply not shown. */
   screens: Record<string, ScreenCheck>;
+  /** By box id, for boxes that list kinds (`variants`). Not counted as claims. Missing on reports made before kinds existed. */
+  variants?: Record<string, VariantCheck[]>;
   /** `claims` counts what the map says about the code as it is; what is only proposed is counted under `proposals`. */
   summary: { claims: number; confirmed: number; unconfirmed: number; proposals: { pending: number; done: number }; changes?: { added: number; changed: number; removed: number } };
   /** Only on a map of a change. */
@@ -104,6 +112,17 @@ export function check(map: CodeMap, root: string, options: CheckOptions = {}): C
     if (sc) screens[n.id] = sc;
   }
 
+  // The kinds a box lists, each against the code as it is now (a removed box's code is gone, so it lists none).
+  const variants: Record<string, VariantCheck[]> = {};
+  for (const n of map.nodes) {
+    if (!n.variants?.length || n.removed) continue;
+    variants[n.id] = n.variants.map((v) => {
+      const reasons = evidenceReasons(v.evidence.map((e) => checkEvidence(repo, e, window)));
+      if (v.symbol && !now.facts.get(fileOf(v.symbol))?.symbols.some((x) => within(v.symbol!, x.id) || within(x.id, v.symbol!))) reasons.push(`${v.symbol}: no such function in the code`);
+      return { name: v.name, status: reasons.length ? 'unconfirmed' : 'confirmed', reasons };
+    });
+  }
+
   const tour: Record<string, TourCheck> = {};
   for (const t of map.tour) {
     const unconfirmed = [
@@ -121,7 +140,7 @@ export function check(map: CodeMap, root: string, options: CheckOptions = {}): C
   const unconfirmed = count('unconfirmed');
   const changes = [...Object.values(nodes), ...Object.values(edges)].flatMap((c) => (c.change ? [c.change.kind] : []));
   return {
-    nodes, edges, absences, tour, screens,
+    nodes, edges, absences, tour, screens, variants,
     summary: {
       claims: confirmed + unconfirmed,
       confirmed,

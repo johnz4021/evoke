@@ -17,18 +17,20 @@ export {
   ScreenElement,
   TourStop,
   Proposal,
+  Variant,
   isAddition,
   isSafeRelativePath,
   parseMap,
   type MapAbsence,
   type MapEdge,
   type MapNode,
+  type Variant as MapVariant,
   type ParseResult,
   QUESTION_MAX,
 } from './format';
 export { addToMap, freshId, mapIds, patchMap, removeAbsences, removeFromMap, slugify, type MapAdditions, type MapPatch } from './edit';
 export { commitInfo, createBaseReader, forkPoint, lineDiff, resolveCommit, type BaseReader } from './base';
-export { DEFAULT_LINE_WINDOW, check, checkEvidence, settledProposals, sidesOf, type AbsenceCheck, type ChangeCheck, type SinceCheck, type CheckOptions, type CheckReport, type ClaimCheck, type EvidenceCheck, type Proof, type ProposalCheck, type Status, type TourCheck } from './check';
+export { DEFAULT_LINE_WINDOW, check, checkEvidence, settledProposals, sidesOf, type AbsenceCheck, type ChangeCheck, type SinceCheck, type CheckOptions, type CheckReport, type ClaimCheck, type EvidenceCheck, type Proof, type ProposalCheck, type Status, type TourCheck, type VariantCheck } from './check';
 export { checkNotes, codeForNotes, codeOf, type CodeBlock, type CodeNote, type CodeView } from './code';
 export { MAX_FILE_BYTES, SECRET_GLOBS, createRepoReader, isSecretPath, type ReadResult, type RepoReader } from './repo';
 export {
@@ -48,4 +50,4 @@ export {
   type ScreenCheck,
   type ScreenShow,
 } from './screens';
-export { openable, openableAreas, type Inside, type OpenableOptions } from './inside';
+export { openable, openableAreas, variantsOf, type Inside, type OpenableOptions, type VariantCandidates } from './inside';

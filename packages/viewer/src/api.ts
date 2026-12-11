@@ -1,5 +1,5 @@
 // Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
-import type { Answer, CheckReport, CodeMap, CodeView, Insides, MapKind, MapMeta, PageAgent, Selection, ServerEvent } from './types';
+import type { Answer, Asking, CheckReport, CodeMap, CodeView, Insides, MapKind, MapMeta, PageAgent, Selection, ServerEvent } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -41,6 +41,8 @@ export type JobInfo = {
   kind: 'make' | 'ask'; question: string; progress: string[]; /** When it started (epoch ms; missing from older servers). */ startedAt?: number;
   /** The agent is changing the code: the files written since the question was asked, and whether the map is being updated to it. */
   building?: { files: string[]; acknowledged?: boolean; updating?: boolean };
+  /** What the agent needs the person's permission for right now. */
+  asking?: Asking[];
 };
 export type MapPayload = {
   meta: MapMeta | null;
@@ -70,9 +72,14 @@ export const api = {
     call<{ id?: string; ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}/offer`, { choice }),
   /** What is selected on this page and the walkthrough stop on screen, for questions asked in the agent's chat. */
   selection: (id: string, selection: Selection, step: string | null) => call<{ ok: true }>('PUT', `/api/maps/${encodeURIComponent(id)}/selection`, { selection, step }),
+  /** Put away the changes proposed on related maps that are waiting on this one, without drawing them. */
+  dismissIncoming: (id: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/incoming/dismiss`),
+  /** Allow or refuse something the agent is asking permission for. */
+  permission: (id: string, ask: string, allow: boolean) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, allow }),
   /** Check the map against the code as it is now (code only, no model). */
   recheck: (id: string) => call<{ meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }>('POST', `/api/maps/${encodeURIComponent(id)}/recheck`),
-  ask: (id: string, question: string, selection: Selection) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/ask`, { question, selection }),
+  /** `expand: 'kinds'`: asked with a box's Kinds pill, so Claude shows its kinds in the form that reads best. */
+  ask: (id: string, question: string, selection: Selection, expand?: 'kinds') => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/ask`, { question, selection, ...(expand ? { expand } : {}) }),
   approve: (id: string, fixId: string) =>
     call<{ edgeId: string | null; closed: string[]; files: string[] }>('POST', `/api/maps/${encodeURIComponent(id)}/fixes/${encodeURIComponent(fixId)}/approve`),
   reject: (id: string, fixId: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/fixes/${encodeURIComponent(fixId)}/reject`),

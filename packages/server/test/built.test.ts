@@ -2,12 +2,12 @@
 // updates the map to the code as it is now, and the checker marks what is new, changed or gone since the commit the
 // code was at before the question. What isn't built yet stays proposed.
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
 import { check, parseMap, type CodeMap } from '@illuminate/core';
-import { updateToBuilt } from '../src/built';
+import { familyOf, updateToBuilt, type UpdateResult } from '../src/built';
 import { builtPrompt } from '../src/prompts';
 import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
 import { CARE_MAP, cleanup, copyCareApp, scriptedAgent, waitFor } from './helpers';
@@ -40,6 +40,11 @@ function committedApp(): { root: string; first: string } {
   git(root, 'commit', '-q', '-m', 'the care app');
   return { root, first: git(root, 'rev-parse', 'HEAD') };
 }
+/** An update that built something (the map of the change), or null. */
+const madeOf = (u: UpdateResult | null) => {
+  if (u && 'nothingBuilt' in u) throw new Error('the agent said it built nothing');
+  return u;
+};
 const plan = (): CodeMap => {
   const r = parseMap(PLAN);
   if (!r.ok) throw new Error(r.problems.join('\n'));
@@ -78,7 +83,7 @@ describe('updating a map to what was built', () => {
     const map = plan();
     build(root);
     const agent = scriptedAgent([() => UPDATE]);
-    const u = await updateToBuilt({ root, map, written: [LISTENER_FILE], since: first, agent, session: 'session-answer' });
+    const u = madeOf(await updateToBuilt({ root, map, written: [LISTENER_FILE], since: first, agent, session: 'session-answer' }));
     expect(u).not.toBeNull();
     expect(u!.map.since).toBe(first);
     expect(u!.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
@@ -108,13 +113,22 @@ describe('updating a map to what was built', () => {
     build(root);
     const wrongLine = { nodes: [{ ...UPDATE.nodes[0], evidence: [{ file: LISTENER_FILE, line: 2, text: 'export function nope' }] }] };
     const fixed = scriptedAgent([() => wrongLine, () => UPDATE]);
-    const u = await updateToBuilt({ root, map, written: [LISTENER_FILE], since: first, agent: fixed, session: null });
+    const u = madeOf(await updateToBuilt({ root, map, written: [LISTENER_FILE], since: first, agent: fixed, session: null }));
     expect(fixed.calls).toHaveLength(2);
     expect(fixed.calls[1]!.prompt).toContain('- box pl:');
     expect(u!.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
 
     const unreadable = scriptedAgent([() => ({ nodes: 'no' }), () => ({ nodes: 'no' }), () => ({ nodes: 'no' })]);
     expect(await updateToBuilt({ root, map, written: [LISTENER_FILE], since: first, agent: unreadable, session: null })).toBeNull();
+  });
+
+  it('leaves the map a plan when the agent says it built nothing on it', async () => {
+    const { root, first } = committedApp();
+    const agent = scriptedAgent([() => ({})]);
+    const u = await updateToBuilt({ root, map: plan(), written: ['NOTES.md'], since: first, agent, session: null });
+    expect(u).toMatchObject({ nothingBuilt: true });
+    expect(agent.calls).toHaveLength(1); // an empty reply is an answer, not something to repair
+    expect(agent.calls[0]!.prompt).toContain('If you built nothing on this map');
   });
 });
 
@@ -236,8 +250,28 @@ describe('a question on the map that writes code inside its answer', () => {
     const saved = await api('GET', `/api/maps/${id}`);
     expect(saved.job).toBeNull();
     expect(saved.map.since).toBe(first);
+    expect(saved.answers[0].built).toBe(true); // the page's switch follows it: Before / After, what was done last
+    expect(events.some((e) => e.type === 'answerUpdate' && e.answer.built)).toBe(true);
     expect(saved.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
     expect(saved.report.summary.proposals).toEqual({ pending: 1, done: 0 });
+  });
+
+  it('keeps a plan a plan when files were written but the agent built nothing on it', async () => {
+    const { root } = committedApp();
+    const agent = scriptedAgent([
+      () => PLAN,
+      () => { writeFileSync(join(root, 'NOTES.md'), 'the person typing\n'); return { concept: 'It would add a listener.', refs: ['pl'] }; },
+      () => ({}),
+    ]);
+    const { api, events, id } = await planServer(root, agent);
+    await api('POST', `/api/maps/${id}/ask`, { question: 'What would change?', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    expect(agent.calls).toHaveLength(3); // asked, and said it built nothing
+    expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toContain('Nothing on the map was built, so it stays as it was');
+    const saved = await api('GET', `/api/maps/${id}`);
+    expect(saved.map.since).toBeUndefined();
+    expect(saved.report.summary.proposals.pending).toBeGreaterThan(0);
+    expect(saved.answers[0].built).toBeUndefined();
   });
 
   it('leaves the map alone when no code was written', async () => {
@@ -264,7 +298,14 @@ describe('what the agent is writing', () => {
     mkdirSync(join(root, '.illuminate'), { recursive: true });
     writeFileSync(join(root, '.illuminate/x.json'), '{}'); // illuminate's own folder isn't the agent's work
     rmSync(join(root, 'src/jobs/nightly.ts'));
-    expect(writtenBetween(before, treeState(root, skip)!)).toEqual([LISTENER_FILE, 'src/jobs/nightly.ts']);
+    // What editors write on their own isn't anyone's work: SpecStory saving the chat turned a plan into a change map.
+    for (const f of ['.specstory/history/chat.md', '.vscode/settings.json', 'packages/web/.idea/workspace.xml', '.DS_Store', 'src/.DS_Store', '.aider.chat.history.md', '.claude/settings.local.json']) {
+      mkdirSync(join(root, f, '..'), { recursive: true });
+      writeFileSync(join(root, f), 'x');
+    }
+    mkdirSync(join(root, '.claude/skills/x'), { recursive: true });
+    writeFileSync(join(root, '.claude/skills/x/SKILL.md'), 'a skill the agent wrote is work');
+    expect(writtenBetween(before, treeState(root, skip)!)).toEqual(['.claude/skills/x/SKILL.md', LISTENER_FILE, 'src/jobs/nightly.ts']);
     expect(treeState(copyCareApp(), skip)).toBeNull(); // not a git repo: nothing to compare
   });
 });
@@ -295,5 +336,52 @@ describe('while a question is worked on', () => {
     await call('POST', `/api/maps/${id}/ask`, { question: 'Build it', selection: {} });
     await asked;
     expect(events.find((e) => e.type === 'building')).toMatchObject({ mapId: id, building: { files: [LISTENER_FILE] } });
+  });
+});
+
+describe('related maps', () => {
+  const meta = (id: string, parent?: string) => ({ id, question: id, createdAt: '', updatedAt: '', commit: null, makerSession: null, explainerSession: null, cost: 0, ...(parent ? { parent: { mapId: parent, question: parent } } : {}) });
+  it('are every map linked through what grew from what, either way', () => {
+    const maps = [meta('plan'), meta('journey', 'plan'), meta('inside', 'journey'), meta('sibling', 'plan'), meta('other')];
+    expect(familyOf('journey', maps)).toEqual(['inside', 'plan', 'sibling']);
+    expect(familyOf('other', maps)).toEqual([]);
+  });
+
+  it('get updated when a question on one of them builds what they planned; unrelated maps don\'t', async () => {
+    const { root, first } = committedApp();
+    const agent = scriptedAgent([
+      () => PLAN, // the plan
+      () => PLAN, // another plan of the same thing, not related
+      () => structuredClone(CARE_MAP), // a map made from the plan
+      () => { build(root); return { concept: 'Added the listener.', refs: [] }; }, // asked on the map made from it
+      () => UPDATE, // the related plan, updated to what was built
+    ]);
+    const { api, events, id: planId } = await planServer(root, agent);
+    const made = async (question: string) => {
+      const { id } = await api('POST', '/api/maps', { question });
+      await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'make' && e.status === 'done' && e.mapId === id));
+      return id as string;
+    };
+    const otherId = await made('Another plan for the rules');
+    const childId = await made('What happens when a patient converts?');
+    const file = join(root, '.illuminate/maps', `${childId}.json`);
+    const child = JSON.parse(readFileSync(file, 'utf8'));
+    writeFileSync(file, JSON.stringify({ ...child, meta: { ...child.meta, parent: { mapId: planId, question: 'How would we run the rules right away?' } } }));
+
+    await api('POST', `/api/maps/${childId}/ask`, { question: 'Build the listener', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done' && e.mapId === childId));
+    expect(agent.calls).toHaveLength(5); // the unrelated plan wasn't asked about
+    expect(agent.calls[4]!.prompt).toContain('This is a related map');
+    expect(agent.calls[4]!.resume).toBe('session-4'); // the session that built it
+
+    const plan = await api('GET', `/api/maps/${planId}`);
+    expect(plan.map.since).toBe(first);
+    expect(plan.meta.builtFrom).toMatchObject({ mapId: childId, afterAnswers: 0 });
+    expect(plan.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
+    expect(events.some((e) => e.type === 'map' && e.mapId === planId && e.map.since === first)).toBe(true); // its open pages hear
+    expect(events.filter((e) => e.type === 'progress' && e.mapId === childId).map((e) => (e as { text: string }).text)).toContain('Updating the related map "How would we run the rules right away?" too');
+    const other = await api('GET', `/api/maps/${otherId}`);
+    expect(other.map.since).toBeUndefined();
+    expect((await api('GET', `/api/maps/${childId}`)).map.since).toBeUndefined(); // it planned nothing
   });
 });

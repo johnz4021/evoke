@@ -13,6 +13,7 @@ import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
 import type { BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { InstalledVia } from '../updates';
+import { createPermissions, isHookTool } from './permissions';
 import { browserLink, local, requestText, TELL_ABOUT_MAP, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
 
 export const CLAUDE_CODE: AgentHost = {
@@ -59,7 +60,8 @@ export function claudeCodeUpdateAdvice(via: InstalledVia): string {
   ].join(' ');
 }
 
-export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietListens: number }): HostAdapter {
+export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietListens: number; askingDir?: string }): HostAdapter {
+  const permissions = createPermissions({ bridge: kit.bridge, dir: o.askingDir });
   /** Listening calls in a row that ended with no question. Any other illuminate call starts the count again. */
   let quiet = 0;
   /** Listening calls to end when the person closes illuminate (Stop, or the last tab). */
@@ -117,12 +119,16 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
     },
     deliver,
     async beforeCall(name) {
-      if (name !== 'illuminate_listen') quiet = 0;
+      if (name !== 'illuminate_listen' && !isHookTool(name)) quiet = 0;
     },
-    async call(name, _args, extra) {
+    async call(name, args, extra) {
+      if (isHookTool(name)) return permissions.call(name, args, extra);
       return name === 'illuminate_listen' ? listen(extra) : null;
     },
+    forget: () => permissions.clear(),
+    answerAsk: (id, allow) => permissions.answer(id, allow),
     closed() {
+      permissions.clear();
       for (const l of [...closedListeners]) l();
     },
     idle: async () => text('Nothing is waiting right now.'),

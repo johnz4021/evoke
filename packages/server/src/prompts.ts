@@ -1,6 +1,6 @@
 // Every prompt illuminate sends. The reader is semi-technical: they can follow a diagram but don't hold the system in
 // their head. Plain English first; code names belong in the "code" depth.
-import { settledProposals, type CheckReport, type ClaimCheck, type CodeMap } from '@illuminate/core';
+import { settledProposals, type CheckReport, type ClaimCheck, type CodeMap, type VariantCandidates } from '@illuminate/core';
 import { kindSection, type MapKind } from './kinds';
 
 const EVIDENCE_RULES = [
@@ -19,6 +19,7 @@ const DRAWING_RULES = [
   '- Leave plumbing off the map unless the question is about it: a request arriving, a job being started, a result being saved, an update being sent to the screen. Fold each into the box it serves and say it in that box\'s `explain` or on the arrow.',
   '- When several steps in a row just hand on to the next (a route that calls a handler that calls a service), they are one box, cited at the step that matters. If one of them fills in or changes what it passes along (who the owner is, a mode turned on or off, a value worked out from the caller), say that in the box\'s `explain` and cite its line too.',
   '- When the answer is a list of like things (five kinds of rule, four checks), that is one box naming the group, or at most the two or three that differ in a way the question cares about; put the rest in `explain`.',
+  '- When a box stands for several like things a person would want to tell apart (agents, kinds of message, permission levels, plans, tools), list them on it in `variants` rather than only naming them in `explain`: each a `name` (a few words), `when` it applies or is picked and `what` it does differently (a few words each), and `evidence`, the line that is it (its definition, its `case`, its entry in a list), plus `symbol` when it is a function of its own. The list starts folded on the map, so it costs nothing to look at. Leave `variants` out when the differences don\'t matter to the question, and on a journey.',
   '- Before returning, go through the boxes one at a time: if the answer would be the same without it, drop or merge it.',
   '- Box `name`: plain English, at most 30 characters ("Patient marked enrolled", not "markConverted()").',
   '- `explain` for every box: just `concept`, 1–2 plain sentences, no jargon, saying what this step does. The box already shows its function and file, so leave those out.',
@@ -131,6 +132,30 @@ const TOUR_RULES = [
   '- Point stops only at boxes, arrows and absences you\'re confident in.',
   '- If the map has proposals, give them a stop after the path: what would change, and what stays as it is.',
 ];
+
+/**
+ * What Claude is told when they pressed a box's Kinds pill: show the several like things it stands for, in whichever
+ * form reads best for them. The form is Claude's judgement; code only checks what it draws.
+ */
+function kindsSection(id: string, name: string): string[] {
+  return [
+    `## They pressed Kinds on "${name}" (${id})`,
+    'They want to see the several like things this box stands for (its agents, its kinds of message, its plans). Look at the code under it, then show them in the form that reads best for these kinds, and say in one sentence of `concept` which form you chose and why. Draw only kinds the code shows; if it stands for only one thing, say so and draw nothing.',
+    '- **In its place** (`split`): when the kinds are the step itself (separate agents, separate handlers, one picked each time). Add a box for each kind in `add`, in this box\'s area, each with its own `branch` named for it, and connect each one to what this box connects to, with arrows that cite the code (the line that picks it, the line it hands on with). Then set `split` to `{ "box": "' + id + '", "into": [their ids] }`: while your answer is shown, they take this box\'s place on the map.',
+    '- **Ways through** (`ways`, and new boxes on them in `add`): when the kinds take different routes through boxes already on the map.',
+    '- **A few boxes after it** (`add`): when each kind goes on to steps of its own after this box.',
+    '- **A list on the box** (`variants`): when the differences are small and only worth naming.',
+    '',
+  ];
+}
+
+/** Where the code found the kinds under a box, in words. */
+const CANDIDATES_HOW: Record<VariantCandidates['how'], string> = {
+  cases: 'a `switch` with a case for each',
+  functions: 'a function for each, named alike',
+  list: 'a list with an entry for each',
+  field: 'it checks one field for each value',
+};
 
 /** The question a map of a box's inside answers: written by code from the box, so the same box asks the same thing. */
 export function insideQuestion(map: CodeMap, boxId: string): string {
@@ -315,7 +340,7 @@ export function changePrompt(question: string, acknowledged: string): string {
  * a plan can't be seen built from the code (an arrow between screens, a function named differently than planned). Only
  * the changes come back, like a repair round.
  */
-export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly string[], since: string): string {
+export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly string[], since: string, askedOn?: string): string {
   const seen = (c: ClaimCheck | undefined) =>
     c?.proposal?.state === 'done' ? 'the code looks like it has it' : c?.reasons.length ? `the program can't see it built: ${c.reasons[0]}` : 'the program can\'t see it built';
   const item = (what: 'box' | 'arrow', x: { id: string; proposed?: { kind: string } }, c: ClaimCheck | undefined) =>
@@ -325,7 +350,8 @@ export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly
     ...map.edges.filter((e) => e.proposed).map((e) => item('arrow', e, report.edges[e.id])),
   ];
   return [
-    'You changed the code, and this map planned a change. These are its proposals:',
+    ...(askedOn ? [`This is a related map ("${map.question}"), not the one the question was on ("${askedOn}"). What you built for that question may be some of what this map planned, or none of it.`, ''] : []),
+    'Files changed while you worked, and this map planned a change. These are its proposals:',
     ...proposals,
     '',
     `Files written while you worked: ${written.length ? written.join(', ') : 'none found'}.`,
@@ -342,6 +368,7 @@ export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly
     ...CHANGE_RULES.slice(3, 8),
     '',
     'Return only the changes, not the whole map. Put each updated box, arrow or absence (complete, with all its fields and the same id) and anything new in `nodes`, `edges`, `absences` or `areas`, and the ids of anything to drop in `remove`. Everything you leave out stays as it is.',
+    'If you built nothing on this map (the files were written by something else, or what you wrote isn\'t part of this flow), return no changes at all: every list empty. The map then stays a plan, without a before and after.',
   ].join('\n');
 }
 
@@ -424,9 +451,18 @@ export function answerPrompt(
   earlier: readonly EarlierTurn[] = [],
   otherMaps: readonly { id: string; question: string }[] = [],
   wordsOnly = false,
+  candidates: Readonly<Record<string, VariantCandidates>> = {},
+  expand: { kindsOf?: string } = {},
   /** The agent can edit (Claude Code, Codex): a change they ask for is made, after a short acknowledgement. */
   edits = false,
+  /** Maps made from this one, or it from them, with their boxes: a proposal here may change what they show. */
+  related: readonly { id: string; title: string; boxes: readonly { id: string; name: string }[] }[] = [],
+  /** Changes proposed on related maps that would change this one, not drawn here yet. */
+  incoming: readonly { id: string; title: string; question: string; note: string; boxes: readonly string[] }[] = [],
 ): string {
+  const waiting = wordsOnly ? [] : incoming;
+  const found = wordsOnly ? [] : Object.entries(candidates).filter(([id]) => map.nodes.some((n) => n.id === id));
+  const kindsBox = wordsOnly ? undefined : map.nodes.find((n) => n.id === expand.kindsOf);
   return [
     'You answer questions about a code map for someone semi-technical. You have Read, Grep and Glob on the repo.',
     '',
@@ -438,7 +474,28 @@ export function answerPrompt(
     '## Code around what the map cites',
     excerpts || '(none)',
     '',
+    ...(found.length
+      ? [
+          '## Kinds the code found under what they selected',
+          ...found.map(([id, c]) => `- "${map.nodes.find((n) => n.id === id)!.name}" (${id}): its code picks between ${c.names.map((n) => `\`${n}\``).join(', ')} (${CANDIDATES_HOW[c.how]}).`),
+          'This is a guess from the shape of the code: sometimes these are kinds a person would tell apart, sometimes only code that handles each type the same way. Look before listing them in `variants`: list the ones that are what the box is about, named in plain words, or none.',
+          '',
+        ]
+      : []),
+    ...(kindsBox ? kindsSection(kindsBox.id, kindsBox.name) : []),
     ...(wordsOnly ? [] : ['## Other maps in this repo', otherMaps.length ? otherMaps.map((m) => `- ${m.id}: "${m.question}"`).join('\n') : '(none)', '']),
+    ...(waiting.length ? [
+      '## Changes proposed on related maps, not drawn here yet',
+      ...waiting.map((c) => `- ${c.id}: on "${c.title}", asked "${c.question}": ${c.note}${c.boxes.length ? ` (touches ${c.boxes.join(', ')} here)` : ''}`),
+      'Draw them here only when they ask to bring them in, or when their question is about one of them: as proposals (new boxes and arrows in `add` with `proposed`, boxes already here that would change in `propose`), in this map\'s own terms (on a map of the code, the code the change would need; on a journey, what the person would see), up to 8 boxes. Read the code they would build on if you need to. Put the ids of the ones you drew in `broughtIn`. In `concept`, say in a few lines what each brings to this map.',
+      '',
+    ] : []),
+    ...(wordsOnly || !related.length ? [] : [
+      '## Related maps',
+      'These maps were made from this one, or it from them, and the person works across them. Their boxes:',
+      ...related.map((r) => `- ${r.id} ("${r.title}"): ${r.boxes.map((b) => `${b.id} "${b.name}"`).join(', ')}`),
+      '',
+    ]),
     '## Answer first; read only what you need',
     '- If the map and the code above answer the question fully and precisely, answer straight away, without reading anything.',
     '- If the answer depends on code that isn\'t shown (an exact value, a condition, what happens in a case the map doesn\'t draw), read just enough to answer it exactly, then answer.',
@@ -457,12 +514,14 @@ export function answerPrompt(
       '- `ways`: when the answer is another way through what the map shows (a kind of user or a role, a case or an input, an error path), draw it as a way through (see Ways through): new boxes and arrows on it carry its `branch`, and boxes and arrows already on the map that it passes through go in `ways` as `{ "id": "<its id>", "branch": "<the same name>" }`. What every way shares carries none. If the map already names other ways, use their names where yours is the same way. They can switch each way on and off, so name it the way they would ("Admin", "Payment fails").',
       '- `propose`: if they ask what a change would look like, how you would do something, or for a plan, without asking you to make it, draw it as proposals (see Proposals). New boxes and arrows go in `add` with `proposed`; for a box or arrow already on the map that would change or go, put `{ "id": "<its id>", "proposed": { "kind": "change" | "remove", "note": "…" } }` in `propose`. Say in the answer what the proposal is; nothing is edited.',
       ...(edits ? CHANGE_ASKED : ['- `fix`: only if they ask you to make a change. You can\'t edit, so propose one: illuminate shows it to them on the map, and if they approve, applies exactly your edits and re-checks the map. Describe it as a proposal waiting for their approval, never as something for them to apply by hand. `summary` in plain words; `edits` as exact replacements (`find` copied exactly from the file, occurring once; `replace` is the new text); `creates` for new files. If the fix creates a connection between two boxes, fill `connects` with `from`, `to`, a short `label`, and `evidenceFile` + `evidenceText` (text that will appear in the new code). Keep fixes small and in the style of the surrounding code.']),
+      ...(related.length ? ['- `elsewhere`: only with `propose` or proposed boxes in `add`. When what you propose would change what a related map above shows (something there would be different, replaced or gone, or it would need something new), name that map: `{ "map": "<its id>", "note": "<a few plain words: how it would change that map>", "boxes": ["<ids of boxes there it touches, if any>"] }`. That map can then bring it in when it is opened. Only maps it really changes; most proposals change none.'] : []),
+      '- `variants`: when they ask what kinds, types or which of something there are, or about the several like things one box stands for (its agents, its kinds of message), list them on that box as `{ "box": "<its id>", "variants": [ … ] }` (see the `variants` rule under Drawing on this map), instead of adding a box for each or suggesting a map. It replaces any list the box already has. In `concept`, say in a sentence or two what sets them apart; the list on the box carries the rest.',
       '- `screens`: when the question is about what the person sees at a step ("what does this look like?", "where is that button?"), put `{ "node": "<box id>", "screen": { … } }` here, for a box already on the map or one in `add` (see Screens below). A wireframe can only use a page already in the map\'s `pages`; when the map has no page for it, a sketch of the component will do.',
       '- `suggest`: a map of its own, when one would show it better than words or a few boxes added here: a different part of the app that this map doesn\'t touch, or everything inside one box or area as a whole ("walk me through X", "what happens inside X", "what does the person go through in here"). Give `question` and a `title` of 3 to 6 plain words naming it (shown on its button, like "How the update check works"): `question`, for a different part of the app, their question in their own words, filling in only what it needs to make sense on its own (don\'t narrow it); for an inside, what happens inside it. Put the box\'s id in `box` (or the area\'s in `area`) when it is the inside of one on this map. If one of the other maps above already covers it, put that map\'s id in `existingMap`. For a map of its own that carries on from this one or goes deeper into part of it, put the ids of the boxes on this map where it starts, ends or goes deeper in `near`, so the two maps link to each other. Set `kind` to the kind of map that would show it best: `flow` (the usual map of steps across areas), `journey` (what a person sees and does, screen by screen) or `timeline` (parties taking turns, where the order between them is the point). It comes under your answer as a suggestion they can take up, so still answer the question in `concept` as well as you can. It shows as a button under your answer, so do not point to it, or to other maps, in `concept`. When they ask for a new or separate map, always suggest one.',
       '',
       '## Drawing on this map',
       'What you `add` is drawn beside what is already there, so write it the way the map was written:',
-      '- As few boxes as answer the question: usually 1 to 3, never more than 4. A box goes in an area already on the map when it belongs there; add an area only for a part of the app the map has no area for.',
+      `- As few boxes as answer the question: usually 1 to 3, never more than ${kindsBox ? '8 (one per kind)' : waiting.length ? '4 (8 when bringing in changes from related maps)' : 4}. A box goes in an area already on the map when it belongs there; add an area only for a part of the app the map has no area for.`,
       '- Connect each new box to a box on the map (directly, or through another new box that is), so it reads as part of the flow.',
       ...DRAWING_RULES,
       ...(map.view === 'journey' ? [] : [KIND_RULE]),
