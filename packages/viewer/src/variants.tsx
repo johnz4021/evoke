@@ -1,63 +1,64 @@
-// The several like things a box stands for (its agents, its kinds of message), called "kinds" on the page and
-// `variants` in the map format. A box lists them folded ("6 kinds ▾"); its bubble shows them in full; and a box the
-// code thinks stands for several kinds offers the Kinds pill (graph.tsx), which asks Claude to show them however reads best.
+// A box's variations: the several like things it stands for (its agents, its kinds of message), drawn on the map when
+// the person presses Show variations in the box's bubble, beside Draw what's inside and working like it. ("Kinds" in the
+// code.) Claude draws them as
+// much as their differences call for (ways through, in the box's place, or nothing when they barely differ: the reply
+// says so), and code checks what it draws. Afterwards the same place shows or hides what was drawn.
 import { asksInChat } from './asking';
-import type { CheckReport, CodeMap, Insides, MapNode, MapVariant, PageAgent } from './types';
+import type { PageAgent, VariantCandidates } from './types';
 
-/** The kinds a box lists that the checker confirmed, in the box's order. One it couldn't confirm is left off. */
-export function shownVariants(node: MapNode | undefined, report: CheckReport | null): MapVariant[] {
-  const checks = node && report?.variants?.[node.id];
-  if (!node?.variants?.length || !checks) return [];
-  return node.variants.filter((_, i) => checks[i]?.status === 'confirmed');
-}
+/** The question Show variations asks, about one box (shown in the conversation as what was asked). */
+export const kindsQuestion = (name: string) => `What variations of "${name}" are there, and how do they differ?`;
 
-/** "6 kinds", "1 kind". */
-export const kindsLabel = (n: number) => (n === 1 ? '1 kind' : `${n} kinds`);
-
-/** The question Show the kinds asks, about one box. */
-export const kindsQuestion = (name: string) => `What kinds of "${name}" are there, and how do they differ?`;
-
-/** The kinds a box lists, each with when it applies and what it does differently, and where it is in the code. */
-export function VariantList({ variants, compact = false }: { variants: MapVariant[]; compact?: boolean }) {
-  return (
-    <ul className={compact ? 'variant-list compact' : 'variant-list'}>
-      {variants.map((v, i) => {
-        const at = v.evidence[0];
-        return (
-          <li key={`${v.name}-${i}`}>
-            <span className="variant-name">{v.name}</span>
-            {v.when && <span className="variant-when">{v.when}</span>}
-            {v.what && <span className="variant-what">{v.what}</span>}
-            {!compact && at && <span className="variant-at" title={`${at.file}:${at.line}`}>{at.file.split('/').pop()}:{at.line}</span>}
-          </li>
-        );
-      })}
-    </ul>
-  );
-}
+/** What an earlier press drew for a box: whether it is shown now, and whether it drew anything at all. */
+export type KindsShown = { on: boolean; drew: boolean };
 
 /**
- * In a box's bubble: the kinds it lists. Where the page can't start work itself (an agent's chat), a box the code thinks
- * stands for several kinds says to ask there; elsewhere that is the Kinds pill on the box (graph.tsx).
+ * In a box's bubble: Show variations, for a box the code guesses stands for several like things; Claude drawing them; or,
+ * once drawn, Hide variations / Show variations, and Ask again (when nothing was drawn, only Ask again). A box with no guess and nothing
+ * drawn shows nothing. In an agent's chat
+ * (the page can't start work itself) it says what to ask there.
  */
-export function KindsCard({ map, report, box, insides, agent }: {
-  map: CodeMap;
-  report: CheckReport | null;
-  box: string;
-  insides: Insides | null;
+export function KindsCard({ name, guess, shown, drawing, busy, agent, onPress, onAgain }: {
+  name: string;
+  guess: VariantCandidates | undefined;
+  shown: KindsShown | null;
+  /** Claude is drawing this box's kinds now. */
+  drawing: boolean;
+  /** Something else is running on this map, so a question would be refused. */
+  busy: boolean;
   agent: PageAgent;
+  /** Ask for its kinds (again, when nothing was drawn), or show or hide what was drawn. */
+  onPress: () => void;
+  /** Ask for its kinds again, after something was drawn (Claude may draw them another way). */
+  onAgain: () => void;
 }) {
-  const node = map.nodes.find((n) => n.id === box);
-  const shown = shownVariants(node, report);
-  if (!node) return null;
-  if (shown.length) {
-    return (
-      <div className="kinds-card">
-        <div className="eyebrow">{kindsLabel(shown.length)}</div>
-        <VariantList variants={shown} />
+  let body;
+  if (drawing) body = <div className="inside-making"><span className="pulse">{agent.name} is drawing its variations…</span></div>;
+  else if (shown?.drew) {
+    body = (
+      <div className="kinds-drawn">
+        <button className="suggest-btn" onClick={onPress} title={shown.on ? 'Put the step back as it was' : 'Draw its variations on the map again'}>≡ {shown.on ? 'Hide variations' : 'Show variations'}</button>
+        {!asksInChat(agent) && <button className="link-btn small" disabled={busy} onClick={onAgain}>Ask again</button>}
       </div>
     );
   }
-  if (insides?.variants?.[box] && asksInChat(agent)) return <p className="muted small">To see its kinds, ask in the {agent.name} chat: “{kindsQuestion(node.name)}”</p>;
-  return null;
+  else if (shown) {
+    body = (
+      <p className="muted small">
+        Its variations barely differ, so nothing was drawn: the reply says why.{' '}
+        {!asksInChat(agent) && <button className="link-btn small" disabled={busy} onClick={onPress}>Ask again</button>}
+      </p>
+    );
+  }
+  else if (!guess) return null;
+  else if (asksInChat(agent)) body = <p className="muted small">To see its variations, ask in the {agent.name} chat: “{kindsQuestion(name)}”</p>;
+  else {
+    const found = `${guess.names.slice(0, 6).join(', ')}${guess.names.length > 6 ? ', …' : ''}`;
+    body = (
+      <button className="suggest-btn" disabled={busy} onClick={onPress} title={`The code picks between ${found}. ${agent.name} draws them as their differences call for, each checked against the code.`}>
+        ≡ Show variations<span className="muted"> · {guess.names.length} found</span>
+      </button>
+    );
+  }
+  return <div className="inside-preview">{body}</div>;
 }

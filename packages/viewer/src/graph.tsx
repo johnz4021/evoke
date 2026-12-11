@@ -27,8 +27,7 @@ import { ScreenThumb } from './screen';
 import { planGhost, planLabel, type Plan } from './plan';
 import { marksIn, plansOf, switchOf, versionFor, type Change, type Ghost, type Proposed, type Switch, type Version, type When } from './views';
 import { Hint, useHint } from './hint';
-import type { CheckReport, CodeMap, FixProposal, MapVariant, ScreenShow } from './types';
-import { kindsLabel, shownVariants, VariantList } from './variants';
+import type { CheckReport, CodeMap, FixProposal, ScreenShow } from './types';
 import type { Splits } from './layout';
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
@@ -49,6 +48,8 @@ type StepData = {
   fresh: boolean;
   /** On a map of a change: how this box differs from the commit it is compared with (the checker's verdict). */
   change: Change | null;
+  /** The checker found its code is only a placeholder (empty, not implemented, or a fixed value marked temporary). */
+  stub: boolean;
   /** For a changed box: how many lines were added and removed, e.g. "+3 −1". */
   changeSize: string | null;
   /** In the Before or After view: this box isn't part of that version, so it is drawn as a shadow of itself. */
@@ -69,15 +70,12 @@ type StepData = {
   /** The map of this box's inside is drawn (go in with a double-click), or being drawn. */
   inside?: 'made' | 'making';
   onOpen?: () => void;
-  /** The pills on the box (see `GraphProps.pills`): pressing one extends the map from this box. */
-  pills?: { kinds?: { on: boolean; onPress: () => void }; inside?: { onPress: () => void } };
-  /** The kinds the box lists that the checker confirmed (see variants.tsx): folded to a count until opened. */
-  variants?: MapVariant[];
-  /** Its list of kinds is open, below the box. */
-  unfolded?: boolean;
-  onFold?: () => void;
   /** Pointing at the box lights what it's connected to (see `pointAt`). */
   onHover?: (on: boolean) => void;
+  /** Drawn as a frame around its kinds (an answer's `split`): its name on top, its kinds inside, its own arrows on its sides. */
+  frame?: { w: number; h: number };
+  /** A kind inside a frame: shorter, just its name and code line. */
+  compact?: boolean;
 };
 /** What a proposal is called on the map, by kind, while it is pending and once the code shows it done. */
 const PROPOSAL: Record<Proposed['kind'], { pending: string; done: string; mark: string; title: string }> = {
@@ -86,6 +84,8 @@ const PROPOSAL: Record<Proposed['kind'], { pending: string; done: string; mark: 
   remove: { pending: 'Would be removed', done: 'Removed', mark: '−', title: 'Proposed: this code would be removed' },
 };
 const proposalClass = (p: Proposed | null | undefined) => p && `proposal proposal-${p.kind} proposal-${p.state}${p.quiet && p.state === 'pending' ? ' proposal-quiet' : ''}`;
+const STUB_TITLE = 'Its code is there but is only a placeholder: it does nothing yet, says it isn\'t implemented, or returns a value marked as temporary. Select it to see which.';
+
 /** A proposal's badge in the version with the change made: what it is there, not what is proposed. */
 const QUIET: Record<Proposed['kind'], string> = { add: 'New', change: 'Changed', remove: 'Removed' };
 /** What a difference from the commit a map is compared with is called on the map. */
@@ -150,7 +150,12 @@ const branchClass = (b: Branch | null | undefined) => b && `branch branch-${b.co
  * The key to a map's ways through: what they share (a journey's main path), and each way in its colour. Each way is a
  * switch: one switched off stays on the map as a shadow, so nothing moves.
  */
-function BranchKey({ branches, journey, off, onToggle }: { branches: readonly Branch[]; journey: boolean; off: readonly string[]; onToggle: (name: string) => void }) {
+/**
+ * The ways through, named in their colours. Clicking one shows it alone (the others go faint, what they share stays) and
+ * clicking it again shows them all; pointing at one lights its path. Switching ways off one by one was the first design,
+ * for comparing a plan's options, but mostly people want to see one path, which meant clicking every other one.
+ */
+function BranchKey({ branches, journey, focus, onFocus, onPoint }: { branches: readonly Branch[]; journey: boolean; focus: string | null; onFocus: (name: string) => void; onPoint: (name: string, on: boolean) => void }) {
   return (
     <div className="change-key branch-key">
       <span className="change-key-title">Ways through</span>
@@ -158,9 +163,17 @@ function BranchKey({ branches, journey, off, onToggle }: { branches: readonly Br
         ? <span className="key-item" title="What most people do, start to finish"><i className="key-swatch" />Main path</span>
         : <span className="key-item" title="On every way through"><i className="key-swatch" />Shared</span>}
       {branches.map((b) => {
-        const shown = !off.includes(b.name);
+        const alone = focus === b.name;
         return (
-          <button key={b.name} className={cls('key-item', 'key-way', !shown && 'key-off')} aria-pressed={shown} title={shown ? `Hide "${b.name}" (it stays as a shadow)` : `Show "${b.name}" again`} onClick={() => onToggle(b.name)}>
+          <button
+            key={b.name}
+            className={cls('key-item', 'key-way', alone && 'key-focus', !!focus && !alone && 'key-off')}
+            aria-pressed={alone}
+            title={alone ? 'Show every way again' : `Show only "${b.name}"`}
+            onClick={() => onFocus(b.name)}
+            onMouseEnter={() => onPoint(b.name, true)}
+            onMouseLeave={() => onPoint(b.name, false)}
+          >
             <i className={cls('key-swatch', branchClass(b))} />{b.name}
           </button>
         );
@@ -256,10 +269,29 @@ function BeingChanged() {
 
 function StepNode({ data }: NodeProps<StepNodeT>) {
   if (data.journey) return <JourneyNode data={data} />;
+  if (data.frame) {
+    // A box shown as its kinds: a frame with its name on top, its kinds (boxes of their own) inside. Its arrows attach
+    // to the frame's sides, so they are drawn once whatever kind runs.
+    return (
+      <div
+        className={cls('step-frame', 'nopan', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim')}
+        style={{ width: data.frame.w, height: data.frame.h }}
+        onClick={(e) => {
+          e.stopPropagation();
+          data.onClick(e.shiftKey || e.metaKey);
+        }}
+        onMouseEnter={() => data.onHover?.(true)}
+        onMouseLeave={() => data.onHover?.(false)}
+      >
+        <Handles />
+        <div className="frame-title" title={data.name}>{data.name}<span className="frame-sub"> · one of these</span></div>
+      </div>
+    );
+  }
   return (
     // `nopan`: pressing on a step must not start a canvas pan, or the pan can swallow the click.
     <div
-      className={cls('step', 'nopan', `kind-${data.kind}`, !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
+      className={cls('step', 'nopan', `kind-${data.kind}`, data.compact && 'compact', !data.confirmed && 'unconfirmed', proposalClass(data.proposal), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(data.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
       onClick={(e) => {
         e.stopPropagation();
         data.onClick(e.shiftKey || e.metaKey);
@@ -275,26 +307,21 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
       <Handles />
       {/* Plain steps need no label; the other kinds say what they are. One line that never wraps: the kind's words give way
           (to its mark, which keeps them as a tooltip) before anything can push the name out of the box. */}
-      {(KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside || data.building) && (
+      {!data.compact && (KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside || data.stub || data.building) && (
         <div className="step-head">
           {data.building && <BeingChanged />}
           {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
           {data.proposal && <span className="badge-proposal">{data.proposal.quiet && data.proposal.state === 'pending' ? QUIET[data.proposal.kind] : PROPOSAL[data.proposal.kind][data.proposal.state]}</span>}
           {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}{data.changeSize && !data.quiet && <span className="change-size"> {data.changeSize}</span>}</span>}
-          {KIND[data.kind] && !data.proposal && !data.change && !data.ghost && <><i className="step-mark" title={KIND[data.kind]![0]}>{KIND[data.kind]![1]}</i><span className="step-kind">{KIND[data.kind]![0]}</span></>}
+          {data.stub && <span className="badge-stub" title={STUB_TITLE}>Not built yet</span>}
+          {KIND[data.kind] && !data.proposal && !data.change && !data.ghost && !data.stub && <><i className="step-mark" title={KIND[data.kind]![0]}>{KIND[data.kind]![1]}</i><span className="step-kind">{KIND[data.kind]![0]}</span></>}
           {data.screen && <span className="badge-screen" title="Select this step to see the screen">▣ Screen</span>}
           {data.inside === 'made' && <span className="badge-inside" title="Select this step to see what's inside, or double-click to go in">⤵ Map inside</span>}
           {data.inside === 'making' && <span className="badge-inside making" title="The map of what's inside this step is being drawn">Drawing inside…</span>}
           {data.fresh && <span className="badge-new">New</span>}
         </div>
       )}
-      {data.unfolded && !!data.variants?.length && (
-        <div className="step-kinds nowheel" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-          <VariantList variants={data.variants} compact />
-        </div>
-      )}
       <div className="step-name" title={data.name}>{data.name}</div>
-      {/* The code line, with the pills that extend the map from this box beside it (never over the name). */}
       <div className="step-foot">
         {data.delta ? (
           <div className="step-code step-delta" title={data.quiet === 'before' ? `At that commit: ${data.delta}` : `Now: ${data.delta}`}>
@@ -313,47 +340,6 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
             <span className="step-sub">{data.sub}</span>
           </div>
         )}
-        {data.pills?.kinds && (
-          <button
-            className={cls('step-pill', 'nodrag', data.pills.kinds.on && 'on')}
-            aria-pressed={data.pills.kinds.on}
-            title={data.pills.kinds.on ? 'Hide its kinds' : 'Show the kinds this step stands for'}
-            onClick={(e) => {
-              e.stopPropagation();
-              data.pills!.kinds!.onPress();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            ≡ Kinds
-          </button>
-        )}
-        {data.pills?.inside && (
-          <button
-            className="step-pill nodrag"
-            title="Draw how it works inside, about a minute"
-            onClick={(e) => {
-              e.stopPropagation();
-              data.pills!.inside!.onPress();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            ⤵ Inside
-          </button>
-        )}
-        {!!data.variants?.length && !data.pills?.kinds && (
-          <button
-            className="badge-kinds nodrag"
-            aria-expanded={!!data.unfolded}
-            title={data.unfolded ? 'Fold the list' : 'Show the kinds this step stands for'}
-            onClick={(e) => {
-              e.stopPropagation();
-              data.onFold?.();
-            }}
-            onDoubleClick={(e) => e.stopPropagation()}
-          >
-            {kindsLabel(data.variants.length)} {data.unfolded ? '▴' : '▾'}
-          </button>
-        )}
       </div>
     </div>
   );
@@ -366,7 +352,7 @@ function JourneyNode({ data }: { data: StepData }) {
   const p = data.proposal;
   return (
     <div
-      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
+      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
       style={{ width: j.w, height: j.h }}
       onClick={(e) => {
         e.stopPropagation();
@@ -387,6 +373,7 @@ function JourneyNode({ data }: { data: StepData }) {
         {p && <span className="badge-proposal">{PROPOSAL[p.kind][p.state]}</span>}
         {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
         {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}</span>}
+        {data.stub && <span className="badge-stub" title={STUB_TITLE}>Not built yet</span>}
         {!data.confirmed && <span className="j-q" title="The checker couldn't confirm this against the code">?</span>}
         {data.fresh && <span className="badge-new">New</span>}
       </div>
@@ -480,13 +467,6 @@ export type GraphProps = {
   added: readonly string[];
   /** Boxes shown as their kinds, in their place (state.ts `splitsOf`). */
   splits?: Splits | null;
-  /**
-   * The pills on a box: ≡ Kinds where it stands for several like things (code's guess, or kinds already shown), and
-   * ⤵ Inside where it has enough inside it and nothing is drawn yet. `kindsOn` says the box's kinds are shown now.
-   */
-  pills?: ReadonlyMap<string, { kinds?: { on: boolean }; inside?: boolean }>;
-  onKinds?: (id: string) => void;
-  onInside?: (id: string) => void;
   ghost: FixProposal | null;
   /** The walkthrough is running: keep what it lights up clear of its bubble, bottom left. */
   touring: boolean;
@@ -576,26 +556,13 @@ export function MapGraph(p: GraphProps) {
   // On a map of a change: both versions at once, or only the code as it was, or only the code as it is now. Boxes keep
   // their places in all three, so flipping between Before and After shows what moved in and out.
   const [when, setWhen] = useState<When>('both');
-  // Ways through switched off in the key: drawn as shadows (views.ts), and the export draws the same.
-  const [off, setOff] = useState<string[]>([]);
-  // A box's pills, with what pressing each does. A box listing its kinds opens that list with the Kinds pill.
-  const pillsFor = (id: string): StepData['pills'] | undefined => {
-    const pill = p.pills?.get(id);
-    if (!pill || p.map.view === 'journey') return undefined;
-    const listed = kindsOn.has(id) && !pill.kinds?.on;
-    const kinds = pill.kinds || kindsOn.has(id)
-      ? { on: !!pill.kinds?.on || unfolded === id, onPress: () => (listed ? setUnfolded((u) => (u === id ? null : id)) : p.onKinds?.(id)) }
-      : undefined;
-    const inside = pill.inside ? { onPress: () => p.onInside?.(id) } : undefined;
-    return kinds || inside ? { ...(kinds && { kinds }), ...(inside && { inside }) } : undefined;
-  };
-  // The box whose list of kinds is open (one at a time), and each box's confirmed kinds. Not on a journey.
-  const [unfolded, setUnfolded] = useState<string | null>(null);
-  const kindsOn = useMemo(() => new Map(p.map.view === 'journey' ? [] : p.map.nodes.flatMap((n) => {
-    const v = shownVariants(n, p.report);
-    return v.length ? [[n.id, v] as const] : [];
-  })), [p.map, p.report]);
-  const toggleWay = (name: string) => setOff((o) => (o.includes(name) ? o.filter((x) => x !== name) : [...o, name]));
+  // The way through focused in the key (BranchKey): shown alone, the other ways drawn as shadows (views.ts), and the
+  // export draws the same. A way that is no longer on the map (its answer hidden) focuses nothing.
+  const [focusPick, setFocusWay] = useState<string | null>(null);
+  const allWays = layout?.layout.branches ?? [];
+  const focusWay = focusPick && allWays.includes(focusPick) ? focusPick : null;
+  const off = useMemo(() => (focusWay ? allWays.filter((n) => n !== focusWay) : []), [focusWay, allWays.join('\u0000')]); // eslint-disable-line react-hooks/exhaustive-deps
+  const focusOn = (name: string) => setFocusWay((f) => (f === name ? null : name));
   // On a map with a proposal: the code now, with the change (or one of its options), or both at once (`plan.ts`).
   const [planPick, setPlan] = useState<Plan>('both');
   const planIn = useMemo(() => plansOf(p.map, p.report), [p.map, p.report]);
@@ -671,6 +638,21 @@ export function MapGraph(p: GraphProps) {
       const els = [
         ...nodes.flatMap((n) => [...document.querySelectorAll(`.react-flow__node[data-id="${CSS.escape(n)}"] .step`)]),
         ...edges.flatMap((e) => [...document.querySelectorAll(`.react-flow__edge[data-id="${CSS.escape(`e:${e}`)}"], .link-label[data-id="${CSS.escape(`e:${e}`)}"]`)]),
+      ];
+      for (const el of els) el.classList.add('pointed');
+      pointedEls.current = els;
+    }, on ? 150 : 80);
+  };
+  // Pointing at a way in the key lights its whole path: every box and arrow on it.
+  const pointWay = (name: string, on: boolean) => {
+    window.clearTimeout(hoverTimer.current);
+    hoverTimer.current = window.setTimeout(() => {
+      for (const el of pointedEls.current) el.classList.remove('pointed');
+      pointedEls.current = [];
+      if (!on) return;
+      const els = [
+        ...p.map.nodes.filter((n) => n.branch === name).flatMap((n) => [...document.querySelectorAll(`.react-flow__node[data-id="${CSS.escape(n.id)}"] .step`)]),
+        ...p.map.edges.filter((e) => e.branch === name).flatMap((e) => [...document.querySelectorAll(`.react-flow__edge[data-id="${CSS.escape(`e:${e.id}`)}"], .link-label[data-id="${CSS.escape(`e:${e.id}`)}"]`)]),
       ];
       for (const el of els) el.classList.add('pointed');
       pointedEls.current = els;
@@ -786,6 +768,7 @@ export function MapGraph(p: GraphProps) {
           dim: !!lit && !lit.has(n.id) && !sel.nodes.includes(n.id), // what you picked is never dimmed: its bubble points at it
           fresh: p.fresh.includes(n.id),
           change: drawnAs(p.report?.nodes[n.id]?.change?.kind ?? null),
+          stub: !!check?.stub && check.status === 'confirmed' && !n.proposed && !n.removed,
           changeSize: changeSize(p.report?.nodes[n.id]?.change?.diff),
           ghost: ghostOf(n.id),
           quiet: view === 'both' ? null : view,
@@ -797,16 +780,16 @@ export function MapGraph(p: GraphProps) {
           onClick: (additive) => p.onSelect('nodes', n.id, additive),
           onHover: (on) => pointAt('node', n.id, on),
           ...(p.insides?.get(n.id) === 'made' ? { inside: 'made' as const, onOpen: () => p.onOpen?.(n.id) } : p.insides?.get(n.id) === 'making' ? { inside: 'making' as const } : {}),
-          ...(kindsOn.has(n.id) && { variants: kindsOn.get(n.id), unfolded: unfolded === n.id, onFold: () => setUnfolded((u) => (u === n.id ? null : n.id)) }),
-          ...(pillsFor(n.id) && { pills: pillsFor(n.id) }),
+          ...(p.splits?.into[n.id] && { frame: { w: box.w, h: box.h } }),
+          ...(Object.values(p.splits?.into ?? {}).some((into) => into.includes(n.id)) && { compact: true }),
         },
         draggable: false,
-        // An open list of kinds hangs below its box, over whatever is there.
-        zIndex: unfolded === n.id ? 6 : 3,
+        // A frame sits under the kinds drawn inside it.
+        zIndex: p.splits?.into[n.id] ? 2 : 3,
       }];
     });
     return [...areaNodes, ...stepNodes];
-  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen, kindsOn, unfolded, p.pills, p.onKinds, p.onInside, writing, justBuilt]);
+  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen, p.splits, writing, justBuilt]);
 
   const edges = useMemo((): LinkEdgeT[] => {
     if (!layout) return [];
@@ -1073,7 +1056,7 @@ export function MapGraph(p: GraphProps) {
           <div className="map-keys">
             {on === 'change' && <ChangeKey commit={p.report!.since!.commit!.slice(0, 7)} when={view} onWhen={(w) => { versionHintDone(); setWhen(w); }} hint={versionHint && <Hint place="down" text="See the code before or after the change." onClose={versionHintDone} />} />}
             {on === 'plan' && <PlanKey views={planIn} plan={plan} onPlan={(v) => { versionHintDone(); setPlan(v); }} shown={planShown} hint={versionHint && <Hint place="down" text="See the code now, or with the change made." onClose={versionHintDone} />} />}
-            {keyed.length > 0 && <BranchKey branches={keyed} journey={p.map.view === 'journey'} off={off} onToggle={toggleWay} />}
+            {keyed.length > 0 && <BranchKey branches={keyed} journey={p.map.view === 'journey'} focus={focusWay} onFocus={focusOn} onPoint={pointWay} />}
           </div>
         </Panel>
       )}

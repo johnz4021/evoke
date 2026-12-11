@@ -337,6 +337,11 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .tick { color: var(--ok); font-weight: 700; font-family: var(--font); }
 .qmark { color: var(--muted); font-weight: 700; font-family: var(--font); }
 .basis { display: grid; gap: 7px; }
+/* Each cited line, its code opening right under it when clicked. */
+.cites { display: grid; gap: 6px; justify-items: start; }
+.cite-row { display: grid; gap: 6px; justify-items: start; min-width: 0; max-width: 100%; }
+.cite-row.cite-open { justify-items: stretch; width: 100%; }
+.cite-row.cite-open > .chip { justify-self: start; }
 .progress { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; font-size: 13px; }
 .progress li { display: grid; grid-template-columns: 16px 1fr; gap: 6px; overflow-wrap: anywhere; }
 .progress .ic { color: var(--ok); font-weight: 700; }
@@ -527,6 +532,12 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .link-label.change-removed { color: var(--dead); }
 .link-label.change-removed .link-text { text-decoration: line-through; }
 .map-status.changes { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 4px 11px; font-weight: 500; }
+/* A placeholder: its code is there but does nothing yet. Striped like work in progress, with a quiet badge. */
+.step.stub { background: repeating-linear-gradient(135deg, var(--surface) 0 7px, color-mix(in srgb, var(--muted) 9%, var(--surface)) 7px 14px); }
+.step.stub .step-name, .step.stub .j-name { color: color-mix(in srgb, var(--ink) 72%, var(--muted)); }
+.badge-stub { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 1px 8px; white-space: nowrap; color: var(--muted); border: 1px dashed color-mix(in srgb, var(--muted) 60%, transparent); }
+.stub-note { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--muted); background: color-mix(in srgb, var(--muted) 10%, var(--surface)); border-radius: 0 6px 6px 0; font-size: 13px; line-height: 1.45; color: var(--ink); }
+.map-status.stubs { color: var(--muted); background: color-mix(in srgb, var(--muted) 12%, var(--surface)); border-radius: 999px; padding: 4px 11px; font-weight: 500; }
 .change-note { margin: 8px 0; padding: 8px 10px; border-left: 3px solid var(--changed); background: var(--changed-soft); border-radius: 0 6px 6px 0; font-size: 13px; line-height: 1.45; }
 .change-note.change-note-added { border-left-color: var(--ok); background: var(--ok-soft); }
 .change-note.change-note-removed { border-left-color: var(--dead); background: var(--dead-soft); }
@@ -609,25 +620,17 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 /* Going inside a box (submap.ts, submap-view.tsx). */
 .badge-inside { margin-left: auto; font-size: 11px; font-weight: 600; color: var(--accent); white-space: nowrap; }
 .badge-screen + .badge-inside { margin-left: 6px; }
-/* The kinds a box stands for (variants.tsx): a count on the box that opens the list just below it, over the map. */
-.badge-kinds { flex: none; font: inherit; font-size: 11px; font-weight: 600; color: var(--accent); background: transparent; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: 999px; padding: 0 7px; line-height: 17px; cursor: pointer; white-space: nowrap; }
-.badge-kinds:hover, .badge-kinds[aria-expanded="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
-.badge-inside + .badge-kinds, .badge-screen + .badge-kinds, .badge-new + .badge-kinds { margin-left: 6px; }
-/* Pills on a box that extend the map from it (graph.tsx): ≡ Kinds and ⤵ Inside. Pressed, the Kinds pill is filled. */
-.step-pill { flex: none; font: inherit; font-size: 10.5px; font-weight: 600; color: var(--accent); background: var(--surface); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: 999px; padding: 0 6px; line-height: 17px; cursor: pointer; white-space: nowrap; }
-.step-pill:hover { border-color: var(--accent); }
-.step-pill.on { color: var(--surface); background: var(--accent); border-color: var(--accent); }
-.step-kinds { position: absolute; top: calc(100% + 6px); left: -1.5px; right: -1.5px; max-height: 260px; overflow-y: auto; cursor: default; background: var(--surface); border: 1.5px solid var(--ink); border-radius: 12px; padding: 8px 10px; box-shadow: 0 8px 24px rgb(0 0 0 / 0.14); }
-.variant-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.variant-list li { display: grid; gap: 1px; min-width: 0; }
-.variant-list.compact { gap: 6px; }
-.variant-name { font-weight: 600; font-size: 13px; }
-.variant-when, .variant-what { font-size: 12px; color: var(--muted); }
-.variant-when::before { content: 'When: '; }
-.variant-list.compact .variant-name { font-size: 12px; }
-.variant-at { font-size: 11px; color: var(--muted); font-family: var(--mono, ui-monospace, monospace); }
-.kinds-card { display: grid; gap: 6px; margin: 4px 0; }
-
+/* A box shown as its kinds (an answer's split): a frame around them, its name on top, its arrows on its sides. */
+.step-frame { position: relative; box-sizing: border-box; border: 1.5px dashed var(--ink); border-radius: 18px; background: color-mix(in srgb, var(--surface) 55%, transparent); cursor: pointer; }
+.step-frame:hover { box-shadow: 0 0 0 4px var(--line); }
+.step-frame.selected { border-style: solid; box-shadow: 0 0 0 3px var(--accent-soft, var(--line)); }
+.step-frame.dim { opacity: 0.45; }
+.frame-title { padding: 9px 14px 0; font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.frame-sub { font-weight: 400; color: var(--muted); }
+.kinds-drawn { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* A kind inside a frame: shorter than a box (FRAME.kind in layout.ts), just its name and code line. */
+.step.compact { height: 64px; padding: 8px 12px; gap: 5px; }
+.step.compact .step-name { -webkit-line-clamp: 1; }
 .badge-inside.making { color: var(--ai); animation: pulse 1.6s ease-in-out infinite; }
 /* A map of its own, one quiet button: under a reply (last), or in a box's bubble. Works on the dark reply too. */
 .suggest-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 12px 0 0; }
@@ -661,7 +664,9 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 /* A way through in the key is a switch (graph.tsx BranchKey). */
 .key-way { font: inherit; color: inherit; background: none; border: 0; padding: 2px 4px; margin: -2px -4px; border-radius: 6px; cursor: pointer; }
 .key-way:hover { background: var(--line); }
-.key-off { color: var(--muted); text-decoration: line-through; }
+/* Ways through in the key: one shown alone is marked; the rest go faint with their paths. */
+.key-focus { font-weight: 600; background: var(--line); }
+.key-off { color: var(--muted); }
 .key-off .key-swatch { opacity: 0.35; }
 .inside-making { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: var(--ai); font-size: 13px; }
 .elapsed { font-variant-numeric: tabular-nums; }

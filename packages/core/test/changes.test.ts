@@ -71,7 +71,7 @@ describe('a map of a change', () => {
   it('marks what is new, what is different and what has gone, and leaves the rest alone', () => {
     expect(kinds(report.nodes)).toEqual({ l1: 'added', s3: 'changed', s4: 'changed', j1: 'removed' });
     expect(kinds(report.edges)).toEqual({ el: 'added', ej: 'removed' });
-    expect(report.summary).toEqual({ claims: 16, confirmed: 16, unconfirmed: 0, proposals: { pending: 0, done: 0 }, changes: { added: 2, changed: 2, removed: 2 } });
+    expect(report.summary).toEqual({ claims: 16, confirmed: 16, unconfirmed: 0, proposals: { pending: 0, done: 0 }, changes: { added: 2, changed: 2, removed: 2 }, stubs: 1 });
   });
 
   it('shows the lines of a changed function', () => {

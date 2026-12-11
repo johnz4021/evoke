@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'reac
 import { pageUrl } from './api';
 import { workingOn } from './working';
 import { asksInChat } from './asking';
-import { AnswerCode, ItemCode, useCodeShown, useDiffShown } from './code';
+import { AnswerCode, ItemCode, useDiffShown } from './code';
 import { ScreenView, screenOf } from './screen';
 import { Markdown } from './markdown';
 import { splitStep } from './step';
@@ -460,10 +460,13 @@ function addedSays(layer: { ids: string[]; ways: { branch: string }[] }): string
   return ways ? `Added ${layer.ids.length} to the map, and ${ways}` : `Added ${layer.ids.length} to the map`;
 }
 
+/** What a placeholder does instead of its job, after its name. */
+const STUB_SAYS = { empty: 'is empty', 'not-implemented': 'says it isn’t implemented yet', 'fixed-value': 'returns a fixed value' } as const;
+
 export function Selected({ mapId, map, report, ids, area, onClose, extra }: { mapId: string; map: CodeMap; report: CheckReport | null; ids: string[]; area?: string; onClose: () => void; extra?: ReactNode }) {
-  const [codeShown, setCodeShown] = useCodeShown();
   const [diffShown, setDiffShown] = useDiffShown();
-  const [jump, setJump] = useState<{ at: string; n: number } | null>(null);
+  // The cited line whose code is open under its chip, for this item only: each box starts as its list of lines.
+  const [opened, setOpened] = useState<{ item: string; at: string; n: number } | null>(null);
   const close = <button className="card-close" aria-label="Close" title="Close (Esc)" onClick={onClose}>×</button>;
   // A whole area: its steps, and what's in it (`extra`), when the code finds enough in it.
   const picked = area ? map.areas.find((a) => a.id === area) : undefined;
@@ -496,6 +499,7 @@ export function Selected({ mapId, map, report, ids, area, onClose, extra }: { ma
   const proposal = c?.proposal ?? null;
   const note = (node ?? edge)?.proposed?.note;
   const change = c && 'change' in c ? c.change ?? null : null;
+  const stub = node && c && 'stub' in c && c.status === 'confirmed' && !node.proposed ? c.stub ?? null : null;
   const since = report?.since?.commit?.slice(0, 7) ?? 'the commit this map is compared with';
   const gapCheck = gap ? report?.absences[gap.id] ?? null : null;
   return (
@@ -509,6 +513,11 @@ export function Selected({ mapId, map, report, ids, area, onClose, extra }: { ma
         <div className={cls('proposal-note', `proposal-note-${proposal.state}`)}>
           <strong>{PROPOSAL_SAYS[proposal.kind][proposal.state]}</strong>
           {note && <> {note}</>}
+        </div>
+      )}
+      {stub && (
+        <div className="stub-note">
+          <strong>Not built yet.</strong> <code>{stub.symbol.slice(stub.symbol.indexOf('#') + 1)}</code> (line {stub.line}) {STUB_SAYS[stub.why]}{stub.why === 'fixed-value' && stub.marker ? <> (<em>{stub.marker}</em>)</> : null}, so this step doesn't do its job yet.
         </div>
       )}
       {change && (
@@ -545,34 +554,30 @@ export function Selected({ mapId, map, report, ids, area, onClose, extra }: { ma
       {evidence.length > 0 && (
         <div className="basis">
           <div className="eyebrow">{change?.kind === 'removed' ? `In the code as it was at ${since}` : 'In the code'}</div>
-          <div className="chips">
+          <div className="cites">
             {evidence.map((e, i) => {
               const ok = evidenceChecks[i]?.ok ?? false;
               const line = evidenceChecks[i]?.foundAt ?? e.line;
-              // A cited line is the switch for the code: click it to open the code at that line, click it again to
-              // close it. A line the checker didn't find has nowhere to go.
+              // A cited line is the switch for its own code: click it to open that code right under it, click it again
+              // to close it. One open at a time. A line the checker didn't find has nowhere to go.
               const at = `${e.file}:${line}`;
-              const open = codeShown && (jump?.at === at || (!jump && evidence.length === 1));
-              return ok
-                ? (
+              const open = opened?.item === id && opened.at === at;
+              if (!ok) return <span key={i} className="chip static chip-unconfirmed"><span className="qmark">?</span>{e.file}:{line}</span>;
+              return (
+                <div key={i} className={cls('cite-row', open && 'cite-open')}>
                   <button
-                    key={i}
                     className={cls('chip cite', open && 'chip-open')}
-                    aria-pressed={open}
+                    aria-expanded={open}
                     title={open ? 'Hide the code' : 'Show the code at this line'}
-                    onClick={() => {
-                      if (open) { setCodeShown(false); setJump(null); return; }
-                      setCodeShown(true);
-                      setJump((j) => ({ at, n: (j?.n ?? 0) + 1 }));
-                    }}
+                    onClick={() => setOpened((o) => (open ? null : { item: id, at, n: (o?.n ?? 0) + 1 }))}
                   >
                     <span className="tick">✓</span>{e.file}:{line}
                   </button>
-                )
-                : <span key={i} className="chip static chip-unconfirmed"><span className="qmark">?</span>{e.file}:{line}</span>;
+                  {open && (node || edge) && <ItemCode mapId={mapId} itemId={id} change={change?.kind ?? null} since={since} stamp={report} jump={opened} cite={{ file: e.file, line }} />}
+                </div>
+              );
             })}
           </div>
-          {codeShown && (node || edge) && <ItemCode mapId={mapId} itemId={id} change={change?.kind ?? null} since={since} stamp={report} jump={jump} />}
         </div>
       )}
     </Card>

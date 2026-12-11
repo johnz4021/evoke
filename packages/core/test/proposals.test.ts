@@ -83,7 +83,7 @@ describe('where a proposal stands', () => {
     // What would be removed is still real code, and is checked as such.
     expect(report.nodes.j1).toMatchObject({ status: 'confirmed', proof: 'fact', proposal: { kind: 'remove', state: 'pending' } });
     expect(report.edges.ej).toMatchObject({ status: 'confirmed', proposal: { kind: 'remove', state: 'pending' } });
-    expect(report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 5, done: 0 } });
+    expect(report.summary).toEqual({ claims: 15, confirmed: 15, unconfirmed: 0, proposals: { pending: 5, done: 0 }, stubs: 1 });
     expect(settledProposals(report)).toEqual([]);
   });
 
@@ -102,6 +102,14 @@ describe('where a proposal stands', () => {
     // The gap the proposal was for is no longer a gap: its search now finds the listener.
     expect(report.absences.miss).toMatchObject({ status: 'unconfirmed', found: 1 });
     expect(report.summary.unconfirmed).toBe(1);
+  });
+
+  it('stays pending while the addition is only a placeholder', () => {
+    const root = copyApp();
+    writeFileSync(join(root, 'src/automations/listeners.ts'), "export function onConverted({ patientId }: { patientId: string }) {\n  // TODO: run the rules\n}\n");
+    const report = check(load(proposal()), root);
+    expect(report.nodes.pl).toMatchObject({ status: 'proposed', proposal: { kind: 'add', state: 'pending' } });
+    expect(report.nodes.pl!.reasons.join(' ')).toContain('is empty');
   });
 
   it('reports a proposal the code already settles, so a map being written can be sent back', () => {

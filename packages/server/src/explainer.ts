@@ -53,18 +53,13 @@ export type Answer = {
    */
   ways?: { id: string; branch: string }[];
   /**
-   * Boxes whose kinds this answer listed (`variants` on the box, only the kinds the checker confirmed). Written into the
-   * map, like what an answer adds. Missing on answers saved before kinds could be listed.
-   */
-  variants?: string[];
-  /**
-   * Set when this answer was asked for with a box's Kinds pill: the box. The pill then shows or hides what this answer
-   * drew, rather than asking again. Missing on other answers.
+   * The box whose variations this answer is about: asked for with its Show variations button, or drawn in its place
+   * however it was asked (`split`). The button then shows or hides what this answer drew, rather than asking again.
    */
   kindsOf?: string;
   /**
-   * A box shown as its kinds, in its place: while this answer's layer is shown, the box gives way to the boxes in `into`
-   * (all added by this answer and confirmed, each joined to the rest of the map). Drawing only, like `ways`.
+   * A box shown as its kinds, in its place: while this answer's layer is shown, the box is drawn as a frame around the
+   * boxes in `into` (all added by this answer, confirmed, in its area), keeping its own arrows. Drawing only, like `ways`.
    */
   split?: { box: string; into: string[] };
   /**
@@ -138,7 +133,7 @@ export type AnswerOptions = {
   incoming?: readonly Incoming[];
   /** Answer in words from the code, drawing nothing: for a question about a different part of the app. */
   wordsOnly?: boolean;
-  /** Asked with a box's Kinds pill (the selected box): show its kinds in whatever form reads best. */
+  /** Asked with a box's Kinds button (the selected box): draw its kinds, as their differences call for. */
   expand?: 'kinds';
   /** The agent can edit (Claude Code, Codex): a change asked for is acknowledged here and made next (`changesCode`). */
   edits?: boolean;
@@ -252,7 +247,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const parsed = RawAnswer.safeParse(res.output);
   if (!parsed.success) throw new Error(`Claude's answer couldn't be read: ${parsed.error.issues.slice(0, 3).map((i) => i.message).join('; ')}`);
   // An answer in words draws nothing, proposes nothing and suggests nothing, whatever came back.
-  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined, variants: undefined, split: undefined, elsewhere: undefined, broughtIn: undefined } : parsed.data;
+  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined, split: undefined, elsewhere: undefined, broughtIn: undefined } : parsed.data;
 
   const problems: string[] = [];
   let map = o.map;
@@ -336,46 +331,19 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   }
   if (screened.length) report = check(map, o.root);
 
-  // Kinds listed on boxes already on the map. Only the kinds the checker confirms are kept; a box none of whose kinds
-  // check out keeps whatever list it had, and the answer says why.
-  const listed: string[] = [];
-  for (const v of raw.variants ?? []) {
-    const node = map.nodes.find((n) => n.id === v.box);
-    if (!node || node.proposed || node.removed) {
-      problems.push(`No kinds listed: "${node?.name ?? v.box}" isn't a box on this map whose code is there`);
-      continue;
-    }
-    const withList = (m: CodeMap, list: typeof v.variants): CodeMap => ({ ...m, nodes: m.nodes.map((n) => (n.id === v.box ? { ...n, variants: list } : n)) });
-    const next = parseMap(withList(map, v.variants));
-    if (!next.ok) {
-      problems.push(`No kinds listed on "${node.name}": ${next.problems.join('; ')}`);
-      continue;
-    }
-    const checks = check(next.map, o.root).variants?.[v.box] ?? [];
-    for (const c of checks) if (c.status !== 'confirmed') problems.push(`"${c.name}" wasn't listed on "${node.name}", the code doesn't show it: ${c.reasons.join('; ')}`);
-    const kept = next.map.nodes.find((n) => n.id === v.box)!.variants!.filter((_, i) => checks[i]?.status === 'confirmed');
-    if (!kept.length) continue;
-    map = withList(map, kept);
-    listed.push(v.box);
-  }
-  if (listed.length) report = check(map, o.root);
-
-  // A box shown as its kinds, in its place. Only when it is a confirmed box of the map as it was, and every kind is a
-  // box this answer added that checked out and is joined to the rest of the map (not only to the box it replaces, which
-  // isn't drawn meanwhile). Otherwise its kinds stay where additions go, beside it.
+  // A box shown as its kinds, in its place: the box becomes a frame around them and keeps its own arrows, so only what
+  // differs between the kinds needs arrows of its own. Only when it is a confirmed box of the map as it was, and its kinds
+  // are boxes this answer added that checked out, in its area. Otherwise its kinds stay where additions go, beside it.
   let split: Answer['split'];
   if (raw.split) {
     const box = o.map.nodes.find((n) => n.id === raw.split!.box);
     // Each kind stands where the box stood, so it must be in the box's area.
     const into = [...new Set(raw.split.into)].filter((id) => added.includes(id) && map.nodes.some((n) => n.id === id && n.area === box?.area));
-    const joined = (id: string) => map.edges.some((e) => (e.from === id && e.to !== box?.id && !into.includes(e.to)) || (e.to === id && e.from !== box?.id && !into.includes(e.from)));
     const why = !box || box.proposed || box.removed || statusOf(report, box.id) !== 'confirmed'
       ? `"${box?.name ?? raw.split.box}" isn't a confirmed box on this map`
       : into.length < 2
-        ? 'fewer than two of its kinds checked out'
-        : !into.every(joined)
-          ? 'each kind needs an arrow to the rest of the map'
-          : null;
+        ? 'fewer than two of its kinds checked out in its area'
+        : null;
     if (why) problems.push(`Not drawn in place of "${box?.name ?? raw.split.box}": ${why}; its kinds are drawn beside it`);
     else split = { box: box!.id, into };
   }
@@ -432,7 +400,7 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   let inside: string | undefined;
   let insideArea: string | undefined;
   let offer: Offer | null = null;
-  if (suggest && (wantsMap || (!added.length && !listed.length))) {
+  if (suggest && (wantsMap || !added.length)) {
     const box = suggest.box ? map.nodes.find((n) => n.id === suggest.box) : undefined;
     const area = !box && suggest.area ? map.areas.find((a) => a.id === suggest.area) : undefined;
     if (box && openable(map, o.root, o.openable)[box.id]) inside = box.id;
@@ -467,8 +435,9 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
     proposed: marked,
     screens: screened.filter((id) => live.has(id)),
     ...(ways.length ? { ways } : {}),
-    ...(listed.length ? { variants: listed } : {}),
-    ...(kindsBox ? { kindsOf: kindsBox } : {}),
+    // The box whose variations this answer is about: asked with its button, or drawn in its place however it was asked,
+    // so the button in its bubble shows or hides this answer.
+    ...(kindsBox || split ? { kindsOf: kindsBox ?? split!.box } : {}),
     ...(split ? { split } : {}),
     notes: noted.notes,
     ...(elsewhere.length ? { elsewhere } : {}),

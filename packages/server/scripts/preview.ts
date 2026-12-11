@@ -99,8 +99,8 @@ const agent: Agent = async (req) => {
       cost: 0,
     };
   }
-  // Pressed Kinds on the rules box: shown in its place, a box per kind, each on its own way and joined to the map.
-  if (req.prompt.includes('## They pressed Kinds on')) {
+  // Show variations pressed on the rules box: shown in its place, a box per kind, each on its own way and joined to the map.
+  if (req.prompt.includes('## They pressed Show variations on')) {
     await sleep(600);
     const rules = 'src/automations/evaluate.ts';
     const kind = (id: string, name: string, line: number, text: string, explain: string) => ({ id, area: 'automations', kind: 'step', name, branch: name, explain: { concept: explain }, evidence: [{ file: rules, line, text }] });
@@ -145,27 +145,6 @@ const agent: Agent = async (req) => {
       await sleep(500);
     }
     return { output: { concept: `You ${allowed[0] ? 'allowed' : 'refused'} the command and ${allowed[1] ? 'allowed' : 'refused'} the edit.`, refs: [] }, sessionId: null, cost: 0 };
-  }
-  // Asked what kinds there are: the rules box lists the two things its code picks between, each checked.
-  if (/\bkinds?\b|\btypes?\b/i.test(q)) {
-    await sleep(600);
-    const rules = 'src/automations/evaluate.ts';
-    return {
-      output: {
-        concept: 'Rules are picked by what sets them off, and each one does a single thing. The list is on **Check the rules**.',
-        refs: ['u1'],
-        moves: { focus: 'u1', highlight: ['u1'] },
-        variants: [{
-          box: 'u1',
-          variants: [
-            { name: 'On conversion', when: 'A patient converts', what: 'Finds the rules set off by it', evidence: [{ file: rules, line: 5, text: "trigger: 'converted'" }] },
-            { name: 'Welcome email', when: 'The rule says to send one', what: 'Queues the welcome email', evidence: [{ file: rules, line: 6, text: "rule.action === 'welcome_email'" }] },
-          ],
-        }],
-      },
-      sessionId: null,
-      cost: 0,
-    };
   }
   // A plan, not a request to make the change: drawn on the map as a proposal, on top of the code as it is.
   if (/how would|what would|plan|propos/i.test(q)) {

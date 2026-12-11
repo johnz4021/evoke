@@ -15,7 +15,11 @@ export type SymbolFact = {
   span: { start: number; end: number }; // JS string (UTF-16) offsets in the current text; never part of the id
   sigHash: string; // normalized params, types, modifiers, export flag
   bodyHash: string; // whitespace-normalized body text
+  stub?: StubFact; // a function written but not doing its job yet (facts/stub.ts); absent for real code
 };
+
+/** Why a function is a placeholder: nothing in it, it says it isn't implemented, or it returns a value marked temporary. */
+export type StubFact = { why: 'empty' | 'not-implemented' | 'fixed-value'; marker?: string };
 
 export type CallConfidence = 'syntactic' | 'typed' | 'dispatch';
 

@@ -1,10 +1,9 @@
 // A box can stand for several like things (agents, kinds of message, plans). Code suggests which boxes do and what the
-// things are called; Claude lists them; the checker confirms each one, and one it can't is left off, never shown.
+// things are called; Claude decides how to draw them, and the checker confirms whatever it draws.
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { check } from '../src/check';
 import { parseMap, type CodeMap } from '../src/format';
 import { variantsOf } from '../src/inside';
 
@@ -91,39 +90,14 @@ describe('which boxes stand for several kinds', () => {
     });
   });
 
-  it('leaves out states a thing goes through, journeys, proposals, and boxes that already list their kinds', () => {
+  it('leaves out states a thing goes through, journeys and proposals', () => {
     expect(variantsOf(mapOf(BOXES), root).page).toBeUndefined(); // status: loading, ready, error are states, not kinds
     expect(variantsOf(mapOf(BOXES, { view: 'journey' }), root)).toEqual({});
-    const listed = { ...BOXES[0]!, variants: [{ name: 'growth', evidence: [{ file: 'src/agents.ts', line: 3, text: "id: 'growth'" }] }] };
     const proposed = { ...BOXES[1]!, proposed: { kind: 'change' } };
-    expect(Object.keys(variantsOf(mapOf([listed, proposed, BOXES[2]]), root))).toEqual(['checks']);
+    expect(Object.keys(variantsOf(mapOf([BOXES[0], proposed, BOXES[2]]), root))).toEqual(['agents', 'checks']);
   });
 
   it('is the same every time', () => {
     expect(variantsOf(mapOf(BOXES), root)).toEqual(variantsOf(mapOf(BOXES), root));
-  });
-});
-
-describe('kinds listed on a box', () => {
-  const kinds = [
-    { name: 'Growth', when: 'Every morning', what: 'Finds new people', evidence: [{ file: 'src/agents.ts', line: 3, text: "id: 'growth'" }] },
-    { name: 'Support', evidence: [{ file: 'src/agents.ts', line: 4, text: "id: 'support'" }] },
-    { name: 'Made up', evidence: [{ file: 'src/agents.ts', line: 5, text: "id: 'billing'" }] },
-    { name: 'Gone', symbol: 'src/agents.ts#billingAgent', evidence: [{ file: 'src/agents.ts', line: 1, text: 'agentDefs' }] },
-  ];
-
-  it('checks each kind against the code, apart from the claims, so one that fails is simply left off', () => {
-    const map = mapOf([{ ...BOXES[0]!, variants: kinds }]);
-    const r = check(map, root);
-    expect(r.variants!.agents!.map((v) => [v.name, v.status])).toEqual([['Growth', 'confirmed'], ['Support', 'confirmed'], ['Made up', 'unconfirmed'], ['Gone', 'unconfirmed']]);
-    expect(r.variants!.agents![3]!.reasons).toEqual(['src/agents.ts#billingAgent: no such function in the code']);
-    expect(r.summary).toMatchObject({ claims: 1, confirmed: 1, unconfirmed: 0 }); // the box is still one claim, and confirmed
-    expect(check(mapOf(BOXES), root).variants).toEqual({});
-  });
-
-  it('keeps every path a kind cites inside the repo', () => {
-    const bad = parseMap({ version: 1, question: 'q', areas: [{ id: 'a', label: 'App' }], nodes: [{ ...BOXES[0]!, variants: [{ name: 'x', evidence: [{ file: '../secret.ts', line: 1, text: 'x' }] }] }], edges: [], absences: [], tour: [] });
-    expect(bad.ok).toBe(false);
-    expect(!bad.ok && bad.problems).toEqual([expect.stringContaining('kind "x": evidence file "../secret.ts" must be a path inside the repo')]);
   });
 });

@@ -1,7 +1,7 @@
 // What the model must return, as JSON Schema for structured output. Derived from the map format's zod schemas, so the
 // two can't drift. Output is still validated with zod (and the map with `parseMap`) after it comes back.
 import { z } from 'zod';
-import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Proposal, Screen, Variant } from '@illuminate/core';
+import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Proposal, Screen } from '@illuminate/core';
 
 /** Keywords some structured-output validators reject; zod and `parseMap` enforce them after the fact anyway. */
 const STRIP = new Set(['$schema', '$id', 'pattern', 'default', 'format']);
@@ -65,11 +65,6 @@ export const RawAnswer = z.object({
    * ones carry their own `branch`). Drawing only, like `branch`: the checker ignores it, and hiding the answer undoes it.
    */
   ways: z.array(z.object({ id: z.string(), branch: Branch })).max(24).optional(),
-  /**
-   * The several like things a box on the map stands for (its agents, its kinds of message), listed on it. Each replaces
-   * the box's list; the checker confirms each kind, and one it can't is left off.
-   */
-  variants: z.array(z.object({ box: z.string(), variants: z.array(Variant).min(1).max(12) })).max(3).optional(),
   /**
    * A box on the map shown as the several like things it stands for, in its place: `into` names the boxes in `add` (one
    * per kind) that take its place while the answer is shown. Drawing only; the boxes and their arrows are checked.

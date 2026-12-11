@@ -1,43 +1,37 @@
-// The kinds a box stands for on the page: only the ones the checker confirmed are shown, folded on the box; its bubble
-// lists them, or offers Show the kinds when the code thinks there are some and none are listed yet.
+// Show variations, in a box's bubble beside Draw what's inside: offered where the code guesses the box stands for several
+// like things, then "is drawing its kinds", then Hide / Show variations, or a note when nothing was worth drawing.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { KindsCard, kindsLabel, kindsQuestion, shownVariants } from '../src/variants';
-import type { CheckReport, CodeMap, Insides, PageAgent } from '../src/types';
+import { KindsCard, kindsQuestion, type KindsShown } from '../src/variants';
+import type { PageAgent, VariantCandidates } from '../src/types';
 
-const ev = (line: number) => [{ file: 'src/agents.ts', line, text: 'x' }];
-const map = {
-  version: 1, question: 'q', areas: [{ id: 'a', label: 'A' }], edges: [], absences: [], tour: [],
-  nodes: [
-    { id: 'ag', area: 'a', kind: 'step', name: 'Agents do the work', evidence: ev(1), variants: [{ name: 'Growth', when: 'Every morning', what: 'Finds people', evidence: ev(3) }, { name: 'Made up', evidence: ev(9) }, { name: 'Support', evidence: ev(4) }] },
-    { id: 'tools', area: 'a', kind: 'step', name: 'Runs a tool', evidence: ev(1) },
-    { id: 'plain', area: 'a', kind: 'step', name: 'Saves it', evidence: ev(1) },
-  ],
-} as unknown as CodeMap;
-const report = { nodes: {}, edges: {}, absences: {}, variants: { ag: [{ name: 'Growth', status: 'confirmed', reasons: [] }, { name: 'Made up', status: 'unconfirmed', reasons: ['no'] }, { name: 'Support', status: 'confirmed', reasons: [] }] } } as unknown as CheckReport;
-const insides = { open: {}, made: {}, making: {}, variants: { tools: { names: ['search', 'post', 'reply'], how: 'cases' } } } as unknown as Insides;
-const page: PageAgent = { name: 'Claude', asks: 'page' } as PageAgent;
-const card = (box: string, agent = page) => renderToStaticMarkup(createElement(KindsCard, { map, report, box, insides, agent }));
+const page = { name: 'Claude', asks: 'page' } as PageAgent;
+const guess: VariantCandidates = { names: ['growth', 'support', 'ops'], how: 'list' };
+const card = (o: { guess?: VariantCandidates; shown?: KindsShown | null; drawing?: boolean; agent?: PageAgent } = {}) =>
+  renderToStaticMarkup(createElement(KindsCard, { name: 'Agents do the work', guess: o.guess, shown: o.shown ?? null, drawing: !!o.drawing, busy: false, agent: o.agent ?? page, onPress: () => undefined, onAgain: () => undefined }));
 
-describe('kinds on a box', () => {
-  it('shows only the kinds the checker confirmed, in the order the box lists them', () => {
-    expect(shownVariants(map.nodes[0], report).map((v) => v.name)).toEqual(['Growth', 'Support']);
-    expect(shownVariants(map.nodes[0], null)).toEqual([]); // nothing until the check is in
-    expect(shownVariants(map.nodes[2], report)).toEqual([]);
-    expect([kindsLabel(1), kindsLabel(6)]).toEqual(['1 kind', '6 kinds']);
+describe('Show variations', () => {
+  it('is offered where the code guesses several variations, saying how many it found', () => {
+    expect(card({ guess })).toContain('≡ Show variations');
+    expect(card({ guess })).toContain('3 found');
+    expect(card()).toBe(''); // no guess, nothing drawn: no button
   });
 
-  it("lists a box's kinds in its bubble, with when, what and where each is", () => {
-    const html = card('ag');
-    expect(html).toContain('2 kinds');
-    expect(html).toContain('<span class="variant-name">Growth</span><span class="variant-when">Every morning</span><span class="variant-what">Finds people</span>');
-    expect(html).not.toContain('Made up');
+  it('says Claude is drawing them, then shows or hides what was drawn', () => {
+    expect(card({ guess, drawing: true })).toContain('Claude is drawing its variations…');
+    expect(card({ guess, shown: { on: true, drew: true } })).toContain('Hide variations');
+    expect(card({ guess, shown: { on: false, drew: true } })).toContain('Show variations');
+    expect(card({ guess, shown: { on: true, drew: true } })).toContain('Ask again'); // Claude may draw them another way
+    expect(card({ shown: { on: true, drew: true } })).toContain('Hide variations'); // on the first kind, standing in for the box
   });
 
-  it("leaves asking for kinds to the box's pill, or says to ask in the chat when the page can't", () => {
-    expect(card('tools')).toBe(''); // the Kinds pill on the box does it
-    expect(card('plain')).toBe('');
-    expect(card('tools', { name: 'Codex', asks: 'chat' } as PageAgent)).toContain(`ask in the Codex chat: “${kindsQuestion('Runs a tool').replaceAll('"', '&quot;')}”`);
+  it('says so when the kinds barely differ and nothing was drawn', () => {
+    expect(card({ guess, shown: { on: false, drew: false } })).toContain('Its variations barely differ, so nothing was drawn');
+    expect(card({ guess, shown: { on: false, drew: false } })).toContain('Ask again');
+  });
+
+  it("says what to ask in the agent's chat when the page can't start work", () => {
+    expect(card({ guess, agent: { name: 'Codex', asks: 'chat' } as PageAgent })).toContain(`ask in the Codex chat: “${kindsQuestion('Agents do the work').replaceAll('"', '&quot;')}”`);
   });
 });

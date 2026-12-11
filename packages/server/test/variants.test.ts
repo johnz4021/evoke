@@ -1,6 +1,7 @@
-// A box can list the several like things it stands for (its kinds): asked "what kinds…?", Claude lists them on the box,
-// the checker keeps only the ones the code shows, and the map is saved with them. Code's guess of which boxes stand for
-// several kinds goes to Claude as a hint, and to the page, which offers Show the kinds.
+// A box's kinds, drawn when they press its Kinds button: in its place when they are different steps in the same spot
+// (each kind checked and joined to the map, or they stay beside it), as ways through, or not at all when they barely
+// differ. Code's guess of which boxes stand for several kinds goes to Claude as a hint, and to the page, which offers
+// the button.
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -11,30 +12,18 @@ import { startServer, type IlluminateServer, type ServerEvent } from '../src/ser
 import { CARE_MAP, cleanup, copyCareApp, scriptedAgent, waitFor } from './helpers';
 
 const RULES = 'src/automations/evaluate.ts';
-const listed = () => ({
-  concept: 'Rules are picked by what sets them off, and each does one thing.',
-  refs: ['u1'],
-  moves: { focus: 'u1' },
-  variants: [{
-    box: 'u1',
-    variants: [
-      { name: 'On conversion', when: 'A patient converts', what: 'Looks up the rules for it', evidence: [{ file: RULES, line: 5, text: "trigger: 'converted'" }] },
-      { name: 'Welcome email', when: 'The rule says so', what: 'Queues the welcome email', evidence: [{ file: RULES, line: 6, text: "rule.action === 'welcome_email'" }] },
-      { name: 'Made up', evidence: [{ file: RULES, line: 6, text: "rule.action === 'refund'" }] },
-    ],
-  }],
-});
 // Shown in its place: a box per kind, each on its own way, joined to what the rules box joins to.
-const kindBox = (id: string, name: string, line: number, text: string) => ({ id, area: 'automations', kind: 'step', name, branch: name, explain: { concept: name }, evidence: [{ file: RULES, line, text }] });
-const inPlace = (joined: boolean, [a, b] = joined ? ['k1', 'k2'] : ['k3', 'k4']) => () => ({
+const kindBox = (id: string, name: string, line: number, text: string, area = 'automations') => ({ id, area, kind: 'step', name, branch: name, explain: { concept: name }, evidence: [{ file: RULES, line, text }] });
+// Not `here`: the kinds are put in another area than the box's, so they can't stand in its place.
+const inPlace = (here: boolean, [a, b] = here ? ['k1', 'k2'] : ['k3', 'k4']) => () => ({
   concept: 'They are separate rules, so each takes the place of the box.',
   refs: ['u1'],
   add: {
-    nodes: [kindBox(a!, 'Conversion rules', 5, "trigger: 'converted'"), kindBox(b!, 'Welcome email rule', 6, "rule.action === 'welcome_email'")],
-    edges: joined
+    nodes: [kindBox(a!, 'Conversion rules', 5, "trigger: 'converted'", here ? 'automations' : 'jobs'), kindBox(b!, 'Welcome email rule', 6, "rule.action === 'welcome_email'", here ? 'automations' : 'jobs')],
+    edges: here
       ? [
-          { id: 'ek1', from: 'j1', to: 'k1', kind: 'then', label: 'each night, checks', branch: 'Conversion rules', evidence: [{ file: 'src/jobs/nightly.ts', line: 10, text: 'await evaluateRules({ patientId: patient.id })' }] },
-          { id: 'ek2', from: 'k2', to: 'u2', kind: 'then', label: 'queues', branch: 'Welcome email rule', evidence: [{ file: RULES, line: 6, text: 'await queueEmail(patientId, rule.template)' }] },
+          { id: `${a}e1`, from: 'j1', to: a!, kind: 'then', label: 'each night, checks', branch: 'Conversion rules', evidence: [{ file: 'src/jobs/nightly.ts', line: 10, text: 'await evaluateRules({ patientId: patient.id })' }] },
+          { id: `${b}e2`, from: b!, to: 'u2', kind: 'then', label: 'queues', branch: 'Welcome email rule', evidence: [{ file: RULES, line: 6, text: 'await queueEmail(patientId, rule.template)' }] },
         ]
       : [{ id: 'ek3', from: 'u1', to: a!, kind: 'then', label: 'picks', evidence: [{ file: RULES, line: 5, text: "trigger: 'converted'" }] }],
   },
@@ -42,10 +31,10 @@ const inPlace = (joined: boolean, [a, b] = joined ? ['k1', 'k2'] : ['k3', 'k4'])
 });
 const agent = scriptedAgent([
   () => CARE_MAP,
-  listed,
-  () => ({ concept: 'None of them check out.', variants: [{ box: 'u1', variants: [{ name: 'Nope', evidence: [{ file: RULES, line: 1, text: 'nothing like this' }] }] }] }),
   inPlace(true),
   inPlace(false),
+  () => ({ concept: 'These rules barely differ: each looks up what set it off and queues an email.', refs: ['u1'] }),
+  inPlace(true, ['k5', 'k6']), // asked in words, with no button
 ]);
 
 let server: IlluminateServer;
@@ -70,50 +59,41 @@ afterAll(async () => {
   cleanup();
 });
 
-describe('kinds listed on a box', () => {
+describe("a box's kinds, drawn with its Kinds button", () => {
   let mapId = '';
 
-  it('lists the kinds an answer gives on the box, keeping only the ones the code shows, and saves them', async () => {
+  it("shows a box's kinds in its place when they are steps in the same spot, keeping the box's own arrows", async () => {
     mapId = (await api('POST', '/api/maps', { question: 'What happens when a patient converts?' })).body.id;
     await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'make' && e.status === 'done'));
-    await api('POST', `/api/maps/${mapId}/ask`, { question: 'What kinds of rules are there?', selection: { nodes: ['u1'] } });
-    const a = (await waitFor(() => answers()[0])).answer;
-    expect(a.variants).toEqual(['u1']);
-    expect(a.problems).toEqual([expect.stringContaining('"Made up" wasn\'t listed on "Check the rules"')]);
-    expect(a.offer).toBeNull(); // the list is the answer's drawing: no map of its own suggested beside it
-
-    const got = await api('GET', `/api/maps/${mapId}`);
-    const box = got.body.map.nodes.find((n: { id: string }) => n.id === 'u1');
-    expect(box.variants.map((v: { name: string }) => v.name)).toEqual(['On conversion', 'Welcome email']);
-    expect(got.body.report.variants.u1.map((v: { status: string }) => v.status)).toEqual(['confirmed', 'confirmed']);
-    expect(got.body.report.summary.unconfirmed).toBe(0); // kinds aren't claims
-    expect(events).toContainEqual(expect.objectContaining({ type: 'map', mapId })); // open pages redraw with it
-  });
-
-  it("keeps the box's list when none of the new kinds check out", async () => {
-    await api('POST', `/api/maps/${mapId}/ask`, { question: 'And which rules exist?', selection: { nodes: ['u1'] } });
-    const a = (await waitFor(() => answers()[1])).answer;
-    expect(a.variants).toBeUndefined();
-    expect(a.problems).toEqual([expect.stringContaining('"Nope" wasn\'t listed')]);
-    const box = (await api('GET', `/api/maps/${mapId}`)).body.map.nodes.find((n: { id: string }) => n.id === 'u1');
-    expect(box.variants).toHaveLength(2);
-  });
-
-  it("shows a box's kinds in its place when it was asked for with the Kinds pill, and each kind is joined to the map", async () => {
     await api('POST', `/api/maps/${mapId}/ask`, { question: 'What kinds?', selection: { nodes: ['u1'] }, expand: 'kinds' });
-    const a = (await waitFor(() => answers()[2])).answer;
-    expect(a).toMatchObject({ kindsOf: 'u1', split: { box: 'u1', into: ['k1', 'k2'] }, added: expect.arrayContaining(['k1', 'k2', 'ek1', 'ek2']) });
+    const a = (await waitFor(() => answers()[0])).answer;
+    expect(a).toMatchObject({ kindsOf: 'u1', split: { box: 'u1', into: ['k1', 'k2'] }, added: expect.arrayContaining(['k1', 'k2', 'k1e1', 'k2e2']) });
     const p = agent.calls.at(-1)!.prompt;
-    expect(p).toContain('## They pressed Kinds on "Check the rules" (u1)');
-    expect(p).toContain('never more than 8 (one per kind)');
+    expect(p).toContain('## They pressed Show variations on "Check the rules" (u1)');
     expect((await api('GET', `/api/maps/${mapId}`)).body.map.nodes.map((n: { id: string }) => n.id)).toEqual(expect.arrayContaining(['u1', 'k1', 'k2'])); // the box stays in the map; only drawing gives way
   });
 
-  it('draws kinds joined only to the box they would replace beside it instead', async () => {
+  it("draws kinds outside the box's area beside it instead", async () => {
     await api('POST', `/api/maps/${mapId}/ask`, { question: 'What kinds?', selection: { nodes: ['u1'] }, expand: 'kinds' });
-    const a = (await waitFor(() => answers()[3])).answer;
+    const a = (await waitFor(() => answers()[1])).answer;
     expect(a.split).toBeUndefined();
-    expect(a.problems).toContainEqual(expect.stringContaining('Not drawn in place of "Check the rules": each kind needs an arrow to the rest of the map'));
+    expect(a.problems).toContainEqual(expect.stringContaining('Not drawn in place of "Check the rules": fewer than two of its kinds checked out in its area'));
+  });
+
+  it('draws nothing when the kinds barely differ, and says so', async () => {
+    await api('POST', `/api/maps/${mapId}/ask`, { question: 'What kinds?', selection: { nodes: ['u1'] }, expand: 'kinds' });
+    const a = (await waitFor(() => answers()[2])).answer;
+    expect(a).toMatchObject({ kindsOf: 'u1', added: [], problems: [] });
+    expect(a.split).toBeUndefined();
+    expect(a.offer).toBeNull(); // the button asked about this box: no map of its own suggested instead
+  });
+
+  it('draws them the same when asked in words, and the button then knows the answer is about that box', async () => {
+    await api('POST', `/api/maps/${mapId}/ask`, { question: 'show me the variations of this', selection: { nodes: ['u1'] } });
+    const a = (await waitFor(() => answers()[3])).answer;
+    expect(a).toMatchObject({ kindsOf: 'u1', split: { box: 'u1', into: ['k5', 'k6'] } });
+    expect(agent.calls.at(-1)!.prompt).toContain('- `split`: when a box stands for several like things (kinds of request, agents, checks, modes) and the question is about them, show them in its place'); // the same tool, pressed or typed, saying first what it is for
+    expect(agent.calls.at(-1)!.prompt).not.toContain('They pressed Show variations');
   });
 
   it('tells the page which boxes look like they stand for several kinds', async () => {
@@ -126,11 +106,20 @@ describe('what Claude is told', () => {
   const map = { version: 1, question: 'q', areas: [{ id: 'a', label: 'A' }], nodes: [{ id: 'ag', area: 'a', kind: 'step', name: 'Agents do the work', evidence: [] }], edges: [], absences: [], tour: [] } as unknown as CodeMap;
   const report = { nodes: {}, edges: {}, absences: {} } as unknown as CheckReport;
 
-  it('lists like things a person would tell apart on the box, in maps and in what an answer draws', () => {
-    expect(makerPrompt('How do the agents work?', '')).toContain('list them on it in `variants`');
-    const p = answerPrompt(map, report, [], 'What agents are there?', '', []);
-    expect(p).toContain('- `variants`: when they ask what kinds, types or which of something there are');
-    expect(p.slice(p.indexOf('## Drawing on this map'))).toContain('list them on it in `variants`');
+  it('gives every answer variations as a tool with its drawing principles, and the button only says what was asked', () => {
+    const p = answerPrompt(map, report, [], 'What are the variations?', '', []);
+    for (const principle of [
+      'keeps its own arrows, so add arrows only where one differs from the others',
+      "don't repeat for each what they share",
+      'only when it is reached from or leads to a different part of the map than the others',
+      'More than about 5: group them into a few families by what they do or where they lead',
+      'never more than 4, or 8 for a box\'s variations in `split`',
+    ]) expect(p).toContain(principle);
+    expect(p).not.toContain('which is one of three cases'); // no rules for which form to pick: that's Claude's call
+    const pressed = answerPrompt(map, report, [], 'What variations?', '', [], [], false, {}, { kindsOf: 'ag' });
+    expect(pressed).toContain('## They pressed Show variations on "Agents do the work" (ag)');
+    expect(pressed).toContain('Drawing nothing is an answer too');
+    expect(makerPrompt('How do the agents work?', '')).not.toContain('variants'); // maps are drawn plain
   });
 
   it("passes code's guess for the selected box as something to look at, not a fact", () => {
@@ -140,8 +129,8 @@ describe('what Claude is told', () => {
     expect(answerPrompt(map, report, [], 'What agents are there?', '', [], [], true, { ag: { names: ['a', 'b', 'c'], how: 'list' } })).not.toContain('Kinds the code found');
   });
 
-  it('lets an answer and a map carry kinds', () => {
-    expect(validatorFor(ANSWER_SCHEMA)!.safeParse(listed()).success).toBe(true);
-    expect(validatorFor(ANSWER_SCHEMA)!.safeParse({ concept: 'x', variants: [{ box: 'u1', variants: [{ name: 'no citation' }] }] }).success).toBe(false);
+  it('lets an answer show a box in its place, and nothing else of the old list', () => {
+    expect(validatorFor(ANSWER_SCHEMA)!.safeParse(inPlace(true)()).success).toBe(true);
+    expect(validatorFor(ANSWER_SCHEMA)!.safeParse({ concept: 'x', split: { box: 'u1', into: ['k1'] } }).success).toBe(false); // two or more
   });
 });

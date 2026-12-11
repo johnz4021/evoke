@@ -5,7 +5,7 @@
 // open ("Go inside"). An area opens on what its boxes reach together. It is not a claim about the code, so it isn't
 // part of `check()`.
 import type { SymbolFact } from '@illuminate/facts';
-import { checkEvidence, DEFAULT_LINE_WINDOW, sidesOf, type Side } from './check';
+import { functionsOf, sidesOf, type Side } from './check';
 import type { CodeMap, MapNode } from './format';
 
 /** What a box that can open reaches: how many functions, and the first few of them (`file#name`). */
@@ -28,35 +28,7 @@ const within = (id: string, symbol: string) => id === symbol || id.startsWith(`$
 const isFunction = (s: SymbolFact) => s.kind !== 'property' && s.kind !== 'type';
 
 /** The function a box is about: the one it names, or the innermost one around its first cited line that's found. */
-function functionOf(side: Side, node: MapNode): string | null {
-  if (node.symbol) return node.symbol;
-  for (const e of node.evidence) {
-    const c = checkEvidence(side.repo, e, DEFAULT_LINE_WINDOW);
-    const text = side.repo.text(e.file);
-    const facts = side.facts.get(e.file);
-    if (!c.ok || c.foundAt === null || text === null || !facts) continue;
-    const starts = [0];
-    for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
-    const lineOf = (offset: number) => {
-      let lo = 0;
-      let hi = starts.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (starts[mid]! <= offset) lo = mid;
-        else hi = mid - 1;
-      }
-      return lo + 1;
-    };
-    const line = c.foundAt;
-    const around = facts.symbols
-      .filter(isFunction)
-      .map((s) => ({ id: s.id, from: lineOf(s.span.start), to: lineOf(Math.max(s.span.start, s.span.end - 1)) }))
-      .filter((s) => s.from <= line && line <= s.to)
-      .sort((a, b) => a.to - a.from - (b.to - b.from))[0];
-    if (around) return around.id;
-  }
-  return null;
-}
+const functionOf = (side: Side, node: MapNode): string | null => functionsOf(side, node)[0] ?? null;
 
 type Reach = { fn: string; reached: string[]; lines: number };
 
@@ -148,8 +120,8 @@ export function openableAreas(map: CodeMap, root: string, options: OpenableOptio
 }
 
 /**
- * Boxes whose code picks between several like things (agents, kinds of message, plans): what a box can show as a list
- * of kinds, beside what it opens into. `names` are what the code calls them; `how` says where they were found.
+ * Boxes whose code picks between several like things (agents, kinds of message, plans): what a box can show as its
+ * kinds, beside what it opens into. `names` are what the code calls them; `how` says where they were found.
  */
 export type VariantCandidates = { names: string[]; how: 'functions' | 'cases' | 'list' | 'field' };
 
@@ -165,14 +137,14 @@ const distinct = (xs: Iterable<string>) => [...new Set(xs)];
  * For each box: whether the code under it picks between several like things, and their names. Code only, like
  * `openable`, and it only suggests: measured on saved maps, it found every box that really stands for several kinds,
  * and about as many that merely branch on a type (drawing each kind of box, reading kinds of message), so Claude decides
- * whether a list is what the box is about, and the checker confirms each kind it lists. Four places they show up, the
+ * whether they are what the box is about, and the checker confirms whatever it draws. Four places they show up, the
  * first found wins:
  * - `cases`: a `switch` with 3+ named cases in the box's function (a tool per case, a command per case).
  * - `functions`: 3+ functions it calls whose names share a first or last word (checkNode, checkEdge, checkAbsence).
  * - `list`: 3+ entries in a list or table that each name themselves (`{ id: 'growth', … }`), which is how agents and
  *   plans are often set up.
  * - `field`: 3+ values compared against one field (`x.kind === 'a'`), unless the field is a state (status, phase).
- * Journeys have none, nor do proposals, removed boxes, or boxes that already list their kinds.
+ * Journeys have none, nor do proposals or removed boxes.
  */
 export function variantsOf(map: CodeMap, root: string, options: OpenableOptions = {}): Record<string, VariantCandidates> {
   const out: Record<string, VariantCandidates> = {};
@@ -194,7 +166,7 @@ export function variantsOf(map: CodeMap, root: string, options: OpenableOptions 
   };
 
   for (const node of map.nodes) {
-    if (node.proposed || node.removed || node.variants?.length) continue;
+    if (node.proposed || node.removed) continue;
     const fn = functionOf(now, node);
     const body = fn ? bodyOf(fn) : null;
     if (!fn || body === null) continue;

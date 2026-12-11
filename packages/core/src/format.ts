@@ -106,23 +106,6 @@ export const Area = z.object({ id: Id, label: z.string().min(1).max(40) });
  */
 export const Branch = z.string().min(1).max(60).regex(/\S/, 'a branch is named in words');
 
-/**
- * One of several like things a box stands for (an agent, a kind of message, a permission level, a plan): a box naming
- * the group lists them, each with when it applies and what it does differently, and the line of code that is it (its
- * definition, its case, its entry). The checker confirms each one; one it can't is left off the list, never shown as
- * unconfirmed. Called "kinds" on the page; `variants` here, since a box already has a `kind`.
- */
-export const Variant = z.object({
-  name: z.string().min(1).max(40),
-  /** When this one applies or is picked, in a few words. */
-  when: z.string().min(1).max(80).optional(),
-  /** What it does differently from the others, in a few words. */
-  what: z.string().min(1).max(120).optional(),
-  /** `<file>#<symbol>` when it is a function of its own. */
-  symbol: z.string().regex(/^[^#]+#.+$/, 'symbol is <file>#<name>').optional(),
-  evidence: z.array(Evidence).min(1),
-});
-
 export const Node = z.object({
   id: Id,
   area: Id,
@@ -153,8 +136,6 @@ export const Node = z.object({
    * changed.
    */
   nameBefore: z.string().min(1).max(80).optional(),
-  /** The several like things this box stands for (see `Variant`): listed on it, folded until someone opens the list. */
-  variants: z.array(Variant).min(1).max(12).optional(),
 });
 
 export const Edge = z.object({
@@ -237,7 +218,6 @@ export type Page = z.output<typeof Page>;
 export type PageRegion = z.output<typeof PageRegion>;
 export type Slot = z.output<typeof Slot>;
 export type MapNode = z.output<typeof Node>;
-export type Variant = z.output<typeof Variant>;
 export type MapEdge = z.output<typeof Edge>;
 export type MapAbsence = z.output<typeof Absence>;
 export type TourStop = z.output<typeof TourStop>;
@@ -303,10 +283,6 @@ export function parseMap(input: unknown): ParseResult {
     if (!areas.has(n.area)) problems.push(`node "${n.id}": unknown area "${n.area}"`);
     if (n.symbol && !isSafeRelativePath(n.symbol.slice(0, n.symbol.indexOf('#')))) problems.push(`node "${n.id}": symbol file must be a path inside the repo`);
     evidence(`node "${n.id}"`, n);
-    for (const v of n.variants ?? []) {
-      for (const e of v.evidence) if (!isSafeRelativePath(e.file)) problems.push(`node "${n.id}": kind "${v.name}": evidence file "${e.file}" must be a path inside the repo`);
-      if (v.symbol && !isSafeRelativePath(v.symbol.slice(0, v.symbol.indexOf('#')))) problems.push(`node "${n.id}": kind "${v.name}": symbol file must be a path inside the repo`);
-    }
     const sc = n.screen;
     if (sc?.kind === 'capture' && !sc.capture) problems.push(`node "${n.id}": a capture screen needs the \`capture\` id illuminate_capture returned`);
     if (sc && (sc.kind === 'image' || sc.kind === 'sketch') && (!sc.file || !isSafeRelativePath(sc.file))) problems.push(`node "${n.id}": a ${sc.kind} screen needs \`file\`, a path inside the repo`);

@@ -16,6 +16,8 @@ import {
   type CallFact,
   type Exists,
   type FileFacts,
+  type StubFact,
+  type SymbolFact,
 } from '@illuminate/facts';
 import { commitInfo, createBaseReader, lineDiff, type BaseReader } from './base';
 import { isAddition, type CodeMap, type Evidence, type MapAbsence, type MapEdge, type MapNode, type Proposal } from './format';
@@ -42,18 +44,18 @@ export type EvidenceCheck = { file: string; line: number; ok: boolean; foundAt: 
  * lines, see `lineDiff`). `removed`: the map says it has gone, and it was there then and isn't now.
  */
 export type ChangeCheck = { kind: 'added' | 'changed' | 'removed'; diff?: string[] };
-export type ClaimCheck = { status: Status; proof: Proof | null; evidence: EvidenceCheck[]; reasons: string[]; proposal?: ProposalCheck; change?: ChangeCheck };
+/**
+ * A box whose code is there but doesn't do its job yet (an empty function, one that says it isn't implemented, or one
+ * that returns a value marked temporary): which function, where it starts, and why. Read from the code facts, like
+ * every status, so a placeholder is never shown as working code.
+ */
+export type StubCheck = StubFact & { symbol: string; line: number };
+export type ClaimCheck = { status: Status; proof: Proof | null; evidence: EvidenceCheck[]; reasons: string[]; proposal?: ProposalCheck; change?: ChangeCheck; stub?: StubCheck };
 /** What a map of a change is compared with. `commit` is null when `ref` names no commit in this repo. */
 export type SinceCheck = { ref: string; commit: string | null; date: string | null; subject: string | null };
 /** `searched` is how many files the search covered, so a person can judge whether it looked widely enough. */
 export type AbsenceCheck = { status: Exclude<Status, 'proposed'>; found: number; searched: number; locations: { file: string; line: number }[]; reasons: string[] };
 export type TourCheck = { status: 'ok' | 'mentions-unconfirmed'; unconfirmed: string[] };
-/**
- * One kind listed on a box (`variants`, in the order the box lists them): `confirmed` when every line it cites is there
- * and the function it names, if any, exists. Not a claim: one that fails is left off the list, never shown as
- * unconfirmed.
- */
-export type VariantCheck = { name: string; status: Exclude<Status, 'proposed'>; reasons: string[] };
 export type CheckReport = {
   nodes: Record<string, ClaimCheck>;
   edges: Record<string, ClaimCheck>;
@@ -61,10 +63,8 @@ export type CheckReport = {
   tour: Record<string, TourCheck>;
   /** By box id, for boxes that carry a screen. Not counted as claims: a screen that fails is simply not shown. */
   screens: Record<string, ScreenCheck>;
-  /** By box id, for boxes that list kinds (`variants`). Not counted as claims. Missing on reports made before kinds existed. */
-  variants?: Record<string, VariantCheck[]>;
   /** `claims` counts what the map says about the code as it is; what is only proposed is counted under `proposals`. */
-  summary: { claims: number; confirmed: number; unconfirmed: number; proposals: { pending: number; done: number }; changes?: { added: number; changed: number; removed: number } };
+  summary: { claims: number; confirmed: number; unconfirmed: number; proposals: { pending: number; done: number }; changes?: { added: number; changed: number; removed: number }; stubs?: number };
   /** Only on a map of a change. */
   since?: SinceCheck;
 };
@@ -112,17 +112,6 @@ export function check(map: CodeMap, root: string, options: CheckOptions = {}): C
     if (sc) screens[n.id] = sc;
   }
 
-  // The kinds a box lists, each against the code as it is now (a removed box's code is gone, so it lists none).
-  const variants: Record<string, VariantCheck[]> = {};
-  for (const n of map.nodes) {
-    if (!n.variants?.length || n.removed) continue;
-    variants[n.id] = n.variants.map((v) => {
-      const reasons = evidenceReasons(v.evidence.map((e) => checkEvidence(repo, e, window)));
-      if (v.symbol && !now.facts.get(fileOf(v.symbol))?.symbols.some((x) => within(v.symbol!, x.id) || within(x.id, v.symbol!))) reasons.push(`${v.symbol}: no such function in the code`);
-      return { name: v.name, status: reasons.length ? 'unconfirmed' : 'confirmed', reasons };
-    });
-  }
-
   const tour: Record<string, TourCheck> = {};
   for (const t of map.tour) {
     const unconfirmed = [
@@ -139,14 +128,16 @@ export function check(map: CodeMap, root: string, options: CheckOptions = {}): C
   const confirmed = count('confirmed');
   const unconfirmed = count('unconfirmed');
   const changes = [...Object.values(nodes), ...Object.values(edges)].flatMap((c) => (c.change ? [c.change.kind] : []));
+  const stubs = Object.values(nodes).filter((c) => c.stub && c.status === 'confirmed').length;
   return {
-    nodes, edges, absences, tour, screens, variants,
+    nodes, edges, absences, tour, screens,
     summary: {
       claims: confirmed + unconfirmed,
       confirmed,
       unconfirmed,
       proposals: { pending: proposals.filter((p) => p.state === 'pending').length, done: proposals.filter((p) => p.state === 'done').length },
       ...(cmp && { changes: { added: changes.filter((k) => k === 'added').length, changed: changes.filter((k) => k === 'changed').length, removed: changes.filter((k) => k === 'removed').length } }),
+      ...(stubs && { stubs }),
     },
     ...(cmp && { since: { ref: cmp.ref, commit: baseRepo?.commit ?? null, ...(baseRepo ? commitInfo(repo.root, baseRepo.commit) : { date: null, subject: null }) } }),
   };
@@ -258,7 +249,7 @@ function asProposal(kind: Proposal['kind'], c: ClaimCheck): ClaimCheck {
 
 function checkNode(n: MapNode, now: Side, cmp: Compare | null, window: number): ClaimCheck {
   if (n.removed) return checkGone(cmp, (side) => checkNodeNow(n, side.repo, side.facts, window), (base) => nodeStillThere(n, now, base));
-  const c = checkNodeAsIs(n, now.repo, now.facts, window);
+  const c = withStub(n, checkNodeAsIs(n, now.repo, now.facts, window), now, window);
   // Only what is in the code and isn't a proposal can have changed since.
   if (!cmp?.base || n.proposed || c.status !== 'confirmed') return c;
   const change = nodeChange(n, c, now, cmp.base);
@@ -270,7 +261,76 @@ function checkNodeAsIs(n: MapNode, repo: RepoReader, facts: Facts, window: numbe
   if (!isAddition(n)) return asProposal(n.proposed.kind, checkNodeNow(n, repo, facts, window));
   // An addition is in the code once the function it names exists. Without a name there is nothing to look for.
   if (!n.symbol) return asProposal('add', { status: 'unconfirmed', proof: null, evidence: [], reasons: ['it names no `symbol`, so the code can\'t show whether it has been built'] });
-  return asProposal('add', checkNodeNow({ ...n, evidence: [] }, repo, facts, window));
+  const c = checkNodeNow({ ...n, evidence: [] }, repo, facts, window);
+  // A function written as a placeholder isn't the addition built: it stays proposed until it does its job.
+  const stub = stubFact(facts, n.symbol);
+  if (c.status === 'confirmed' && stub) return { ...c, status: 'proposed', proposal: { kind: 'add', state: 'pending' }, reasons: [`\`${n.symbol}\` is there but ${stubWords(stub)}`] };
+  return asProposal('add', c);
+}
+
+const fileOfSymbol = (symbol: string) => symbol.slice(0, symbol.indexOf('#'));
+const isFunctionFact = (s: SymbolFact) => s.kind !== 'property' && s.kind !== 'type' && s.kind !== 'class';
+/** The placeholder fact of a function, by id. */
+function stubFact(facts: Facts, symbol: string): StubFact | null {
+  return facts.get(fileOfSymbol(symbol))?.symbols.find((s) => s.id === symbol)?.stub ?? null;
+}
+/** What a placeholder does instead of its job, in a few plain words. */
+export function stubWords(stub: StubFact): string {
+  if (stub.why === 'empty') return 'is empty';
+  if (stub.why === 'not-implemented') return 'says it isn\'t implemented yet';
+  return stub.marker ? `returns a fixed value (${stub.marker})` : 'returns a fixed value';
+}
+
+/**
+ * The functions a box is about: the one it names, else the innermost one around each cited line that's found, in the
+ * order cited. `inside.ts` follows the first.
+ */
+export function functionsOf(side: Side, node: MapNode, window = DEFAULT_LINE_WINDOW): string[] {
+  if (node.symbol) return [node.symbol];
+  const out: string[] = [];
+  for (const e of node.evidence) {
+    const c = checkEvidence(side.repo, e, window);
+    const text = side.repo.text(e.file);
+    const facts = side.facts.get(e.file);
+    if (!c.ok || c.foundAt === null || text === null || !facts) continue;
+    const at = lineStarts(text);
+    const line = c.foundAt;
+    const around = facts.symbols
+      .filter((s) => s.kind !== 'property' && s.kind !== 'type')
+      .map((s) => ({ id: s.id, from: lineAt(at, s.span.start), to: lineAt(at, Math.max(s.span.start, s.span.end - 1)) }))
+      .filter((s) => s.from <= line && line <= s.to)
+      .sort((a, b) => a.to - a.from - (b.to - b.from))[0];
+    if (around && !out.includes(around.id)) out.push(around.id);
+  }
+  return out;
+}
+
+function lineStarts(text: string): number[] {
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) if (text[i] === '\n') starts.push(i + 1);
+  return starts;
+}
+function lineAt(starts: number[], offset: number): number {
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid]! <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+/** A confirmed box (not a proposal) whose function, or one of the functions its lines are in, is a placeholder. */
+function withStub(n: MapNode, c: ClaimCheck, now: Side, window: number): ClaimCheck {
+  if (c.status !== 'confirmed' || n.proposed) return c;
+  for (const id of functionsOf(now, n, window)) {
+    const sym = now.facts.get(fileOfSymbol(id))?.symbols.find((s) => s.id === id);
+    if (!sym?.stub || !isFunctionFact(sym)) continue;
+    const text = now.repo.text(sym.file);
+    return { ...c, stub: { ...sym.stub, symbol: id, line: text === null ? 1 : lineAt(lineStarts(text), sym.span.start) } };
+  }
+  return c;
 }
 
 /**

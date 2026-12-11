@@ -61,7 +61,7 @@ export type Insides = InsideSet & {
   areas?: InsideSet;
   /**
    * Boxes whose code looks like it picks between several like things, with what the code calls them (`variantsOf`): the
-   * box offers Show the kinds. A guess, not a claim: Claude decides when asked. Missing from servers before kinds existed.
+   * box's bubble offers Show variations. A guess, not a claim: Claude decides when asked. Missing from servers before kinds existed.
    */
   variants?: Record<string, VariantCandidates>;
   /**
@@ -70,8 +70,8 @@ export type Insides = InsideSet & {
    */
   grown?: { id: string; question: string; title?: string; near?: string[] }[];
 };
-/** Whether an answer changed the map itself (drew on it, put a screen on a box, marked a proposal, listed kinds). */
-const drewOnMap = (a: Answer): boolean => !!(a.added.length || a.screens?.length || a.proposed?.length || a.variants?.length);
+/** Whether an answer changed the map itself (drew on it, put a screen on a box, marked a proposal). */
+const drewOnMap = (a: Answer): boolean => !!(a.added.length || a.screens?.length || a.proposed?.length);
 
 export type ServerEvent =
   | { type: 'agent'; agent: PageAgent }

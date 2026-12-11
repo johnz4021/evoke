@@ -2,6 +2,7 @@
 // routes, which tables are written), so Claude spends its reading on the question instead of on finding the edges.
 import * as fs from 'node:fs';
 import { findFetchSites, initTreeSitter, matchRoute, scanRepoFacts, type RepoScan } from '@illuminate/facts';
+import { stubWords } from '@illuminate/core';
 import { recentChanges } from './changes';
 
 const MAX_LINES = 40;
@@ -90,6 +91,9 @@ export async function headStart(root: string): Promise<{ text: string; scan: Rep
     recent = null;
   }
 
+  // Functions written but not doing their job yet: Claude reads past them otherwise, and draws them as working.
+  const stubs = facts.flatMap((f) => f.symbols.filter((s) => s.stub && CITABLE.has(s.kind)).map((s) => `  - ${s.id}: ${stubWords(s.stub!)}`));
+
   const text = [
     ...section('Ways in (entry points)', entries),
     ...section('Routes and their handlers', routeLines),
@@ -98,6 +102,7 @@ export async function headStart(root: string): Promise<{ text: string; scan: Rep
     ...section('Top-level folders', folderLines),
     ...functionSection(symbolIndex(scan)),
     ...(recent ? section(recent.title, recent.lines) : []),
+    ...section('Placeholders (written but not doing their job yet; the map marks a box on one "Not built yet")', stubs),
   ].join('\n');
   return { text: text || '(The automatic scan found no entry points; explore the repo directly.)', scan };
 }

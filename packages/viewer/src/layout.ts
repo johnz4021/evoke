@@ -127,15 +127,20 @@ function withoutIds(map: CodeMap, ids: ReadonlySet<string>): CodeMap {
 }
 
 /**
- * Boxes shown as their kinds, in their place (answers' `split`): `full` is the map with those boxes still in it, so the
- * layout can start from the map as first drawn, and `into` names, for each such box, the boxes that take its place.
+ * Boxes shown as their kinds, in their place (answers' `split`): for each such box, the boxes of its kinds. The box is
+ * drawn as a frame around them and keeps its own arrows.
  */
-export type Splits = { full: CodeMap; into: Readonly<Record<string, readonly string[]>> };
+export type Splits = { into: Readonly<Record<string, readonly string[]>> };
+/**
+ * A box drawn as a frame around its kinds: room for its name above them, a margin around them, and a gap between. The
+ * kinds inside are shorter than a box (`kind`, just a name and a code line), so many of them don't stretch the map.
+ */
+export const FRAME = { top: 36, side: 14, bottom: 14, gap: 10, kind: 64 };
 
 /**
  * Lay the map out. `added` names what answers added since it was first drawn: the rest is laid out exactly as it would
- * be without them, and the additions are fitted around it. A box shown as its kinds (`splits`) gives them its place:
- * they stack where it was, and what was below it in its area moves down to make room.
+ * be without them, and the additions are fitted around it. A box shown as its kinds (`splits`) becomes a frame around
+ * them where it was, and what was below it in its area moves down to make room.
  */
 export async function layoutMap(map: CodeMap, extra: readonly ExtraEdge[] = [], added: ReadonlySet<string> = new Set(), pictured: ReadonlySet<string> = new Set(), splits: Splits | null = null): Promise<Layout> {
   // A journey is one line of boxes, so anything added is simply laid out with the rest. Its layout places its branches
@@ -157,19 +162,16 @@ export function branchNames(map: CodeMap): string[] {
 async function arrange(map: CodeMap, extra: readonly ExtraEdge[], added: ReadonlySet<string>, splits: Splits | null): Promise<Layout> {
   // A timeline puts everything in its place in time, what answers added included (so known boxes can move).
   if (map.view === 'timeline') return layoutLanes(map, extra);
-  // Splits that can be drawn: the box is in the full map, out of this one, and every kind is here, in the box's area.
+  // Splits that can be drawn: the box and every one of its kinds are on the map, in the same area.
   const areaIn = new Map(map.nodes.map((n) => [n.id, n.area]));
-  const split = Object.entries(splits?.into ?? {}).filter(([box, into]) => {
-    const was = splits!.full.nodes.find((n) => n.id === box);
-    return !!was && !areaIn.has(box) && into.length > 0 && into.every((id) => areaIn.get(id) === was.area);
-  });
+  const split = Object.entries(splits?.into ?? {}).filter(([box, into]) => areaIn.has(box) && !added.has(box) && into.length > 0 && into.every((id) => areaIn.get(id) === areaIn.get(box)));
   const inPlace = new Set(split.flatMap(([, into]) => into));
   const addedNodes = map.nodes.filter((n) => added.has(n.id) && !inPlace.has(n.id));
   if (!addedNodes.length && !split.length) return chooseLayout(map, extra);
 
   // The layout is chosen for the map as it was first drawn, so what answers add never changes which one it is. A box
   // shown as its kinds is part of that map, so it is laid out from the full map.
-  const base = withoutIds(split.length ? splits!.full : map, added);
+  const base = withoutIds(map, added);
   const baseIds = new Set(base.nodes.map((n) => n.id));
   const l = await chooseLayout(base, extra.filter((x) => baseIds.has(x.from) && baseIds.has(x.to)));
   const engine = await getElk();
@@ -179,15 +181,17 @@ async function arrange(map: CodeMap, extra: readonly ExtraEdge[], added: Readonl
   /** Boxes of the first-drawn map that moved within their area, so arrows routed to them are drawn again. */
   const moved = new Set<string>();
 
-  // A box shown as its kinds: they stack in its place, top to bottom, and the boxes below it in its area (those under
-  // it, in its column) move down by as much as the stack is taller than the box. The area grows by as much.
+  // A box shown as its kinds: it becomes a frame where it was, its kinds stacked inside, top to bottom, and the boxes
+  // below it in its area (those under it, in its column) move down by as much as the frame is taller than the box. The
+  // area grows by as much.
   for (const [boxId, into] of split) {
     const at = nodes[boxId];
-    const area = splits!.full.nodes.find((n) => n.id === boxId)!.area;
-    delete nodes[boxId];
-    moved.add(boxId);
+    const area = areaIn.get(boxId)!;
     if (!at) continue;
-    const extraH = (into.length - 1) * (NODE_H + ROW_GAP);
+    const frame = { x: at.x - FRAME.side, y: at.y, w: NODE_W + 2 * FRAME.side, h: FRAME.top + into.length * FRAME.kind + (into.length - 1) * FRAME.gap + FRAME.bottom };
+    nodes[boxId] = frame;
+    moved.add(boxId);
+    const extraH = frame.h - at.h;
     for (const n of base.nodes) {
       const b = nodes[n.id];
       if (!b || n.area !== area || b.y <= at.y || b.x >= at.x + at.w || b.x + b.w <= at.x) continue;
@@ -195,7 +199,7 @@ async function arrange(map: CodeMap, extra: readonly ExtraEdge[], added: Readonl
       moved.add(n.id);
     }
     into.forEach((id, i) => {
-      nodes[id] = { x: at.x, y: at.y + i * (NODE_H + ROW_GAP), w: NODE_W, h: NODE_H };
+      nodes[id] = { x: at.x, y: at.y + FRAME.top + i * (FRAME.kind + FRAME.gap), w: NODE_W, h: FRAME.kind };
     });
     const box = areas[area];
     if (box) {
