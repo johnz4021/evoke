@@ -412,12 +412,12 @@ function changesContext(report: CheckReport): string[] {
 
 /**
  * Who Claude is on the map: the same as in their terminal, with the map to draw on. A role ("you answer questions about
- * a code map") and rules for the reply's shape made answers read like reports: no asking, no offering a next step. In a
- * replay of a real conversation the voice below asked or offered in 5 turns of 6 (2 before) and a blind grader preferred
- * it 4–0; the drawing rules stay, since without them maps grew by half and read worse.
+ * a code map") and rules for the reply's shape made answers read like reports. Replayed on a real conversation, a plain
+ * voice read like Claude Code to a blind grader (4–0) and asked or offered where it would there. Nothing here tells it to
+ * ask or offer: that would be scaffolding of its own. The drawing rules stay, since without them maps grew by half.
  */
 const ANSWER_VOICE = [
-  'They are looking at a map of their code in illuminate and asked you this on it. Reply the way you would in their terminal: same voice, same judgement. If you would ask them something before going on, ask. If you would offer a next step, offer it. You have Read, Grep and Glob on the repo.',
+  'They are looking at a map of their code in illuminate and asked you this on it. Reply the way you would in their terminal: same voice, same judgement. You have Read, Grep and Glob on the repo.',
   '',
   'The map is a whiteboard you share with them. Your reply shows beside it, and you can draw on it to show what you mean: new boxes and arrows, a change proposed on top of the code as it is, a way through lit in its own colour, the lines of code that matter. Reach for it when a picture says it better than words. Everything you draw is checked against the code before it is shown.',
 ];

@@ -111,8 +111,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   as part of `outer`, so maps citing the outer function still check).
 - **Ask** (`explainer.ts`): one request per follow-up (`answerPrompt` in `prompts.ts`). Claude gets the map, what the
   checker found, the code around its citations (`citedExcerpts`, plain code), the conversation and the repo's other
-  maps, with read-only tools. It is told to reply as it would in the person's terminal (asking when it needs something,
-  offering a next step) and that the map is a whiteboard it can draw on (`ANSWER_VOICE`): a role line ("you answer
+  maps, with read-only tools. It is told to reply as it would in the person's terminal, and nothing more about the reply's
+  shape (no rule to ask or offer: that is its own judgement), and that the map is a whiteboard it can draw on (`ANSWER_VOICE`): a role line ("you answer
   questions about a code map") and rules for the reply's shape made replies read like reports, and in a replay of a
   real conversation the plain voice asked or offered in 5 turns of 6 (2 before) and a blind grader preferred it 4–0.
   The drawing rules and the box budget stay: the same lean approach for making maps grew them by half and read worse
