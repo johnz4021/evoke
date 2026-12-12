@@ -64,8 +64,8 @@ describe('Codex\'s permission prompts on the map', () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([channel.mcp.connect(b), client.connect(a)]);
     closers.push(() => channel.close(), () => client.close());
-    const tool = (name: string, args: Record<string, unknown> = {}, from: { thread?: string; turn?: string; signal?: AbortSignal } = {}) =>
-      client.callTool({ name, arguments: args, _meta: { threadId: from.thread ?? CHAT, 'x-codex-turn-metadata': { turn_id: from.turn ?? 't-1' } } }, undefined, { signal: from.signal, timeout: 10_000 })
+    const tool = (name: string, args: Record<string, unknown> = {}, from: { thread?: string; turn?: string; signal?: AbortSignal; auto?: boolean } = {}) =>
+      client.callTool({ name, arguments: args, _meta: { threadId: from.thread ?? CHAT, 'x-codex-turn-metadata': { turn_id: from.turn ?? 't-1', auto_review_enabled: from.auto ?? false } } }, undefined, { signal: from.signal, timeout: 10_000 })
         .then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
     const hook = (input: unknown = { command: 'npm test' }, from: { thread?: string; turn?: string; signal?: AbortSignal; tool?: string } = {}) =>
       tool(PERMISSION_TOOL, { tool: from.tool ?? 'Bash', input, cwd: '/repo', session: from.thread ?? CHAT, turn: from.turn ?? 't-1' }, from);
@@ -183,6 +183,20 @@ describe('Codex\'s permission prompts on the map', () => {
     const other = { thread: '01a262fd-ed09-7f31-9020-c5dd32b90b79', turn: 't-9' };
     expect(await s.tool('illuminate_next', {}, other)).toContain(`illuminate request ${s.request}`);
     expect(await s.hook(undefined, other)).toBe('{}');
+  });
+
+  it('stays out of it when Codex reviews its own prompts (auto review)', async () => {
+    const s = await start();
+    await s.openPage();
+    await s.tool('illuminate_next', {}, { turn: 't-2', auto: true });
+    expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
+    expect(await s.asking()).toEqual([]);
+    expect((await s.job())!.progress.join()).not.toContain('own window');
+    // Turned off again: the next turn's prompts are the person's.
+    await s.tool('illuminate_next', {}, { turn: 't-3' });
+    const call = s.hook(undefined, { turn: 't-3' });
+    await s.answer((await s.asked()).id, true);
+    expect(await call).toContain('allow');
   });
 
   it('lets Codex ask when the map stays out of view', async () => {

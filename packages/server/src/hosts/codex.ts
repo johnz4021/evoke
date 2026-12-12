@@ -144,11 +144,17 @@ export type QueueClient = { findCommand: typeof findQueueCommand; send: typeof q
 
 const CHAT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
-/** The chat and turn a tool call came from, as Codex says with each one. */
-function callerOf(extra: Extra): { thread: string; turn: string } | null {
-  const turn = extra._meta?.['x-codex-turn-metadata'] as { turn_id?: unknown } | undefined;
+/**
+ * The chat and turn a tool call came from, as Codex says with each one, and whether the person answers its prompts there.
+ * With Codex's own auto review on, it decides them itself, but still runs the hook first (seen with 0.173.0).
+ */
+type Caller = { thread: string; turn: string; personAnswers: boolean };
+function callerOf(extra: Extra): Caller | null {
+  const turn = extra._meta?.['x-codex-turn-metadata'] as { turn_id?: unknown; auto_review_enabled?: unknown } | undefined;
   const thread = extra._meta?.threadId;
-  return typeof thread === 'string' && typeof turn?.turn_id === 'string' ? { thread, turn: turn.turn_id } : null;
+  return typeof thread === 'string' && typeof turn?.turn_id === 'string'
+    ? { thread, turn: turn.turn_id, personAnswers: turn.auto_review_enabled === false }
+    : null;
 }
 
 export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: QueueClient; askWaitMs?: number; pageGoneMs?: number; pageHiddenMs?: number }): HostAdapter {
@@ -163,13 +169,13 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   /** Requests that came in parts, and the next part to hand over. */
   const parts = new Map<string, { parts: string[]; next: number }>();
   /** The chat and turn each request was handed to, so only what Codex asks while on it goes to its map. */
-  const takenBy = new Map<string, { thread: string; turn: string }>();
+  const takenBy = new Map<string, Caller>();
 
   const permissions = createCodexPermissions({
     requestOf(thread, turn) {
       // With two in hand, the hook doesn't say which one it is for: Codex asks itself.
       const mine = [...takenBy].flatMap(([id, by]) => {
-        const at = by.thread === thread && by.turn === turn ? kit.bridge.working((r) => r === id) : null;
+        const at = by.thread === thread && by.turn === turn && by.personAnswers ? kit.bridge.working((r) => r === id) : null;
         return at ? [{ id, at }] : [];
       });
       return mine.length === 1 ? mine[0]! : null;

@@ -21,9 +21,10 @@ Once a map is ready, Claude keeps one `illuminate_listen` call open: after two m
 background and gives you your terminal back, and when you ask on the map it wakes the session with your question. The
 session has to stay open for that. Every 25 minutes or so the call returns and Claude quietly starts another (Claude
 Code drops a call that has been quiet for 30 minutes); after about two hours with no questions, illuminate stops
-listening. If a question on the map says Claude Code isn't listening, tell Claude "listen to illuminate". To skip
-approving each illuminate tool call, allow its tools when Claude Code asks (`mcp__plugin_illuminate_illuminate__*` from
-the plugin, `mcp__illuminate__*` otherwise).
+listening. If a question on the map says Claude Code isn't listening, tell Claude "listen to illuminate". If
+Claude Code asks before using tools, it asks about illuminate's own once, when you ask for your first map: after that,
+handing in answers and listening go through until you restart Claude Code. Edits, commands and screenshots still ask.
+(Without the plugin's hooks it asks each time, unless you allow `mcp__illuminate__*`.)
 
 When Claude Code needs your permission while it works for illuminate (to run a command, edit a file), the map asks too:
 it shows the command or change, with Allow and Deny. The prompt stays in your terminal as well, and the first answer
@@ -58,7 +59,8 @@ When Codex needs your permission while it works for illuminate (to run a command
 the command or change and the folder it runs in, with Allow, Deny and Answer in Codex. Codex doesn't say exactly what
 access it wants, so the map tells you the most that allowing it could mean. Codex holds its own prompt back until then, and shows it
 when you choose Answer in Codex, when no tab is open on that map, when the map has been out of view for a minute, or
-after 5 minutes. It also asks in its own window when it is working on two maps at once. Network access and Codex's own
+after 5 minutes. It also asks in its own window when it is working on two maps at once. With Codex's auto review on, nothing is
+asked on the map: Codex reviews its own requests. Network access and Codex's own
 questions are asked only in Codex, and so is anything else you do in that chat. This needs the plugin's hook, which Codex
 asks you to review when you install illuminate, and again after each update (`/hooks` in the CLI, **Review hooks** in the
 app). Without it everything else works, and Codex asks in its own window.

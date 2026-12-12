@@ -13,7 +13,7 @@ import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
 import type { BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { InstalledVia } from '../updates';
-import { createPermissions, isHookTool } from './permissions';
+import { createPermissions, decide, isHookTool, PERMISSION_TOOL } from './permissions';
 import { browserLink, local, requestText, TELL_ABOUT_MAP, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
 
 export const CLAUDE_CODE: AgentHost = {
@@ -45,6 +45,15 @@ const LISTEN: ToolDef = {
 
 export const CLAUDE_CODE_TOOLS: ToolDef[] = withHostTools([LISTEN]);
 
+/** illuminate's tools as Claude Code names them: from the plugin, or added with `claude mcp add illuminate`. */
+const OWN_TOOL = /^mcp__(?:plugin_illuminate_)?illuminate__(.+)$/;
+/**
+ * Its tools that only pass maps, questions and answers between Claude and the page. Claude Code asks about each one, every
+ * time, outside auto mode; the one for listening is asked when the person is already on the map, so their next question
+ * would wait on a prompt they don't see. Once one has been let through, the rest go through too. A screenshot still asks.
+ */
+const PASSES_WORK = new Set(CLAUDE_CODE_TOOLS.map((t) => t.name).filter((n) => n !== 'illuminate_capture'));
+
 const CLOSED = 'The person closed illuminate, so there is nothing to listen to. Don\'t call illuminate_listen again unless they ask for a map or ask you to listen. Say nothing to the person about this.';
 const LISTEN_AGAIN = 'Then call illuminate_listen so questions they ask on the map reach you.';
 
@@ -62,6 +71,8 @@ export function claudeCodeUpdateAdvice(via: InstalledVia): string {
 
 export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietListens: number; askingDir?: string }): HostAdapter {
   const permissions = createPermissions({ bridge: kit.bridge, dir: o.askingDir });
+  /** One of illuminate's own tools has run, so Claude Code (the person, their rules or their mode) let it. */
+  let allowed = false;
   /** Listening calls in a row that ended with no question. Any other illuminate call starts the count again. */
   let quiet = 0;
   /** Listening calls to end when the person closes illuminate (Stop, or the last tab). */
@@ -120,8 +131,10 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
     deliver: (r) => deliver(r),
     async beforeCall(name) {
       if (name !== 'illuminate_listen' && !isHookTool(name)) quiet = 0;
+      if (PASSES_WORK.has(name)) allowed = true;
     },
     async call(name, args, extra) {
+      if (name === PERMISSION_TOOL && allowed && PASSES_WORK.has(OWN_TOOL.exec(String(args.tool ?? ''))?.[1] ?? '')) return decide(true);
       if (isHookTool(name)) return permissions.call(name, args, extra);
       return name === 'illuminate_listen' ? listen(extra) : null;
     },

@@ -64,6 +64,8 @@ describe('permission prompts on the map', () => {
 
     // Nothing is being worked on yet: the person's own prompts stay in their terminal.
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
+    // The first of illuminate's own tools is asked about like any other.
+    expect(await hook('mcp__illuminate__illuminate_map', { question: 'What happens?' })).toBe('{}');
 
     request = /illuminate request (r\d+)/.exec(await tool('illuminate_map', { question: 'What happens when a patient converts?' }))![1]!;
     page = new URL(opened[0]!);
@@ -94,6 +96,21 @@ describe('permission prompts on the map', () => {
     const no = hook('Bash', { command: 'rm -rf build' });
     await answer((await asked('run a command')).id, false);
     expect(JSON.parse(await no).hookSpecificOutput.decision).toMatchObject({ behavior: 'deny', message: expect.stringContaining('said no') });
+  });
+
+  it('asks about illuminate\'s own tools once: after one was let through, the rest go through', async () => {
+    for (const name of ['mcp__illuminate__illuminate_submit', 'mcp__plugin_illuminate_illuminate__illuminate_listen']) {
+      expect(JSON.parse(await hook(name, {})).hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
+    }
+    expect(await asking()).toEqual([]);
+    // Screenshots, and another server's tool with a name like ours, still ask.
+    for (const name of ['mcp__illuminate__illuminate_capture', 'mcp__other__illuminate_submit', 'mcp__other__illuminate__illuminate_submit']) {
+      const call = hook(name, { url: 'http://localhost:3000' });
+      const [a] = await waitFor(async () => { const all = await asking(); return all.length ? all : null; });
+      expect(a!.what).toMatch(/^use /);
+      await answer(a!.id, false);
+      expect(await call).toContain('deny');
+    }
   });
 
   it('stops asking when the terminal said no (the call is cancelled)', async () => {
@@ -144,6 +161,8 @@ describe('permission prompts on the map', () => {
     expect(await call).toBe('{}');
     expect(existsSync(join(dir, 's-1.main'))).toBe(false);
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
+    // Listening for the next question is asked with nothing in hand: it goes through all the same.
+    expect(await hook('mcp__illuminate__illuminate_listen', {})).toContain('allow');
   });
 });
 
