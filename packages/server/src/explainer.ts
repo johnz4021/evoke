@@ -226,8 +226,8 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const kindsBox = !o.wordsOnly && o.expand === 'kinds' ? o.selection.nodes?.find((id) => o.map.nodes.some((n) => n.id === id)) : undefined;
   const candidates = Object.fromEntries((o.selection.nodes ?? []).flatMap((id) => (guessed[id] ? [[id, guessed[id]!] as const] : [])));
 
-  // One request: the map, the code around its citations and the conversation, with read-only tools. Claude answers
-  // straight away when that is enough and reads only what is missing. A fresh session each time: the prompt carries
+  // One request: the map, the code around its citations and the conversation, with read-only tools. Claude replies in
+  // its own voice and reads what it needs. A fresh session each time: the prompt carries
   // the conversation, and resuming would add the whole map and its code to the session again on every turn.
   o.onProgress?.({ kind: 'status', text: 'Answering' });
   let read = 0;

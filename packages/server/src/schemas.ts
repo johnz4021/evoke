@@ -45,7 +45,7 @@ const WrittenNode = Node.extend({ explain: z.object({ concept: z.string() }).par
 const WrittenMap = CodeMap.extend({ nodes: z.array(WrittenNode).min(1) });
 
 export const RawAnswer = z.object({
-  /** The answer, as short Markdown shaped to the question (see `ANSWER_STYLE`). The map does the explaining; this says what's lit. */
+  /** The reply, as Markdown, in Claude's own voice (see `ANSWER_VOICE`); the map beside it does the drawing. */
   concept: z.string().min(1),
   /** Ids of the boxes, arrows and missing connections the answer relies on. */
   refs: z.array(z.string()).default([]),

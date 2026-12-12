@@ -111,9 +111,13 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   as part of `outer`, so maps citing the outer function still check).
 - **Ask** (`explainer.ts`): one request per follow-up (`answerPrompt` in `prompts.ts`). Claude gets the map, what the
   checker found, the code around its citations (`citedExcerpts`, plain code), the conversation and the repo's other
-  maps, with read-only tools, and is told to answer straight away when that is enough and to read only what is missing
-  (a timing and blind-grading test found this as fast as the old map-first try and as precise as always reading; the
-  old two steps answered vaguely from the map when they should have looked). A fresh session each time: the prompt
+  maps, with read-only tools. It is told to reply as it would in the person's terminal (asking when it needs something,
+  offering a next step) and that the map is a whiteboard it can draw on (`ANSWER_VOICE`): a role line ("you answer
+  questions about a code map") and rules for the reply's shape made replies read like reports, and in a replay of a
+  real conversation the plain voice asked or offered in 5 turns of 6 (2 before) and a blind grader preferred it 4–0.
+  The drawing rules and the box budget stay: the same lean approach for making maps grew them by half and read worse
+  (20–0), so `makerPrompt` keeps its rules. Code it hasn't seen it reads (the old map-first two steps answered vaguely
+  from the map when they should have looked). A fresh session each time: the prompt
   carries the conversation. The answer always comes (`concept`); anything else is an optional extra beside it, in any
   combination: `add` (more drawn on this map, via `addToMap` in `core/src/edit.ts`, written to the same box and arrow
   rules as the map, `DRAWING_RULES` in `prompts.ts`, with a budget of a few boxes; more detail on anything already on
@@ -159,7 +163,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   "Ask about this step" puts the stop in the question box as a chip (removable, like a selection); a question asked with it
   starts with the step's name for Claude (`step.ts`), and the conversation shows that under the question instead.
 - **Conversation** (`panel.tsx`): the panel is the conversation on a map. Each turn is the question, then the reply
-  (short Markdown shaped to the question, direct answer first: the map does the explaining, and boxes carry their code), then what came with it: a
+  (Markdown in Claude's own voice: the map does the drawing, and boxes carry their code), then what came with it: a
   fix, the offer of a new map, or what it added (hideable). The reply lit on the map is drawn dark; "Show on the map"
   relights an earlier one. While it's open the question box sits at its bottom (one box, never two). It opens for an
   answer, Claude's progress or an error; closed, a button in the bottom-right corner reopens it (`history.tsx`).

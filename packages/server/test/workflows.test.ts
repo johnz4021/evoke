@@ -136,7 +136,8 @@ describe('answer', () => {
     expect(call.prompt).toContain('(cited by s4)'); // the code around what the map cites, read by plain code
     expect(call.prompt).toContain('## The conversation so far on this map (oldest first)');
     expect(call.prompt).toContain('- "What starts this?": Staff press Convert.');
-    expect(call.prompt).toContain('If the map and the code above answer the question fully and precisely, answer straight away');
+    expect(call.prompt).toContain('Reply the way you would in their terminal'); // its own voice, not a report (ANSWER_VOICE)
+    expect(call.prompt).toContain('## Drawing on this map'); // the drawing rules stay
     expect(r.sessionId).toBe('session-0');
     expect(r.map).toEqual(careMap());
   });
