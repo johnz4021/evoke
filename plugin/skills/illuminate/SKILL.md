@@ -109,7 +109,8 @@ Other commands:
 
 ## Notes
 
-- illuminate reads the code and never changes it, except for a fix the user approves in the map.
+- illuminate itself only reads the code. When the person asks on the map for a change, you make it in this session
+  and the map follows the code as it changes; in the standalone CLI, a change is proposed as a fix they approve on the map.
 - It never reads secret files (`.env`, keys) and only listens on 127.0.0.1.
 - In Claude Code and Codex it uses the session it runs in, so no key. The CLI needs `ANTHROPIC_API_KEY`.
 - If `illume` isn't on the PATH, it hasn't been installed. Tell the user to install it from the illuminate repo
