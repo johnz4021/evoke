@@ -340,6 +340,9 @@ describe('what it is on, on the map', () => {
   it('Claude Code: its latest words, a command and how long, what it left running, and its helpers', async () => {
     const s = await claude();
     await s.build();
+    // What it wrote before the work reached it isn't about the work.
+    await s.hook('PostToolUse', { tool_name: 'mcp__plugin_illuminate_illuminate__illuminate_next', tool_use_id: 'tu0', transcript_path: transcript(s.home, 'claude', 'Sure.') });
+    expect(await now(s)).toEqual({ running: [] });
     const transcript_path = transcript(s.home, 'claude', 'Running the eval with the new prompt.');
     await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'tu1', transcript_path, tool_input: { command: 'npm run onboarding', description: 'Run the onboarding eval', run_in_background: true } });
     expect(await now(s)).toEqual({ words: 'Running the eval with the new prompt.', running: [{ kind: 'command', what: 'Run the onboarding eval', since: expect.any(Number) }] });
@@ -365,6 +368,7 @@ describe('what it is on, on the map', () => {
   it('Codex: its commentary, and the command itself, since it gives no description', async () => {
     const s = await codex();
     await s.build();
+    await s.hook('PostToolUse', { tool_name: 'illuminate_next', tool_use_id: 'c0', transcript_path: transcript(s.home, 'codex', 'Done.') });
     const transcript_path = transcript(s.home, 'codex', 'I\'ll run the tests next.');
     await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'c1', transcript_path, tool_input: { command: 'npm test' } });
     expect(await now(s)).toEqual({ words: 'I\'ll run the tests next.', running: [{ kind: 'command', what: 'npm test', code: true, since: expect.any(Number) }] });
@@ -372,9 +376,32 @@ describe('what it is on, on the map', () => {
     expect((await now(s))!.running).toEqual([]);
   });
 
+  it('leaves out lines about illuminate itself, and anything from before their latest message', async () => {
+    const s = await codex();
+    await s.build();
+    const file = join(s.home, 'lines.jsonl');
+    const words = async (...lines: object[]) => {
+      writeFileSync(file, lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+      await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: `w${Math.random()}`, transcript_path: file, tool_input: { command: 'true' } });
+      return (await now(s))?.words;
+    };
+    const said = (text: string) => ({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });
+    await s.hook('PostToolUse', { tool_name: 'illuminate_next', tool_use_id: 'w0' });
+    const call = (name: string, namespace?: string) => ({ type: 'response_item', payload: { type: 'function_call', name, ...(namespace ? { namespace } : {}) } });
+    expect(await words(said('Adding the confirmation to the form.'), call('exec_command'))).toBe('Adding the confirmation to the form.');
+    expect(await words(said('I\'ll pick up the request from the map.'), call('illuminate_next', 'mcp__illuminate'))).toBeUndefined();
+    expect(await words(said('Earlier.'), { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Illuminate has a request' }] } })).toBeUndefined();
+    // Claude Code's shape: the text and the call in one entry, and tool results don't count as the person's.
+    const claude = (...content: object[]) => ({ type: 'assistant', message: { content } });
+    expect(await words(claude({ type: 'text', text: 'Submitting it.' }, { type: 'tool_use', name: 'mcp__plugin_illuminate_illuminate__illuminate_submit' }))).toBeUndefined();
+    expect(await words(claude({ type: 'text', text: 'Checking the form.' }, { type: 'tool_use', name: 'Read' }), { type: 'user', message: { content: [{ type: 'tool_result' }] } })).toBe('Checking the form.');
+  });
+
   it('starts new work without the words written for the last, and says nothing it can\'t read', async () => {
     const t = createNow();
     const step = (more: Partial<Step>): Step => ({ event: 'PreToolUse', session: 's', turn: '', agent: '', tools: [], toolIds: [], last: '', error: '', source: '', reason: '', background: [], tool: 'Bash', toolId: '', what: '', code: false, bg: false, words: '', tasks: [], ...more });
+    expect(t.step('s', step({ words: 'Sure, picking it up.' }), '')).toEqual({ words: 'Sure, picking it up.', running: [] });
+    expect(t.step('s', step({ words: 'Sure, picking it up.' }), 'r1')).toEqual({ running: [] }); // written before the work came
     expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toEqual({ words: 'Reading the judge.', running: [] });
     expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toBeNull(); // nothing new to tell
     expect(t.step('s', step({}), 'r2')).toEqual({ running: [] });

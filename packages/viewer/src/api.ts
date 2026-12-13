@@ -40,7 +40,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 export type JobInfo = {
   kind: 'make' | 'ask'; question: string; progress: string[]; /** When it started (epoch ms; missing from older servers). */ startedAt?: number;
   /** The agent is changing the code: the files written since the question was asked, and whether the map is being updated to it. */
-  building?: { files: string[]; acknowledged?: boolean; updating?: boolean };
+  building?: { files: string[]; /** The boxes whose own code it changed (missing from older servers: then every box citing a written file). */ boxes?: string[]; acknowledged?: boolean; updating?: boolean };
   /** What the agent needs the person's permission for right now. */
   asking?: Asking[];
   /** What they said while it works, and whether the agent has been told yet. */

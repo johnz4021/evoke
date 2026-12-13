@@ -10,7 +10,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
+import { QUESTION_MAX, capturePaths, changedBoxes, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, fingerprints, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
 import { answer, type Answer, type Selection } from './explainer';
@@ -49,6 +49,8 @@ export type PageSelection = { selection: Selection; step: string | null; at: num
  */
 export type Building = {
   files: string[];
+  /** The boxes whose own code it has changed so far (not every box citing a file it wrote). */
+  boxes?: string[];
   /** The reply acknowledging a change they asked for is shown, and the agent is making it now. */
   acknowledged?: boolean;
   updating?: boolean;
@@ -88,6 +90,8 @@ type Asked = {
   pendingHere: number;
   /** Maps linked to this one (`familyOf`): those showing code it changes catch up after it. */
   family: string[];
+  /** A fingerprint of each box's code (`fingerprints`), so while it builds the map marks only the boxes it changed. */
+  prints: Record<string, string>;
 };
 /** The change asked for in an answer ended before it was done. */
 class HalfBuilt extends Error {
@@ -414,6 +418,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       pendingHere: check(stored.map, root).summary.proposals.pending,
       family: familyOf(mapId, store.list()),
       commit: tree ? resolveCommit(root, 'HEAD') : null,
+      prints: tree && o.agentEdits ? fingerprints(stored.map, root) : {},
     };
     runAsked(asked, () => startAsk(mapId, q, selection, opts), async (signal) => {
       // The conversation so far (the last few turns), so a follow-up can lean on what was just said.
@@ -461,13 +466,13 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   function runAsked(a: Asked, again: () => void, work: (signal: AbortSignal) => Promise<{ answerId: string; session: string | null }>, carryingOn?: string) {
     const { mapId } = a;
     const signal = beginJob(mapId, { kind: 'ask', question: a.question, progress: [], startedAt: Date.now() }, carryingOn);
-    const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, a.tree); }, recheckEvery);
+    const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, a); }, recheckEvery);
     ticking.unref?.();
     void (async () => {
       try {
         const { answerId, session } = await work(signal);
         clearInterval(ticking);
-        const written = noteWritten(mapId, a.tree);
+        const written = noteWritten(mapId, a);
         recheck(mapId);
         // Code was written that this map shows (or it built this map's plan): the agent updates the map to the change,
         // if it matters here. Then the map is free, and each linked map showing code it changed catches up in turn.
@@ -534,11 +539,18 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     job.building = building;
     broadcast({ type: 'building', mapId, building });
   }
-  /** The files written since the question was asked (`tree`, null outside git); pages hear once there are some. */
-  function noteWritten(mapId: string, tree: TreeState | null): string[] {
-    const now = tree && treeState(root, isSecretPath);
-    const files = now ? writtenBetween(tree!, now) : [];
-    if (files.length) setBuilding(mapId, { files });
+  /**
+   * The files written since the question was asked (`tree`, null outside git), and of the boxes citing them, those whose
+   * own code differs from when it was asked (`prints`); pages hear once there are some.
+   */
+  function noteWritten(mapId: string, a: Pick<Asked, 'tree' | 'prints'>): string[] {
+    const now = a.tree && treeState(root, isSecretPath);
+    const files = now ? writtenBetween(a.tree!, now) : [];
+    if (!files.length) return files;
+    const map = store.get(mapId)?.map;
+    const written = new Set(files);
+    const citing = new Set((map?.nodes ?? []).filter((n) => (n.symbol && written.has(n.symbol.slice(0, n.symbol.indexOf('#')))) || n.evidence.some((e) => written.has(e.file))).map((n) => n.id));
+    setBuilding(mapId, { files, boxes: map && citing.size ? changedBoxes(map, root, a.prints, citing) : [] });
     return files;
   }
 
@@ -563,7 +575,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       made = res.sessionId;
     } catch (err) {
       if (err instanceof AgentStopped || signal.aborted) stopped = err;
-      const kept = stopped && noteWritten(mapId, asked.tree).length ? ' What was already changed is still in your code.' : '';
+      const kept = stopped && noteWritten(mapId, asked).length ? ' What was already changed is still in your code.' : '';
       changed = { concept: stopped ? `${endedBy(err, signal)}${kept}` : `The change wasn't finished: ${errorText(err)}`, ms: Date.now() - started, failed: true };
     }
     const latest = store.get(mapId);

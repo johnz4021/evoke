@@ -458,7 +458,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
           {s.job?.asking?.[0] && <PermissionBar key={s.job.asking[0].id} mapId={mapId} ask={s.job.asking[0]} more={s.job.asking.length - 1} agent={s.agent.name} />}
           {s.map && drawn ? (
             <>
-              <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} splits={splits} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} last={last} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? s.job.building.files : null} />
+              <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} splits={splits} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} last={last} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? { files: s.job.building.files, ...(s.job.building.boxes ? { boxes: s.job.building.boxes } : {}), by: s.agent.name } : null} />
               {into && outer && <EdgeContext outer={outer} into={into} onOut={out} />}
               {(cameFrom || grown.length > 0) && <RelatedEdges from={into ? null : cameFrom} grown={grown} low={!!into} onGo={goBeside} />}
               {!panel && <ConversationButton state={onPage} dispatch={dispatch} />}

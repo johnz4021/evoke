@@ -13,6 +13,7 @@ const HELPER = /^(Agent|Task|spawn_agent)$/;
 
 function tracker() {
   let words = '';
+  let stale = '';
   const running = new Map<string, Running>();
   const helpers = new Map<string, Running>();
   let left: Running[] = [];
@@ -38,10 +39,12 @@ function tracker() {
   };
   return {
     clear,
-    forgetWords: () => { words = ''; },
+    /** New work: its words start afresh, and the line on show when it arrived isn't shown again (it was written before). */
+    forgetWords: (was: string) => { words = ''; stale = was; },
     now: (): Now => ({ ...(words ? { words } : {}), running: [...running.values(), ...helpers.values(), ...left] }),
     step(s: Step, at: number) {
-      if (s.words && !s.agent) words = s.words;
+      // Its latest words as of this step: none when that line was about illuminate, or was there before the work came.
+      if (!s.agent) words = s.words === stale ? '' : s.words;
       switch (s.event) {
         case 'PreToolUse':
           if (s.agent || NOT_WORK.test(s.tool)) return;
@@ -89,10 +92,10 @@ export function createNow() {
      */
     step(key: string, s: Step, work: string, at = Date.now()): Now | null {
       let k = byKey.get(key);
-      if (!k) byKey.set(key, (k = { t: tracker(), sent: '', work }));
+      if (!k) byKey.set(key, (k = { t: tracker(), sent: '', work: '' }));
       if (k.work !== work) {
         k.work = work;
-        k.t.forgetWords();
+        k.t.forgetWords(s.words);
         k.sent = '';
       }
       k.t.step(s, at);

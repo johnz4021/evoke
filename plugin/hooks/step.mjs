@@ -17,8 +17,10 @@ function whatOf(name, input) {
 }
 
 /**
- * The agent's latest words, from the end of its conversation file (Claude Code: an `assistant` entry's text; Codex: an
- * assistant `message`). Neither promises that format, so anything unexpected just means no words.
+ * The agent's latest words about its work, from the end of its conversation file (Claude Code: an `assistant` entry's
+ * text; Codex: an assistant `message`). Not a line that leads straight into one of illuminate's own tools ("I'll pick up
+ * the request from the map"): that is about illuminate, not the work. Nothing from before the person's latest message.
+ * Neither agent promises the file's format, so anything unexpected just means no words.
  */
 function wordsOf(file) {
   if (!file) return '';
@@ -30,14 +32,23 @@ function wordsOf(file) {
     const buf = Buffer.alloc(n);
     readSync(fd, buf, 0, n, size - n);
     const lines = buf.toString('utf8').split('\n');
+    /** The tool called next after what has been read so far, going backwards. */
+    let next = '';
     // The first line is cut in half unless the whole file was read.
     for (let i = lines.length - 1; i >= (n === size ? 0 : 1); i--) {
       let o;
       try { o = JSON.parse(lines[i]); } catch { continue; }
       const p = o.payload;
+      if (o.type === 'response_item' && (p?.type === 'function_call' || p?.type === 'custom_tool_call')) { next = `${p.namespace ?? ''} ${p.name ?? ''}`; continue; }
+      if (o.type === 'response_item' && p?.type === 'message' && p.role === 'user') return '';
+      if (o.type === 'user' && !o.isMeta && !(Array.isArray(o.message?.content) && o.message.content.some((c) => c?.type === 'tool_result'))) return '';
       const parts = o.type === 'assistant' ? o.message?.content : o.type === 'response_item' && p?.type === 'message' && p.role === 'assistant' ? p.content : null;
-      const text = (Array.isArray(parts) ? parts : []).filter((c) => c?.type === 'text' || c?.type === 'output_text').map((c) => c.text).join(' ').trim();
-      if (text) return text.slice(0, 600);
+      if (!Array.isArray(parts)) continue;
+      for (let j = parts.length - 1; j >= 0; j--) {
+        const c = parts[j];
+        if (c?.type === 'tool_use') next = String(c.name ?? '');
+        else if ((c?.type === 'text' || c?.type === 'output_text') && String(c.text ?? '').trim()) return /illuminate/.test(next) ? '' : String(c.text).trim().slice(0, 600);
+      }
     }
   } catch {
     // unreadable: no words

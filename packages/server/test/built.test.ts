@@ -245,7 +245,8 @@ describe('a question on the map that writes code inside its answer', () => {
 
     // The page heard which files were written, then that the map was being updated, before the job ended.
     const building = events.filter((e): e is Extract<ServerEvent, { type: 'building' }> => e.type === 'building');
-    expect(building.map((e) => e.building)).toEqual([{ files: [LISTENER_FILE] }, { files: [LISTENER_FILE], updating: true }]);
+    // A new file that no box cites, so no box was being changed.
+    expect(building.map((e) => e.building)).toEqual([{ files: [LISTENER_FILE], boxes: [] }, { files: [LISTENER_FILE], boxes: [], updating: true }]);
     expect(events.indexOf(building[1]!)).toBeLessThan(events.indexOf(done));
 
     const saved = await api('GET', `/api/maps/${id}`);
@@ -415,6 +416,20 @@ describe('a build on a map without a plan', () => {
     expect(saved.map.since).toBe(first);
     expect(saved.answers[0].built).toBe(true);
     expect(saved.report.nodes.u3).toMatchObject({ status: 'confirmed', change: { kind: 'changed' } });
+  });
+
+  it('marks only the boxes whose own code it changed while it works', async () => {
+    const { root } = committedApp();
+    const agent = scriptedAgent([
+      () => structuredClone(CARE_MAP),
+      () => { retry(root); return { concept: 'Sending now retries.', refs: ['u3'] }; },
+      () => ({}),
+    ]);
+    const { api, events, id } = await planServer(root, agent, { agentEdits: true });
+    await api('POST', `/api/maps/${id}/ask`, { question: 'Make sending retry', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    const building = events.filter((e): e is Extract<ServerEvent, { type: 'building' }> => e.type === 'building');
+    expect(building[0]!.building).toEqual({ files: [SEND], boxes: ['u3'] });
   });
 
   it('leaves the map as it is when the agent says the change doesn\'t matter to it', async () => {

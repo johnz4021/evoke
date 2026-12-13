@@ -348,7 +348,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
 - **What it is on** (`hosts/now.ts`, `NowLine` in `panel.tsx`): while an agent works for the map, the working card shows
   its latest words between steps (read by `plugin/hooks/step.mjs` from the end of its conversation file: Claude Code's
   `assistant` entries, Codex's assistant messages, which it marks `commentary`; neither promises the format, so anything
-  unexpected means no words) and what has run for 10 s or more, with how long: a command (Claude Code's own description
+  unexpected means no words; not a line that leads straight into one of illuminate's own tools, like Codex's "I'll pick
+  up the request from the map", nor anything from before the person's latest message or on show when the work arrived) and what has run for 10 s or more, with how long: a command (Claude Code's own description
   of it; Codex gives none, so its command), a helper (named by the Agent call's description), or what it left running
   when its turn ended (Claude Code lists those at Stop; the list empties once they finish). Nothing is asked of the agent:
   a tool to report through would cost a round trip each time, and during a long command it can't call anything anyway.
@@ -587,7 +588,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   secrets, `.illuminate/` and what editors write on their own (`isEditorWritten`: `.specstory`, `.vscode`, `.idea`,
   `.DS_Store`…) left out; agents don't report their edits) and tells the page (`building` event, kept on
   the job). The page shows "Building" in the top bar, "<agent> is changing the code · N files" with the files in the
-  working card and the question box (`working.ts`), and "Being changed" on boxes that cite a written file; a proposal
+  working card and the question box (`working.ts`), and "Being changed" on boxes whose own code it changed (`fingerprints` and `changedBoxes` in `core/src/fingerprint.ts`: each box's functions' body hashes, taken when the question is asked where the agent edits, compared while it builds; marking every box citing a written file lit a whole map when a big file got a few edits); a proposal
   the code just caught up with flashes once (`useJustBuilt` in `graph.tsx`). No count of proposals: a build doesn't go
   one proposal at a time. While the map is updated to what was built it says "Updating the map".
   Asked on the map to change the code, where the agent can edit (the channel sets `agentEdits`), Claude first answers

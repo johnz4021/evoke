@@ -58,8 +58,8 @@ type StepData = {
   quiet: 'before' | 'after' | null;
   /** In the Before or After view, for a box that changed: what it did then, or does now, in place of its code line. */
   delta: string | null;
-  /** The agent is writing a file this box cites, right now. */
-  building?: boolean;
+  /** The agent is changing this box's own code right now: its name, for the badge. */
+  building?: string | null;
   /** A proposal on this box was just built: lit for a moment. */
   justBuilt?: boolean;
   /** The way through this box is on, in its colour (see `branchFor`); none for what the ways share. */
@@ -262,9 +262,9 @@ function Handles() {
   );
 }
 
-/** On a box whose code the agent is writing right now. */
-function BeingChanged() {
-  return <span className="badge-building" title="Claude is changing the code this box points at. The map is re-checked as it goes."><i className="building-dot" aria-hidden="true" />Being changed</span>;
+/** On a box whose code the agent is changing right now. */
+function BeingChanged({ by }: { by: string }) {
+  return <span className="badge-building" title={`${by} is changing the code this box points at. The map is re-checked as it goes.`}><i className="building-dot" aria-hidden="true" />Being changed</span>;
 }
 
 function StepNode({ data }: NodeProps<StepNodeT>) {
@@ -309,7 +309,7 @@ function StepNode({ data }: NodeProps<StepNodeT>) {
           (to its mark, which keeps them as a tooltip) before anything can push the name out of the box. */}
       {!data.compact && (KIND[data.kind] || data.fresh || data.screen || data.proposal || data.change || data.ghost || data.inside || data.stub || data.building) && (
         <div className="step-head">
-          {data.building && <BeingChanged />}
+          {data.building && <BeingChanged by={data.building} />}
           {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
           {data.proposal && <span className="badge-proposal">{data.proposal.quiet && data.proposal.state === 'pending' ? QUIET[data.proposal.kind] : PROPOSAL[data.proposal.kind][data.proposal.state]}</span>}
           {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}{data.changeSize && !data.quiet && <span className="change-size"> {data.changeSize}</span>}</span>}
@@ -369,7 +369,7 @@ function JourneyNode({ data }: { data: StepData }) {
         </svg>
       )}
       <div className="j-tags">
-        {data.building && <BeingChanged />}
+        {data.building && <BeingChanged by={data.building} />}
         {p && <span className="badge-proposal">{PROPOSAL[p.kind][p.state]}</span>}
         {data.ghost && <span className="badge-ghost" title={GHOST[data.ghost].title}>{GHOST[data.ghost].label}</span>}
         {data.change && <span className="badge-change" title={CHANGE[data.change].title}>{data.quiet === 'before' ? 'Changes later' : CHANGE[data.change].label}</span>}
@@ -488,8 +488,11 @@ export type GraphProps = {
   onShown?: () => void;
   /** Room kept free at the sides of the whole-map view (a sub-map's arrows in and out sit there). */
   room?: { left: number; right: number };
-  /** Files the agent has written during the question it is working on now (found from the working tree). */
-  building?: readonly string[] | null;
+  /**
+   * What the agent is changing during the question it is working on now: the files it wrote (found from the working
+   * tree), the boxes whose own code it changed, and its name for the badge.
+   */
+  building?: { files: readonly string[]; boxes?: readonly string[]; by: string } | null;
 };
 
 /** Whether a box points at one of these files: its function's file or a line it cites. */
@@ -688,7 +691,14 @@ export function MapGraph(p: GraphProps) {
   };
 
   // While the agent changes the code: the files it has written, and the proposals that were just built (lit briefly).
-  const writing = useMemo(() => (p.building?.length ? new Set(p.building) : null), [p.building]);
+  // Boxes whose own code changed; from an older server, every box citing a file it wrote.
+  const writing = useMemo(() => {
+    const b = p.building;
+    if (!b?.files.length) return null;
+    if (b.boxes) return { by: b.by, has: (n: CodeMap['nodes'][number]) => b.boxes!.includes(n.id) };
+    const files = new Set(b.files);
+    return { by: b.by, has: (n: CodeMap['nodes'][number]) => cites(n, files) };
+  }, [p.building]);
   const justBuilt = useJustBuilt(p.report);
 
   const nodes = useMemo((): (StepNodeT | AreaNodeT)[] => {
@@ -773,7 +783,7 @@ export function MapGraph(p: GraphProps) {
           ghost: ghostOf(n.id),
           quiet: view === 'both' ? null : view,
           delta: view !== 'both' && check?.change?.kind === 'changed' ? (view === 'before' ? n.before : n.after) ?? null : null,
-          building: !!writing && cites(n, writing),
+          building: writing?.has(n) ? writing.by : null,
           justBuilt: justBuilt.has(n.id),
           branch,
           ...(l.flat && { journey: { w: box.w, h: box.h, shape: n.kind === 'choice' ? 'choice' as const : n.kind === 'action' ? 'action' as const : 'screen' as const, outside: n.kind === 'external', stage: stageAt.get(n.id) ?? null, show: pictured.includes(n.id) ? p.report?.screens?.[n.id]?.show ?? null : null, branch } }),
