@@ -10,14 +10,9 @@ import { proposeFix, type FixProposal } from './fixes';
 import { asksForNewMap, namedKind, type MapKind } from './kinds';
 import { answerPrompt, type EarlierTurn, type SelectionLine } from './prompts';
 import { ANSWER_SCHEMA, RawAnswer } from './schemas';
-import type { Incoming } from './store';
 
 export type Selection = { nodes?: string[]; edges?: string[]; absences?: string[]; areas?: string[] };
 export type RefStatus = { id: string; status: Status | 'unknown' };
-/** A related map, as the explainer is told of it. */
-export type RelatedMap = { id: string; title: string; boxes: { id: string; name: string }[] };
-/** A related map that a proposal in an answer would change, how in a few words, and the boxes there it touches (checked to be there). */
-export type Elsewhere = { mapId: string; title: string; note: string; boxes: { id: string; name: string }[] };
 
 export type Answer = {
   id: string;
@@ -37,13 +32,6 @@ export type Answer = {
    * after a build, the proposal's versions after a proposal (`lastDone` in the viewer's views.ts).
    */
   built?: true;
-  /**
-   * Related maps that what this answer proposes would change. Each records it (`meta.incoming`) and offers to bring it
-   * in when opened. Missing on answers that change nothing elsewhere.
-   */
-  elsewhere?: Elsewhere[];
-  /** Changes proposed on related maps that this answer drew here (ids in `meta.incoming`), which then go from there. */
-  broughtIn?: string[];
   /** Boxes whose picture of the screen this answer set (all confirmed). Missing on answers saved before screens existed. */
   screens?: string[];
   /**
@@ -95,6 +83,8 @@ export type Answer = {
    * `changed` is its report once it has (`failed` when it couldn't finish). Only where the agent can edit.
    */
   changesCode?: boolean;
+  /** What they said while it was being worked on, and the agent took in. Missing when they said nothing. */
+  said?: string[];
   changed?: { concept: string; notes?: CodeNote[]; ms: number; failed?: boolean };
   cost: number;
   /** How long it took, from the question to the reply (missing on answers saved before it was kept). */
@@ -127,10 +117,6 @@ export type AnswerOptions = {
   earlier?: readonly EarlierTurn[];
   /** Other maps saved in this repo, so a suggestion can point at one that already covers the question. */
   otherMaps?: readonly { id: string; question: string }[];
-  /** Related maps (`familyOf` in built.ts) and their boxes, so a proposal here can say which of them it changes. */
-  related?: readonly RelatedMap[];
-  /** Changes proposed on related maps that would change this one, not drawn here yet (`meta.incoming`). */
-  incoming?: readonly Incoming[];
   /** Answer in words from the code, drawing nothing: for a question about a different part of the app. */
   wordsOnly?: boolean;
   /** Asked with a box's Kinds button (the selected box): draw its kinds, as their differences call for. */
@@ -140,6 +126,8 @@ export type AnswerOptions = {
   /** How much a box must have inside it to open (`openable` in core); its defaults otherwise. */
   openable?: OpenableOptions;
   onProgress?: (p: Progress | { kind: 'status'; text: string }) => void;
+  /** What the person says meanwhile that the agent hasn't heard (`AgentRequest.said`). */
+  said?: () => string[];
   signal?: AbortSignal;
 };
 
@@ -232,22 +220,23 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   o.onProgress?.({ kind: 'status', text: 'Answering' });
   let read = 0;
   const res = await o.agent({
-    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly, candidates, kindsBox ? { kindsOf: kindsBox } : {}, !!o.edits, o.related ?? [], o.incoming ?? []),
+    prompt: answerPrompt(o.map, before, selection, o.question, citedExcerpts(o.root, o.map, o.selection), o.earlier ?? [], o.otherMaps ?? [], o.wordsOnly, candidates, kindsBox ? { kindsOf: kindsBox } : {}, !!o.edits),
     label: `Answering "${o.question}"`,
     schema: ANSWER_SCHEMA,
     cwd: o.root,
     resume: null,
     model: o.model,
     onProgress: (p) => {
-      if (p.kind !== 'status' && p.kind !== 'asking') read++;
+      if (p.kind === 'read' || p.kind === 'search' || p.kind === 'list') read++;
       o.onProgress?.(p);
     },
+    said: o.said,
     signal: o.signal,
   });
   const parsed = RawAnswer.safeParse(res.output);
   if (!parsed.success) throw new Error(`Claude's answer couldn't be read: ${parsed.error.issues.slice(0, 3).map((i) => i.message).join('; ')}`);
   // An answer in words draws nothing, proposes nothing and suggests nothing, whatever came back.
-  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined, split: undefined, elsewhere: undefined, broughtIn: undefined } : parsed.data;
+  const raw = o.wordsOnly ? { ...parsed.data, add: undefined, fix: undefined, screens: undefined, propose: undefined, ways: undefined, suggest: undefined, split: undefined } : parsed.data;
 
   const problems: string[] = [];
   let map = o.map;
@@ -375,23 +364,6 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
   const noted = notesOf(o.root, raw.notes);
   problems.push(...noted.problems);
 
-  // Related maps that what this answer proposes would change. Only with a proposal that is drawn (one that didn't
-  // check out changes nothing), and only on a related map; the boxes named are kept only if that map has them.
-  const proposes = marked.length > 0 || added.some((id) => [...map.nodes, ...map.edges].some((x) => x.id === id && x.proposed));
-  const elsewhere: Elsewhere[] = [];
-  for (const e of raw.elsewhere ?? []) {
-    const rel = (o.related ?? []).find((r) => r.id === e.map);
-    if (!proposes || !rel) {
-      problems.push(!rel ? `Not passed on to "${e.map}": it isn't a map related to this one` : `Not passed on to "${rel.title}": nothing proposed here was drawn`);
-      continue;
-    }
-    if (elsewhere.some((x) => x.mapId === rel.id)) continue;
-    const boxes = [...new Set(e.boxes ?? [])].flatMap((id) => rel.boxes.filter((b) => b.id === id));
-    elsewhere.push({ mapId: rel.id, title: rel.title, note: e.note.trim(), boxes });
-  }
-  // Changes from related maps it drew here: only ones waiting here, and only when something proposed was drawn.
-  const broughtIn = proposes ? [...new Set(raw.broughtIn ?? [])].filter((id) => (o.incoming ?? []).some((c) => c.id === id)) : [];
-
   // A map of its own, under the answer: Go inside when it names a box or area that can open, else the offer of a new
   // map (or of a saved one that covers it). Asking for a map always gets one; otherwise there's none when the reply
   // already drew on this map, or when the box or area named has too little inside it to be a map of its own.
@@ -440,8 +412,6 @@ export async function answer(o: AnswerOptions): Promise<{ answer: Answer; map: C
     ...(kindsBox || split ? { kindsOf: kindsBox ?? split!.box } : {}),
     ...(split ? { split } : {}),
     notes: noted.notes,
-    ...(elsewhere.length ? { elsewhere } : {}),
-    ...(broughtIn.length ? { broughtIn } : {}),
     problems,
     fix,
     // Claude Code doesn't report the files Claude read, so its own word counts too; it only labels the reply.

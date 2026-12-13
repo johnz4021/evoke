@@ -1,7 +1,7 @@
 // An answer as Codex posts it in its chat: the checked reply, the code its notes point at, and what the map has to act on.
 import { afterAll, describe, expect, it } from 'vitest';
 import type { Answer } from '../src/explainer';
-import { chatReply } from '../src/hosts/codex-reply';
+import { chatReply, plainRefs } from '../src/hosts/codex-reply';
 import { cleanup, copyCareApp } from './helpers';
 
 const root = copyCareApp();
@@ -33,5 +33,11 @@ describe('a reply for the chat', () => {
     expect(text).toContain('Not confirmed against the code: miss');
     expect(text).toContain("aren't in the code any more");
     expect(text).toContain('A fix is proposed on the map: approve or reject it there.');
+  });
+});
+
+describe('links to parts of the map in a reply', () => {
+  it('are their words in the chat, which has no map', () => {
+    expect(plainRefs('It [announces it](box:s4), see [the docs](https://example.com).')).toBe('It announces it, see [the docs](https://example.com).');
   });
 });

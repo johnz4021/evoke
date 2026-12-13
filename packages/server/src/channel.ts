@@ -49,8 +49,12 @@ export type ChannelOptions = {
   quietListens?: number;
   /** How long after the last illuminate tab closes the page's server stops (default 5 s, enough for a reload). */
   afterLastTabMs?: number;
-  /** Where markers for what Claude Code is asking go (tests; default ~/.cache/illuminate/asking). */
-  askingDir?: string;
+  /** Where the agents' hooks look for a session's illuminate (tests; default ~/.cache/illuminate/work). */
+  workDir?: string;
+  /** How long the map waits for the agent to hear Stop (default 20 s). */
+  haltMs?: number;
+  /** In Codex, how long without a step before the map says so (default 2 min). */
+  quietMs?: number;
   /** In Codex, how long the map can answer a permission prompt before Codex asks itself (default 5 min). */
   askWaitMs?: number;
   /** In Codex, how long the map's page can be gone before Codex asks a permission prompt itself (default 3 s). */
@@ -111,7 +115,13 @@ export function createChannel(o: ChannelOptions) {
   const host = (): HostAdapter => hosts![hostIdOf(mcp.getClientVersion())];
   const waitMs = () => o.waitMs ?? host().settings().waitMs;
 
-  const bridge: Bridge = createBridge({ host: () => host().settings(), announce: (r) => host().announce(r) });
+  const bridge: Bridge = createBridge({
+    host: () => host().settings(),
+    announce: (r) => host().announce(r),
+    halt: (id) => host().halt(id),
+    settled: (id) => host().forget(id),
+    haltMs: o.haltMs,
+  });
 
   const rootOf = (repo: unknown): string => {
     const dir = path.resolve(o.root, typeof repo === 'string' && repo.trim() ? repo : '.');
@@ -137,7 +147,7 @@ export function createChannel(o: ChannelOptions) {
           if (!servers.size) host().closed();
         },
         onEvent: (e) => void onEvent(root, e),
-        onPermission: (id, allow) => host().answerAsk?.(id, allow) ?? false,
+        onPermission: (id, reply) => host().answerAsk(id, reply),
       });
       s.catch(() => servers.delete(root));
       servers.set(root, s);
@@ -225,8 +235,8 @@ export function createChannel(o: ChannelOptions) {
     client: () => mcp.getClientVersion(),
   };
   hosts = {
-    'claude-code': createClaudeCode(kit, { listenMs: o.listenMs ?? 25 * 60_000, quietListens: o.quietListens ?? 5, askingDir: o.askingDir }),
-    codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue, askWaitMs: o.askWaitMs, pageGoneMs: o.pageGoneMs, pageHiddenMs: o.pageHiddenMs }),
+    'claude-code': createClaudeCode(kit, { listenMs: o.listenMs ?? 25 * 60_000, quietListens: o.quietListens ?? 5, workDir: o.workDir }),
+    codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue, askWaitMs: o.askWaitMs, pageGoneMs: o.pageGoneMs, pageHiddenMs: o.pageHiddenMs, quietMs: o.quietMs, workDir: o.workDir, longCalls: o.via === 'plugin' }),
   };
 
   // A newer version is mentioned once, with the first map of the session, if the check answers within a moment.
@@ -278,15 +288,11 @@ export function createChannel(o: ChannelOptions) {
           // What follows (a repair round, the check's result) only happens once this handler yields to the event loop,
           // so listening right after submitting misses nothing.
           const r = bridge.submit(id, args.output);
-          if (r.ok) {
-            h.forget?.(id);
-            return await whatNext(extra);
-          }
+          if (r.ok) return await whatNext(extra);
           return text(`That output for ${id} can't be used yet. Fix these and call illuminate_submit again:\n${r.problems.map((p) => `- ${p}`).join('\n')}`, true);
         }
         case 'illuminate_fail': {
           const id = String(args.request_id ?? '');
-          h.forget?.(id);
           const ok = bridge.fail(id, String(args.reason ?? 'no reason given'));
           return text(ok ? 'Told the person on the map.' : 'No such request is waiting.');
         }
@@ -346,6 +352,7 @@ export function createChannel(o: ChannelOptions) {
     mcp,
     bridge,
     async close() {
+      for (const h of Object.values(hosts!)) h.end?.();
       for (const s of servers.values()) await s.then((x) => x.close()).catch(() => {});
       servers.clear();
       await mcp.close();

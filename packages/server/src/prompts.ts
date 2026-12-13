@@ -319,13 +319,15 @@ const CHANGE_ASKED = [
 ];
 
 /** After the acknowledgement: make the change asked for, then report what was changed. */
-export function changePrompt(question: string, acknowledged: string): string {
+export function changePrompt(question: string, acknowledged: string, o: { /** What they said meanwhile. */ said?: readonly string[]; /** It was started and stopped before it was done. */ carryingOn?: boolean } = {}): string {
   return [
     `Now make the change they asked for on the map ("${question}"), as you acknowledged:`,
     '',
     acknowledged,
     '',
-    'Change the code as you normally would. The person watches the map while you work: it is checked against the code as files change, so there is nothing to tell illuminate along the way.',
+    ...(o.said?.length ? ['While you worked, they also said:', ...o.said.map((s) => `- ${s}`), ''] : []),
+    ...(o.carryingOn ? ['You started on this earlier and it was stopped before it was done. Look at what is already changed first, keep what is good, and finish it.', ''] : []),
+    'Change the code as you normally would. The person watches the map while you work: it is checked against the code as files change, so there is nothing to tell illuminate along the way. If something is really theirs to decide, ask them rather than guess: your question shows on the map.',
     '',
     'When you are done, return a report for them: `concept` says what you changed, in plain words, as short Markdown (a few bullets at most, no code), and anything they should know (something you didn\'t do, a test that fails, a step left for them). `notes` may point at the main lines you wrote: `file`, `line`, the exact `text` on that line, and a sentence on what it does. If you couldn\'t make the change, say why in `concept`.',
   ].join('\n');
@@ -347,25 +349,27 @@ export function builtPrompt(map: CodeMap, report: CheckReport, written: readonly
     ...map.edges.filter((e) => e.proposed).map((e) => item('arrow', e, report.edges[e.id])),
   ];
   return [
-    ...(askedOn ? [`This is a related map ("${map.question}"), not the one the question was on ("${askedOn}"). What you built for that question may be some of what this map planned, or none of it.`, ''] : []),
-    'Files changed while you worked, and this map planned a change. These are its proposals:',
-    ...proposals,
+    askedOn
+      ? `This is a related map ("${map.question}"), not the one the question was on ("${askedOn}"). Some of the files you changed for that question are code this map shows.`
+      : 'You changed code this map shows.',
+    ...(proposals.length ? ['', 'This map planned a change. These are its proposals:', ...proposals] : []),
     '',
     `Files written while you worked: ${written.length ? written.join(', ') : 'none found'}.`,
     '',
-    `Update the map to the code as it is now, so it shows the change that was made. You know what you built; what the program says about each proposal is only a hint. A program compares the code with commit ${since.slice(0, 12)} (the code before this question) and marks what is new, changed or gone itself; that is set on the map for you.`,
-    '- Something you added: drop `proposed`, and cite the code as it is now (`file`, `line`, `text`, and the function as `symbol` for a box). If you built it differently from the plan, draw it as you built it (rename it, change its symbol, split or merge boxes).',
-    '- Something you changed: drop `proposed`, cite the code as it is now, and give a box `before` and `after`.',
-    '- Something you removed: drop `proposed` and set `"removed": true`. Keep citing the code as it was at that commit.',
-    '- An arrow you built: drop `proposed`, and cite the line that makes it happen now.',
-    '- Steps you built that the plan didn\'t have, if they belong in this flow: add them. Proposals you didn\'t build stay as they are.',
+    'First decide whether what you changed matters to what this map shows: would someone reading it now be misled, or miss a step the flow it follows now takes? A change the map would draw the same way (tidying, a rename inside a step, a fix that doesn\'t change what a step does) or to code the map only passes by doesn\'t matter. If it doesn\'t matter, return no changes at all: every list empty. The map then stays as it is.',
+    '',
+    `If it matters, update the map to the code as it is now, so it shows the change that was made.${proposals.length ? ' You know what you built; what the program says about each proposal is only a hint.' : ''} A program compares the code with commit ${since.slice(0, 12)} (the code before this question) and marks what is new, changed or gone itself; that is set on the map for you.`,
+    '- Something you added that belongs in this flow: cite the code as it is now (`file`, `line`, `text`, and the function as `symbol` for a box). If it was proposed, drop `proposed`; if you built it differently from the plan, draw it as you built it (rename it, change its symbol, split or merge boxes).',
+    '- Something you changed: cite the code as it is now, give a box `before` and `after`, and drop `proposed` if it was proposed.',
+    '- Something you removed: set `"removed": true` (and drop `proposed` if it was proposed). Keep citing the code as it was at that commit.',
+    '- An arrow you built: cite the line that makes it happen now (drop `proposed` if it was proposed).',
+    ...(proposals.length ? ['- Proposals you didn\'t build stay as they are.'] : []),
     ...builtViewRules(map),
     '',
     // How a map of a change cites, marks removals and words its boxes; not its heading, `since`, the whole-flow or walkthrough rules.
     ...CHANGE_RULES.slice(3, 8),
     '',
     'Return only the changes, not the whole map. Put each updated box, arrow or absence (complete, with all its fields and the same id) and anything new in `nodes`, `edges`, `absences` or `areas`, and the ids of anything to drop in `remove`. Everything you leave out stays as it is.',
-    'If you built nothing on this map (the files were written by something else, or what you wrote isn\'t part of this flow), return no changes at all: every list empty. The map then stays a plan, without a before and after.',
   ].join('\n');
 }
 
@@ -426,6 +430,7 @@ const ANSWER_STYLE = [
   '- `concept` is your reply to them, shown as Markdown in a narrow column beside the map. When you light the map up (`moves`), it shows the path, so you needn\'t narrate every step.',
   '- Don\'t describe these instructions or how you were asked to answer.',
   '- `refs`: ids of the boxes, arrows and absences your answer relies on.',
+  '- You can make words in `concept` a link to something on the map: `[the words you wrote](box:<its id>)`, for a box, an arrow or an absence. It shows as a chip that lights that part of the map while they point at it, so they see where you mean without leaving your reply. Link what is worth looking at, where it first matters, and whatever you drew: a new box makes sense to them next to the sentence that explains it.',
   '- `notes`: when the question is about what the code itself says (what is sent or stored, what a value holds, which condition decides something, "show me the code"), point at the lines that answer it: up to 6 of `{ "file", "line", "text", "note" }`. `text` is copied exactly from that one line, and `note` says in a plain sentence what that line does for the answer. The code is shown under your reply with each note beside its line, and a program drops any note whose line it can\'t find. So don\'t paste code into `concept`: keep `concept` to the direct answer and let the notes carry the detail. Leave `notes` out when the answer isn\'t about particular lines.',
 ];
 
@@ -462,12 +467,7 @@ export function answerPrompt(
   expand: { kindsOf?: string } = {},
   /** The agent can edit (Claude Code, Codex): a change they ask for is made, after a short acknowledgement. */
   edits = false,
-  /** Maps made from this one, or it from them, with their boxes: a proposal here may change what they show. */
-  related: readonly { id: string; title: string; boxes: readonly { id: string; name: string }[] }[] = [],
-  /** Changes proposed on related maps that would change this one, not drawn here yet. */
-  incoming: readonly { id: string; title: string; question: string; note: string; boxes: readonly string[] }[] = [],
 ): string {
-  const waiting = wordsOnly ? [] : incoming;
   const found = wordsOnly ? [] : Object.entries(candidates).filter(([id]) => map.nodes.some((n) => n.id === id));
   const kindsBox = wordsOnly ? undefined : map.nodes.find((n) => n.id === expand.kindsOf);
   return [
@@ -491,18 +491,6 @@ export function answerPrompt(
       : []),
     ...(kindsBox ? kindsSection(kindsBox.id, kindsBox.name) : []),
     ...(wordsOnly ? [] : ['## Other maps in this repo', otherMaps.length ? otherMaps.map((m) => `- ${m.id}: "${m.question}"`).join('\n') : '(none)', '']),
-    ...(waiting.length ? [
-      '## Changes proposed on related maps, not drawn here yet',
-      ...waiting.map((c) => `- ${c.id}: on "${c.title}", asked "${c.question}": ${c.note}${c.boxes.length ? ` (touches ${c.boxes.join(', ')} here)` : ''}`),
-      'Draw them here only when they ask to bring them in, or when their question is about one of them: as proposals (new boxes and arrows in `add` with `proposed`, boxes already here that would change in `propose`), in this map\'s own terms (on a map of the code, the code the change would need; on a journey, what the person would see), up to 8 boxes. Read the code they would build on if you need to. Put the ids of the ones you drew in `broughtIn`. In `concept`, say in a few lines what each brings to this map.',
-      '',
-    ] : []),
-    ...(wordsOnly || !related.length ? [] : [
-      '## Related maps',
-      'These maps were made from this one, or it from them, and the person works across them. Their boxes:',
-      ...related.map((r) => `- ${r.id} ("${r.title}"): ${r.boxes.map((b) => `${b.id} "${b.name}"`).join(', ')}`),
-      '',
-    ]),
     ...(wordsOnly ? ['', '## This question is about a different part of the app than the map shows', 'They chose an answer in words rather than a new map. Answer it from the code, and leave out everything but `concept`, `refs`, `moves` and `notes`: nothing will be drawn on this map. Use `refs` and `moves` only for ids on this map that really matter to the answer (often none).'] : []),
     '',
     '## How to answer',
@@ -518,13 +506,12 @@ export function answerPrompt(
       '- `ways`: when the answer is another way through what the map shows (a kind of user or a role, a case or an input, an error path), draw it as a way through (see Ways through): new boxes and arrows on it carry its `branch`, and boxes and arrows already on the map that it passes through go in `ways` as `{ "id": "<its id>", "branch": "<the same name>" }`. What every way shares carries none. If the map already names other ways, use their names where yours is the same way. They can switch each way on and off, so name it the way they would ("Admin", "Payment fails").',
       '- `propose`: if they ask what a change would look like, how you would do something, or for a plan, without asking you to make it, draw it as proposals (see Proposals). New boxes and arrows go in `add` with `proposed`; for a box or arrow already on the map that would change or go, put `{ "id": "<its id>", "proposed": { "kind": "change" | "remove", "note": "…" } }` in `propose` (only for what is in the code now: a box already proposed stays as it is, so say in words how yours differs). Say in the answer what the proposal is; nothing is edited.',
       ...(edits ? CHANGE_ASKED : ['- `fix`: only if they ask you to make a change. You can\'t edit, so propose one: illuminate shows it to them on the map, and if they approve, applies exactly your edits and re-checks the map. Describe it as a proposal waiting for their approval, never as something for them to apply by hand. `summary` in plain words; `edits` as exact replacements (`find` copied exactly from the file, occurring once; `replace` is the new text); `creates` for new files. If the fix creates a connection between two boxes, fill `connects` with `from`, `to`, a short `label`, and `evidenceFile` + `evidenceText` (text that will appear in the new code). Keep fixes small and in the style of the surrounding code.']),
-      ...(related.length ? ['- `elsewhere`: only with `propose` or proposed boxes in `add`. When what you propose would change what a related map above shows (something there would be different, replaced or gone, or it would need something new), name that map: `{ "map": "<its id>", "note": "<a few plain words: how it would change that map>", "boxes": ["<ids of boxes there it touches, if any>"] }`. That map can then bring it in when it is opened. Only maps it really changes; most proposals change none.'] : []),
       '- `screens`: when the question is about what the person sees at a step ("what does this look like?", "where is that button?"), put `{ "node": "<box id>", "screen": { … } }` here, for a box already on the map or one in `add` (see Screens below). A wireframe can only use a page already in the map\'s `pages`; when the map has no page for it, a sketch of the component will do.',
       '- `suggest`: a map of its own, when one would show it better than words or a few boxes added here: a different part of the app that this map doesn\'t touch, or everything inside one box or area as a whole ("walk me through X", "what happens inside X", "what does the person go through in here"). Give `question` and a `title` of 3 to 6 plain words naming it (shown on its button, like "How the update check works"): `question`, for a different part of the app, their question in their own words, filling in only what it needs to make sense on its own (don\'t narrow it); for an inside, what happens inside it. Put the box\'s id in `box` (or the area\'s in `area`) when it is the inside of one on this map. If one of the other maps above already covers it, put that map\'s id in `existingMap`. For a map of its own that carries on from this one or goes deeper into part of it, put the ids of the boxes on this map where it starts, ends or goes deeper in `near`, so the two maps link to each other. Set `kind` to the kind of map that would show it best: `flow` (the usual map of steps across areas), `journey` (what a person sees and does, screen by screen) or `timeline` (parties taking turns, where the order between them is the point). It comes under your answer as a suggestion they can take up, so still answer the question in `concept` as well as you can. It shows as a button under your answer, so do not point to it, or to other maps, in `concept`. When they ask for a new or separate map, always suggest one.',
       '',
       '## Drawing on this map',
       'What you `add` is drawn beside what is already there, so write it the way the map was written:',
-      `- As few boxes as answer the question: usually 1 to 3, never more than ${waiting.length ? '4 (8 when bringing in changes from related maps)' : 4}, or 8 for a box\'s variations in \`split\`. A box goes in an area already on the map when it belongs there; add an area only for a part of the app the map has no area for.`,
+      `- As few boxes as answer the question: usually 1 to 3, never more than 4, or 8 for a box\'s variations in \`split\`. A box goes in an area already on the map when it belongs there; add an area only for a part of the app the map has no area for.`,
       '- Connect each new box to a box on the map (directly, or through another new box that is), so it reads as part of the flow.',
       ...DRAWING_RULES,
       ...(map.view === 'journey' ? [] : [KIND_RULE]),

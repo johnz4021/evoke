@@ -1,19 +1,15 @@
 // Claude Code's permission prompts on the map: what the page is shown, that its answer reaches the hook, and that it
 // stops asking once the prompt was answered in the terminal. The client plays Claude Code calling the plugin's hooks.
-import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Asking } from '../src/agent';
 import { createChannel } from '../src/channel';
 import { describeAsk, PERMISSION_TOOL, WAITING_TOOL } from '../src/hosts/permissions';
-import { cleanup, copyCareApp, waitFor } from './helpers';
-
-const plugin = fileURLToPath(new URL('../../../plugin/', import.meta.url));
+import { cleanup, copyCareApp, runHook, waitFor } from './helpers';
 
 describe('what the page is asked to approve', () => {
   it('shows the command or the change itself', () => {
@@ -28,7 +24,8 @@ describe('what the page is asked to approve', () => {
     expect(describeAsk('Bash', { command: 'echo ok‮​ # fine\tthen\r\x1b[2K' }, '/repo').detail).toBe('echo ok⟨U+202E⟩⟨U+200B⟩ # fine\tthen⟨U+000D⟩⟨U+001B⟩[2K');
   });
 
-  it('leaves questions, and anything too long to show whole, to the terminal', () => {
+  it('leaves a plan, a question it can\'t show, and anything too long to show whole, to the terminal', () => {
+    expect(describeAsk('ExitPlanMode', { plan: 'x' }, '/repo')).toEqual({ what: 'show you its plan', inTerminal: true });
     expect(describeAsk('AskUserQuestion', { questions: [] }, '/repo')).toEqual({ what: 'ask you something', inTerminal: true });
     expect(describeAsk('Bash', { command: 'x'.repeat(20_001) }, '/repo')).toEqual({ what: 'run a command', inTerminal: true });
   });
@@ -55,9 +52,9 @@ describe('permission prompts on the map', () => {
 
   beforeAll(async () => {
     home = mkdtempSync(join(tmpdir(), 'illuminate-home-'));
-    dir = join(home, '.cache', 'illuminate', 'asking');
+    dir = join(home, '.cache', 'illuminate', 'work');
     const opened: string[] = [];
-    channel = createChannel({ root: copyCareApp(), port: 0, open: (u) => opened.push(u), waitMs: 5000, askingDir: dir });
+    channel = createChannel({ root: copyCareApp(), port: 0, open: (u) => opened.push(u), waitMs: 5000, workDir: dir });
     client = new Client({ name: 'claude-code-stand-in', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([channel.mcp.connect(b), client.connect(a)]);
@@ -123,18 +120,17 @@ describe('permission prompts on the map', () => {
   });
 
   it('stops asking when the terminal said yes: the plugin\'s script sees the step end, for that session or subagent only', async () => {
-    const script = (event: object) => execFileSync('node', [join(plugin, 'hooks/settled.mjs')], { input: JSON.stringify(event), env: { ...process.env, HOME: home, USERPROFILE: home } }).toString();
+    const script = (event: object) => runHook(home, { hook_event_name: 'PostToolBatch', ...event });
     const main = hook('Bash', { command: 'npm test' });
     const sub = hook('Write', { file_path: '/repo/a.ts', content: 'x' }, 'helper');
     await waitFor(async () => (await asking()).length === 2);
-    expect(script({ session_id: 'another-session' })).toBe('');
-    expect(script({ session_id: 's-1', agent_id: 'helper' })).toBe('');
+    expect(await script({ session_id: 'another-session' })).toBe('');
+    expect(await script({ session_id: 's-1', agent_id: 'helper' })).toBe('');
     expect(await sub).toBe('{}');
     expect((await asking()).map((a) => a.what)).toEqual(['run a command']);
-    script({ session_id: 's-1' });
+    await script({ session_id: 's-1' });
     expect(await main).toBe('{}');
     expect(await asking()).toEqual([]);
-    expect(readdirSync(dir)).toEqual([]);
   });
 
   it('says to go to the terminal for a prompt the page can\'t answer, like computer use', async () => {
@@ -142,8 +138,8 @@ describe('permission prompts on the map', () => {
     const [a] = await asking();
     expect(a).toMatchObject({ what: '', inTerminal: true });
     expect((await answer(a!.id, true)).status).toBe(409);
-    rmSync(join(dir, 's-1.main'));
-    await waitFor(async () => !(await asking()).length);
+    await runHook(home, { hook_event_name: 'PostToolBatch', session_id: 's-1' });
+    expect(await asking()).toEqual([]);
 
     // The same notice for a prompt already on the page adds nothing.
     const call = hook('Bash', { command: 'npm test' });
@@ -154,36 +150,32 @@ describe('permission prompts on the map', () => {
     await call;
   });
 
+  it('shows a question with its choices, and hands Claude Code the answers by the question as it wrote it', async () => {
+    const input = { questions: [
+      { question: 'Run it when?\u200b', header: 'When', multiSelect: false, options: [{ label: 'Right away', description: 'As they convert' }, { label: 'At night' }] },
+      { question: 'Who hears?', header: 'Who', multiSelect: true, options: [{ label: 'Patient' }, { label: 'Doctor' }] },
+    ] };
+    const call = hook('AskUserQuestion', input);
+    const a = await asked('ask you something');
+    expect(a.questions).toEqual([
+      { question: 'Run it when?⟨U+200B⟩', header: 'When', options: [{ label: 'Right away', description: 'As they convert' }, { label: 'At night' }] },
+      { question: 'Who hears?', header: 'Who', options: [{ label: 'Patient' }, { label: 'Doctor' }], many: true },
+    ]);
+    const send = (answers: object) => fetch(`${page.origin}/api/maps/${mapId}/permission`, { method: 'POST', headers: headers(), body: JSON.stringify({ ask: a.id, answers }) });
+    expect((await answer(a.id, true)).status).toBe(400);
+    expect((await send({ 'Who hears?': 'Patient' })).status).toBe(400); // one is left
+    expect((await send({ 'Run it when?⟨U+200B⟩': 'At night', 'Who hears?': 'Patient, Doctor' })).status).toBe(200);
+    expect(JSON.parse(await call).hookSpecificOutput.decision).toEqual({ behavior: 'allow', updatedInput: { ...input, answers: { 'Run it when?\u200b': 'At night', 'Who hears?': 'Patient, Doctor' } } });
+    expect(await asking()).toEqual([]);
+  });
+
   it('stops asking once the work is handed in', async () => {
     const call = hook('Bash', { command: 'npm test' });
     await asked('run a command');
     await tool('illuminate_fail', { request_id: request, reason: 'stopping here' });
     expect(await call).toBe('{}');
-    expect(existsSync(join(dir, 's-1.main'))).toBe(false);
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
     // Listening for the next question is asked with nothing in hand: it goes through all the same.
     expect(await hook('mcp__illuminate__illuminate_listen', {})).toContain('allow');
-  });
-});
-
-describe('the plugin\'s hooks', () => {
-  const read = (f: string) => JSON.parse(readFileSync(join(plugin, f), 'utf8'));
-  it('call the tools illuminate answers, on the plugin\'s own server, and only a background script runs after each step', () => {
-    const manifest = read('.claude-plugin/plugin.json');
-    const { hooks } = read(manifest.hooks);
-    const of = (event: string) => hooks[event].flatMap((h: { hooks: unknown[] }) => h.hooks);
-    const server = `plugin:${manifest.name}:${Object.keys(manifest.mcpServers)[0]}`;
-    expect(of('PermissionRequest')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: PERMISSION_TOOL })]);
-    expect(of('Notification')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: WAITING_TOOL })]);
-    expect(Object.keys(hooks).sort()).toEqual(['Notification', 'PermissionRequest', 'PostToolBatch']);
-    expect(of('PostToolBatch')).toEqual([expect.objectContaining({ type: 'command', async: true })]);
-  });
-
-  it('say nothing when illuminate never ran here', () => {
-    const empty = mkdtempSync(join(tmpdir(), 'illuminate-home-'));
-    mkdirSync(join(empty, 'x'));
-    writeFileSync(join(empty, 'x', 'y'), '');
-    expect(execFileSync('node', [join(plugin, 'hooks/settled.mjs')], { input: '{}', env: { ...process.env, HOME: empty, USERPROFILE: empty }, stdio: 'pipe' }).toString()).toBe('');
-    rmSync(empty, { recursive: true, force: true });
   });
 });

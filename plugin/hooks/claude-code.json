@@ -1,5 +1,5 @@
 {
-  "description": "Shows Claude Code's permission prompts on the map while it works for illuminate.",
+  "description": "While Claude Code works for illuminate: its permission prompts and questions show on the map, what the person says there reaches it between steps, and the map hears when it stops.",
   "hooks": {
     "PermissionRequest": [
       {
@@ -28,10 +28,45 @@
         ]
       }
     ],
+    "PreToolUse": [
+      {
+        "matcher": "mcp__plugin_illuminate_illuminate__.*",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "plugin:illuminate:illuminate",
+            "tool": "illuminate_hook_session",
+            "timeout": 10,
+            "input": { "session": "${session_id}" }
+          }
+        ]
+      }
+    ],
     "PostToolBatch": [
       {
         "hooks": [
-          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/settled.mjs"], "async": true, "timeout": 10 }
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10 }
+        ]
+      }
+    ],
+    "StopFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10 }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10 }
         ]
       }
     ]

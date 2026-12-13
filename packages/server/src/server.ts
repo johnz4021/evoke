@@ -11,21 +11,21 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
-import { sdkAgent, type Agent, type Asking, type Progress } from './agent';
-import { answer, type Answer, type Elsewhere, type Selection } from './explainer';
+import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Progress } from './agent';
+import { YOU_STOPPED } from './bridge';
+import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
 import { headCommit, treeState, writtenBetween, type TreeState } from './git';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
-import { familyOf, mayHaveBuilt, updateToBuilt } from './built';
+import { familyOf, showsWritten, updateToBuilt } from './built';
 import { makeMap, type Status } from './maker';
 import { MAP_KINDS, type MapKind } from './kinds';
 import { areaInsideQuestion, areaInsideSection, changePrompt, insideQuestion, insideSection } from './prompts';
 import { CHANGE_REPORT_SCHEMA, RawChangeReport } from './schemas';
-import { createStore, type Incoming, type MapMeta, type SavedFix, type StoredMap } from './store';
+import { createStore, type MapMeta, type SavedFix, type StoredMap } from './store';
 
 /** What a map is called to a person: the few words it was offered under, else its question. */
-const titleOf = (m: StoredMap): string => m.meta.parent?.title ?? m.meta.question;
 
 export type JobKind = 'make' | 'ask';
 /**
@@ -53,7 +53,11 @@ export type Building = {
   acknowledged?: boolean;
   updating?: boolean;
 };
-export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building; /** What the agent needs the person's permission for right now. */ asking?: Asking[] };
+export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building; /** What the agent needs the person's permission for right now. */ asking?: Asking[]; /** What they said while it works, oldest first, and whether the agent has been told yet. */ said?: Said[]; /** They pressed Stop, and the agent is finishing the step it is on. */ stopping?: true; /** The agent has taken no step for a while, in words. */ quiet?: string | null };
+/** Something the person said while the agent works. `passed`: the agent was told; until then it waits for its current step to end. */
+export type Said = { text: string; passed: boolean };
+/** Work that ended before it was done, and what to say about it. `answerId`: it was the change asked for in that answer. */
+export type Failure = { question: string; error: string; answerId?: string };
 /** Of the boxes (or areas) of a map: which open (`openable` in core), whose inside is drawn (its map), and which are being drawn now. */
 export type InsideSet = { open: Record<string, Inside>; made: Record<string, string>; making: Record<string, string> };
 /** The boxes of a map that open into a map of their inside, and its areas (`areas`, missing from servers before areas opened). */
@@ -71,13 +75,46 @@ export type Insides = InsideSet & {
   grown?: { id: string; question: string; title?: string; near?: string[] }[];
 };
 /** Whether an answer changed the map itself (drew on it, put a screen on a box, marked a proposal). */
+/** A question on a map, as it was when asked: what later tells what was built. */
+type Asked = {
+  mapId: string;
+  question: string;
+  fromChat?: boolean;
+  /** The files as they were. */
+  tree: TreeState | null;
+  /** The commit the code was at (null outside git): what a map of the change it makes compares with. */
+  commit: string | null;
+  /** This map had proposals still to build: a build here is about it, whatever files it wrote. */
+  pendingHere: number;
+  /** Maps linked to this one (`familyOf`): those showing code it changes catch up after it. */
+  family: string[];
+};
+/** The change asked for in an answer ended before it was done. */
+class HalfBuilt extends Error {
+  constructor(readonly answerId: string, readonly again: () => void, readonly cause: unknown) {
+    super('The change was stopped.');
+  }
+}
+/** What is selected, by the names on the map. */
+function selectedNames(map: CodeMap, s: Selection): string[] {
+  const box = (id: string) => map.nodes.find((n) => n.id === id)?.name;
+  return [
+    ...(s.areas ?? []).map((id) => map.areas.find((a) => a.id === id)?.label),
+    ...(s.nodes ?? []).map(box),
+    ...(s.edges ?? []).map((id) => { const e = map.edges.find((x) => x.id === id); return e && `${box(e.from)} → ${box(e.to)}`; }),
+    ...(s.absences ?? []).map((id) => map.absences.find((a) => a.id === id)?.claim),
+  ].filter((n): n is string => !!n);
+}
 const drewOnMap = (a: Answer): boolean => !!(a.added.length || a.screens?.length || a.proposed?.length);
 
 export type ServerEvent =
   | { type: 'agent'; agent: PageAgent }
-  | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; fromChat?: boolean; /** When it started (epoch ms), on `started`. */ at?: number }
+  /** `error` and `answerId` on `failed`, as in `Failure`; it can be tried again. `answerId` on `started`: carrying on with the change that answer is about. */
+  | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; answerId?: string; fromChat?: boolean; /** When it started (epoch ms), on `started`. */ at?: number }
   | { type: 'progress'; mapId: string; job: JobKind; kind: string; text: string }
   | { type: 'building'; mapId: string; building: Building }
+  /** Something about the running job changed. */
+  | { type: 'jobUpdate'; mapId: string; change: Pick<JobState, 'said' | 'stopping' | 'quiet'> }
   /** What the agent needs the person's permission for, all of it (empty once it's answered, here or in the terminal). */
   | { type: 'asking'; mapId: string; asking: Asking[] }
   | { type: 'map'; mapId: string; meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }
@@ -113,8 +150,8 @@ export type ServerOptions = {
   onStop?: (reason: 'idle' | 'requested') => void;
   /** Every event sent to the open tabs, also handed here (the Claude Code channel uses it to know when work is done). */
   onEvent?: (event: ServerEvent) => void;
-  /** The person allowed or refused something the agent asked permission for (null: they'd rather answer in the agent's own window); false if it's no longer asked. */
-  onPermission?: (id: string, allow: boolean | null) => boolean;
+  /** The person answered something the agent asked (null: they'd rather answer in the agent's own window); false if it's no longer asked. */
+  onPermission?: (id: string, reply: AskReply) => boolean;
   /** Who does the model work, for the page (default: Claude, asked on the page). */
   page?: PageAgent;
 };
@@ -167,7 +204,14 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   const viewerDir = o.viewerDir ?? DEFAULT_VIEWER;
   const store = createStore(root);
   const jobs = new Map<string, JobState>();
-  const failures = new Map<string, { question: string; error: string }>();
+  /** Stops each running job. */
+  const stops = new Map<string, AbortController>();
+  /** Work that ended before it was done, by map: what the page says about it, and how to try again. Memory only. */
+  const failures = new Map<string, Failure & { again: () => void }>();
+  const failureOf = (mapId: string): Failure | null => {
+    const f = failures.get(mapId);
+    return f ? { question: f.question, error: f.error, ...(f.answerId ? { answerId: f.answerId } : {}) } : null;
+  };
   // Answers and where each fix stands are saved with the map. Only what Undo needs (the files as they were) stays in
   // memory, so after a restart an applied fix shows as applied, without Undo.
   const applied = new Map<string, { mapId: string; applied: AppliedFix; mapBefore: CodeMap }>();
@@ -212,8 +256,33 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (!clients.size && !jobs.size) void stopSelf('idle');
     }, ms);
   };
+  /** A job begins: whatever ended early here before is behind us. Returns the signal that stops it. */
+  const beginJob = (mapId: string, job: JobState, answerId?: string): AbortSignal => {
+    const stop = new AbortController();
+    jobs.set(mapId, job);
+    stops.set(mapId, stop);
+    failures.delete(mapId);
+    broadcast({ type: 'job', mapId, job: job.kind, status: 'started', question: job.question, at: job.startedAt, ...(answerId ? { answerId } : {}) });
+    return stop.signal;
+  };
+  /** Changes what the page shows about a running job. */
+  const updateJob = (mapId: string, change: Pick<JobState, 'said' | 'stopping' | 'quiet'>) => {
+    const job = jobs.get(mapId);
+    if (!job) return;
+    Object.assign(job, change);
+    broadcast({ type: 'jobUpdate', mapId, change });
+  };
+  /** What the person has said during a job that the agent hasn't heard; handing it over counts as telling it. */
+  const takeSaid = (mapId: string) => (): string[] => {
+    const said = jobs.get(mapId)?.said ?? [];
+    const fresh = said.filter((x) => !x.passed).map((x) => x.text);
+    if (fresh.length) updateJob(mapId, { said: said.map((x) => ({ ...x, passed: true })) });
+    return fresh;
+  };
+  const heard = (mapId: string): string[] => (jobs.get(mapId)?.said ?? []).filter((x) => x.passed).map((x) => x.text);
   const endJob = (mapId: string) => {
     jobs.delete(mapId);
+    stops.delete(mapId);
     armIdle();
   };
 
@@ -229,6 +298,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       running.asking = p.asking;
       return broadcast({ type: 'asking', mapId, asking: p.asking });
     }
+    if (p.kind === 'quiet') return updateJob(mapId, { quiet: p.quiet });
     jobs.get(mapId)?.progress.push(p.text);
     broadcast({ type: 'progress', mapId, job, kind: p.kind, text: p.text });
   };
@@ -290,23 +360,24 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   // While Claude works on a question it may change the code, so the map is re-checked every few seconds until it's done.
   const recheckEvery = o.recheckEvery ?? 3000;
   const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+  /** Why a job ended early. However an agent words being stopped, it is the person who did it. */
+  const endedBy = (err: unknown, signal: AbortSignal) => (signal.aborted && !(err instanceof AgentStopped) ? YOU_STOPPED : errorText(err));
 
-  function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null): string {
+  function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null, again?: string): string {
     const q = question.trim();
     if (!q) throw new HttpError(400, 'Ask a question to map.');
     // A map holds a question of up to QUESTION_MAX characters; a longer one would only fail once the map is drawn.
     if (q.length > QUESTION_MAX) throw new HttpError(400, `That question is ${q.length} characters long. Ask it in ${QUESTION_MAX} or fewer.`);
-    const id = store.newId(q, new Set([...jobs.keys(), ...failures.keys()]));
+    const id = again ?? store.newId(q, new Set([...jobs.keys(), ...failures.keys()]));
     const inOf = parent?.box ? { mapId: parent.mapId, box: parent.box.id } : parent?.area ? { mapId: parent.mapId, area: parent.area.id } : null;
-    jobs.set(id, { kind: 'make', question: q, progress: [], startedAt: Date.now(), ...(inOf ? { inside: inOf } : {}) });
-    broadcast({ type: 'job', mapId: id, job: 'make', status: 'started', question: q, at: jobs.get(id)!.startedAt });
+    const signal = beginJob(id, { kind: 'make', question: q, progress: [], startedAt: Date.now(), ...(inOf ? { inside: inOf } : {}) });
     // The map it is the inside of hears that its box or area is being drawn, and again once it's drawn or failed (and
     // any map it grew out of, so its boxes or its edge link to it).
     const outer = inOf ? inOf.mapId : parent?.mapId ?? null;
     if (outer) tellInsides(outer);
     void (async () => {
       try {
-        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(inside?.length ? { inside } : {}), kind });
+        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(inside?.length ? { inside } : {}), kind, signal });
         const now = new Date().toISOString();
         const stored: StoredMap = {
           meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent },
@@ -319,8 +390,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         if (outer) tellInsides(outer);
       } catch (err) {
         endJob(id);
-        failures.set(id, { question: q, error: errorText(err) });
-        broadcast({ type: 'job', mapId: id, job: 'make', status: 'failed', question: q, error: errorText(err) });
+        const error = endedBy(err, signal);
+        failures.set(id, { question: q, error, again: () => void startMap(q, parent, inside, kind, id) });
+        broadcast({ type: 'job', mapId: id, job: 'make', status: 'failed', question: q, error });
         if (outer) tellInsides(outer);
       }
     })();
@@ -333,87 +405,123 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (jobs.has(mapId)) throw new HttpError(409, busy);
     const q = question.trim();
     if (!q) throw new HttpError(400, 'Ask a question.');
-    jobs.set(mapId, { kind: 'ask', question: q, progress: [], startedAt: Date.now() });
-    broadcast({ type: 'job', mapId, job: 'ask', status: 'started', question: q, at: jobs.get(mapId)!.startedAt });
-    // A map with proposals still to build: where things stand now, and the commit the code is at, so if this question
-    // builds some of them the map can be updated to a map of that change (built.ts). Related maps too (made from one
-    // another): what is built here may be what one of them planned.
-    const pendingHere = check(stored.map, root).summary.proposals.pending;
-    const family = familyOf(mapId, store.list());
-    const relatedPlans = family.flatMap((id) => {
-      const m = store.get(id);
-      const pending = m ? check(m.map, root).summary.proposals.pending : 0;
-      return pending ? [{ id, pending }] : [];
-    });
-    const startedAt = pendingHere || relatedPlans.length ? resolveCommit(root, 'HEAD') : null;
+    // Where things stand now, and the commit the code is at, so if this question changes code this map (or a map linked
+    // to it) shows, the map can be updated to a map of that change (built.ts).
     const tree = treeState(root, isSecretPath);
-    const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, tree); }, recheckEvery);
+    const asked: Asked = {
+      mapId, question: q, fromChat: opts.fromChat, tree,
+      pendingHere: check(stored.map, root).summary.proposals.pending,
+      family: familyOf(mapId, store.list()),
+      commit: tree ? resolveCommit(root, 'HEAD') : null,
+    };
+    runAsked(asked, () => startAsk(mapId, q, selection, opts), async (signal) => {
+      // The conversation so far (the last few turns), so a follow-up can lean on what was just said.
+      const earlier = (stored.answers ?? [])
+        .map((a) => ({ question: [a.question, ...(a.said ?? [])].join(' / '), concept: a.concept || (a.offer ? `(A different part of the app: offered a map for "${a.offer.question}".)` : '') }))
+        .filter((a) => a.concept)
+        .slice(-6);
+      const otherMaps = store.list().filter((m) => m.id !== mapId).slice(0, 30).map((m) => ({ id: m.id, question: m.question }));
+      const r = await answer({
+        root, map: stored.map, selection, question: q, agent, session: stored.meta.explainerSession, model: o.model, signal, said: takeSaid(mapId),
+        earlier, otherMaps, wordsOnly: opts.wordsOnly, edits: !!o.agentEdits, ...(opts.expand ? { expand: opts.expand } : {}), onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
+      });
+      const said = heard(mapId);
+      if (said.length) r.answer.said = said;
+      // A saved map Claude says covers it is offered only while it is still current (fresh.ts); otherwise the
+      // suggestion is a new map, which it already describes.
+      const covers = r.answer.offer?.existing;
+      if (covers) {
+        const saved = store.get(covers.id);
+        if (!saved || !stillCurrent(root, saved)) r.answer.offer = { ...r.answer.offer!, existing: null };
+      }
+      const latest = store.get(mapId) ?? stored;
+      const next: StoredMap = {
+        ...latest,
+        meta: { ...latest.meta, explainerSession: r.sessionId, cost: latest.meta.cost + r.answer.cost, updatedAt: new Date().toISOString() },
+        map: drewOnMap(r.answer) ? r.map : latest.map,
+        answers: [...(latest.answers ?? []), r.answer],
+        fixes: r.answer.fix ? withFix(latest, r.answer.fix.id, { status: 'proposed' }) : latest.fixes,
+      };
+      store.save(next);
+      if (drewOnMap(r.answer)) publishMap(next);
+      else recheck(mapId);
+      broadcast({ type: 'answer', mapId, answer: r.answer });
+      // They asked for a change: the reply is the acknowledgement. Now the agent makes it and reports what it changed,
+      // while the job stays open, so the page keeps re-checking and showing what is being written.
+      const session = r.answer.changesCode ? await makeChange(asked, r.answer, r.answeredIn, signal) : r.answeredIn;
+      return { answerId: r.answer.id, session };
+    });
+  }
+
+  /**
+   * A question on a map being worked on, from its start (or from where its change left off, `again`) to its end: the
+   * map keeps up with the code meanwhile, and afterwards with what was built. `again` starts it over if it ends early.
+   */
+  function runAsked(a: Asked, again: () => void, work: (signal: AbortSignal) => Promise<{ answerId: string; session: string | null }>, carryingOn?: string) {
+    const { mapId } = a;
+    const signal = beginJob(mapId, { kind: 'ask', question: a.question, progress: [], startedAt: Date.now() }, carryingOn);
+    const ticking = setInterval(() => { recheck(mapId); noteWritten(mapId, a.tree); }, recheckEvery);
     ticking.unref?.();
     void (async () => {
       try {
-        // The conversation so far (the last few turns), so a follow-up can lean on what was just said.
-        const earlier = (stored.answers ?? [])
-          .map((a) => ({ question: a.question, concept: a.concept || (a.offer ? `(A different part of the app: offered a map for "${a.offer.question}".)` : '') }))
-          .filter((a) => a.concept)
-          .slice(-6);
-        const otherMaps = store.list().filter((m) => m.id !== mapId).slice(0, 30).map((m) => ({ id: m.id, question: m.question }));
-        // Related maps and their boxes: a proposal here may rethink what one of them shows (`elsewhere`).
-        const related = family.slice(0, 6).flatMap((id) => {
-          const m = store.get(id);
-          return m ? [{ id, title: titleOf(m), boxes: m.map.nodes.filter((n) => !n.removed).slice(0, 40).map((n) => ({ id: n.id, name: n.name })) }] : [];
-        });
-        const r = await answer({
-          root, map: stored.map, selection, question: q, agent, session: stored.meta.explainerSession, model: o.model,
-          earlier, otherMaps, related, incoming: stored.meta.incoming ?? [], wordsOnly: opts.wordsOnly, edits: !!o.agentEdits, ...(opts.expand ? { expand: opts.expand } : {}), onProgress: progress(mapId, 'ask'), ...(o.openable ? { openable: o.openable } : {}),
-        });
-        // A saved map Claude says covers it is offered only while it is still current (fresh.ts); otherwise the
-        // suggestion is a new map, which it already describes.
-        const covers = r.answer.offer?.existing;
-        if (covers) {
-          const saved = store.get(covers.id);
-          if (!saved || !stillCurrent(root, saved)) r.answer.offer = { ...r.answer.offer!, existing: null };
-        }
-        const latest = store.get(mapId) ?? stored;
-        // Changes from related maps it drew here are no longer waiting.
-        const incoming = (latest.meta.incoming ?? []).filter((c) => !r.answer.broughtIn?.includes(c.id));
-        const next: StoredMap = {
-          ...latest,
-          meta: { ...latest.meta, incoming, explainerSession: r.sessionId, cost: latest.meta.cost + r.answer.cost, updatedAt: new Date().toISOString() },
-          map: drewOnMap(r.answer) ? r.map : latest.map,
-          answers: [...(latest.answers ?? []), r.answer],
-          fixes: r.answer.fix ? withFix(latest, r.answer.fix.id, { status: 'proposed' }) : latest.fixes,
-        };
-        store.save(next);
-        if (drewOnMap(r.answer) || r.answer.broughtIn?.length) publishMap(next);
-        else recheck(mapId);
-        broadcast({ type: 'answer', mapId, answer: r.answer });
-        for (const e of r.answer.elsewhere ?? []) passOn(e, { mapId, title: titleOf(next), answerId: r.answer.id, question: q });
-        // They asked for a change: the reply is the acknowledgement. Now the agent makes it and reports what it changed,
-        // while the job stays open, so the page keeps re-checking and showing what is being written.
-        const session = r.answer.changesCode ? await makeChange(mapId, r.answer, q, r.answeredIn) : r.answeredIn;
+        const { answerId, session } = await work(signal);
         clearInterval(ticking);
-        const written = noteWritten(mapId, tree);
+        const written = noteWritten(mapId, a.tree);
         recheck(mapId);
-        // Code was written on a map with proposals: the agent updates the map to what it built. Then each related map
-        // whose plan it may have built, in turn, in the same session, so the agent knows what it did.
-        if (startedAt && written.length) {
-          let s = session;
-          if (pendingHere) s = await updateBuilt(mapId, { answerId: r.answer.id }, written, startedAt, s);
-          for (const rel of relatedPlans) {
-            const other = store.get(rel.id);
-            if (!other || jobs.has(rel.id) || !mayHaveBuilt(other.map, root, rel.pending, written)) continue;
-            s = await updateBuilt(rel.id, { from: { mapId, question: stored.meta.question }, via: mapId }, written, startedAt, s);
-          }
-        }
+        // Code was written that this map shows (or it built this map's plan): the agent updates the map to the change,
+        // if it matters here. Then the map is free, and each linked map showing code it changed catches up in turn.
+        let s = session;
+        const here = store.get(mapId);
+        if (a.commit && written.length && here && (a.pendingHere || showsWritten(here.map, written))) s = await updateBuilt(mapId, { answerId }, written, a.commit, s, signal);
+        // Said too late for this work (or to an agent that can't be told in the middle of it): it is the next question.
+        const left = (jobs.get(mapId)?.said ?? []).filter((x) => !x.passed).map((x) => x.text);
         endJob(mapId);
-        broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: q, fromChat: opts.fromChat });
+        broadcast({ type: 'job', mapId, job: 'ask', status: 'done', question: a.question, fromChat: a.fromChat });
+        if (left.length && !signal.aborted) startAsk(mapId, left.join('\n'), {});
+        if (a.commit && written.length && !signal.aborted) void catchUp({ mapId, question: store.get(mapId)?.map.question ?? a.question }, a.family, written, a.commit, s);
       } catch (err) {
         clearInterval(ticking);
+        const half = err instanceof HalfBuilt ? err : null;
+        const error = endedBy(half ? half.cause : err, signal);
         endJob(mapId);
+        failures.set(mapId, { question: a.question, error, ...(half ? { answerId: half.answerId } : {}), again: half ? half.again : again });
         recheck(mapId);
-        broadcast({ type: 'job', mapId, job: 'ask', status: 'failed', question: q, error: errorText(err) });
+        broadcast({ type: 'job', mapId, job: 'ask', status: 'failed', question: a.question, error, ...(half ? { answerId: half.answerId } : {}) });
       }
     })();
+  }
+
+  /** The person pressed Stop: the agent is told after the step it is on, and what it already changed stays. */
+  function stopJob(mapId: string) {
+    const stop = stops.get(mapId);
+    if (!stop) throw new HttpError(409, 'Nothing is being worked on here any more.');
+    if (stop.signal.aborted) return;
+    updateJob(mapId, { stopping: true });
+    stop.abort();
+  }
+
+  /** Does again what ended early, or what the agent went quiet on (that is stopped first, without waiting for it). */
+  async function tryAgain(mapId: string) {
+    if (jobs.get(mapId)?.quiet) {
+      stopJob(mapId);
+      for (let i = 0; i < 100 && jobs.has(mapId); i++) await new Promise((r) => setTimeout(r, 50));
+    }
+    if (jobs.has(mapId)) throw new HttpError(409, busy);
+    const f = failures.get(mapId);
+    if (!f) throw new HttpError(409, 'There is nothing to try again here.');
+    f.again();
+  }
+
+  /** The person said something while the agent works on this map: it hears it after the step it is on. */
+  function tell(mapId: string, said: string, selection: Selection) {
+    const job = jobs.get(mapId);
+    const map = store.get(mapId)?.map;
+    if (!map || job?.kind !== 'ask' || job.stopping) return startAsk(mapId, said, selection);
+    const q = said.trim();
+    if (!q) throw new HttpError(400, 'Say something first.');
+    if (q.length > 4000) throw new HttpError(400, 'That is too long. Say it in 4,000 characters or fewer.');
+    const about = selectedNames(map, selection);
+    updateJob(mapId, { said: [...(job.said ?? []), { text: about.length ? `About ${about.map((n) => `"${n}"`).join(', ')}: ${q}` : q, passed: false }] });
   }
 
   /** Tells pages what the agent is doing to the code, when that changed. */
@@ -437,60 +545,51 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
    * After the acknowledgement of a change they asked for: the agent makes it, then reports what it changed, which is
    * added to the same turn of the conversation (`changed` on the answer). Returns the session that made it.
    */
-  async function makeChange(mapId: string, ack: Answer, question: string, session: string | null): Promise<string | null> {
+  async function makeChange(asked: Asked, ack: Answer, session: string | null, signal: AbortSignal, carryingOn = false): Promise<string | null> {
+    const { mapId, question } = asked;
     setBuilding(mapId, { acknowledged: true });
-    progress(mapId, 'ask')({ kind: 'status', text: 'Making the change' });
+    progress(mapId, 'ask')({ kind: 'status', text: carryingOn ? 'Carrying on with the change' : 'Making the change' });
     const started = Date.now();
     let changed: NonNullable<Answer['changed']>;
     let made = session;
+    let stopped: unknown = null;
     try {
-      const res = await agent({ prompt: changePrompt(question, ack.concept), label: `Making the change asked for on the map: "${question}"`, schema: CHANGE_REPORT_SCHEMA, cwd: root, resume: session, model: o.model, onProgress: progress(mapId, 'ask') });
+      const res = await agent({ prompt: changePrompt(question, ack.concept, { said: ack.said, carryingOn }), label: `Making the change asked for on the map: "${question}"`, schema: CHANGE_REPORT_SCHEMA, cwd: root, resume: session, model: o.model, edits: true, onProgress: progress(mapId, 'ask'), said: takeSaid(mapId), signal });
       const raw = RawChangeReport.safeParse(res.output);
       if (!raw.success) throw new Error(`the report on the change couldn't be read: ${raw.error.issues.slice(0, 3).map((i) => i.message).join('; ')}`);
       const notes = raw.data.notes?.length ? checkNotes(root, raw.data.notes).notes : [];
       changed = { concept: raw.data.concept, ...(notes.length ? { notes } : {}), ms: Date.now() - started };
       made = res.sessionId;
     } catch (err) {
-      changed = { concept: `The change wasn't finished: ${errorText(err)}`, ms: Date.now() - started, failed: true };
+      if (err instanceof AgentStopped || signal.aborted) stopped = err;
+      const kept = stopped && noteWritten(mapId, asked.tree).length ? ' What was already changed is still in your code.' : '';
+      changed = { concept: stopped ? `${endedBy(err, signal)}${kept}` : `The change wasn't finished: ${errorText(err)}`, ms: Date.now() - started, failed: true };
     }
     const latest = store.get(mapId);
-    const updated = { ...ack, changed };
+    const said = [...(ack.said ?? []), ...heard(mapId).filter((t) => !ack.said?.includes(t))];
+    const updated: Answer = { ...ack, ...(said.length ? { said } : {}), changed };
     if (latest) store.save({ ...latest, answers: (latest.answers ?? []).map((a) => (a.id === ack.id ? updated : a)) });
     broadcast({ type: 'answerUpdate', mapId, answer: updated });
+    // Trying again carries on with the change, not with the question: it was already answered.
+    if (stopped) {
+      const carryOn = (): void => runAsked(asked, carryOn, async (s) => ({ answerId: ack.id, session: await makeChange(asked, updated, session, s, true) }), ack.id);
+      throw new HalfBuilt(ack.id, carryOn, stopped);
+    }
     return made;
   }
 
   /**
-   * Code was written during a question on a map with proposals: the agent that wrote it updates the map to the code as
-   * it is now, a map of the change since `since`. The answer is already shown; if the update fails the map stays as it was.
+   * After a build, in the job on that map: `mark` is the answer here it was built in, or for a linked map, the map whose
+   * question built it. Returns the session to continue with.
    */
-  /**
-   * A proposal on one map would change a related one: that map records it, and offers to bring it in when opened. One
-   * record per answer; nothing is drawn there until the person asks.
-   */
-  function passOn(e: Elsewhere, from: { mapId: string; title: string; answerId: string; question: string }) {
-    const target = store.get(e.mapId);
-    if (!target) return;
-    const boxes = e.boxes.map((b) => b.id).filter((id) => target.map.nodes.some((n) => n.id === id));
-    const change: Incoming = { id: `${from.mapId}:${from.answerId}`, ...from, note: e.note, boxes, at: new Date().toISOString() };
-    const next: StoredMap = { ...target, meta: { ...target.meta, incoming: [...(target.meta.incoming ?? []).filter((c) => c.id !== change.id), change] } };
-    store.save(next);
-    publishMap(next);
-  }
-
-  /**
-   * `mark`: the answer here it was built in, or for a related map, the map whose question built it (`via`: whose job
-   * this runs in, which says how it goes). Returns the session to continue with.
-   */
-  async function updateBuilt(mapId: string, mark: { answerId: string } | { from: { mapId: string; question: string }; via: string }, written: string[], since: string, session: string | null): Promise<string | null> {
+  async function updateBuilt(mapId: string, mark: { answerId: string } | { from: { mapId: string; question: string } }, written: string[], since: string, session: string | null, signal: AbortSignal): Promise<string | null> {
     const stored = store.get(mapId);
     if (!stored) return session;
-    const jobOf = 'via' in mark ? mark.via : mapId;
-    const say = progress(jobOf, 'ask');
-    setBuilding(jobOf, { updating: true });
-    say({ kind: 'status', text: 'via' in mark ? `Updating the related map "${stored.meta.parent?.title ?? stored.meta.question}" too` : 'Updating the map to the code you changed' });
+    const say = progress(mapId, 'ask');
+    setBuilding(mapId, { updating: true });
+    say({ kind: 'status', text: 'from' in mark ? `Checking if the change made on "${mark.from.question}" affects this map` : 'Checking if the change affects this map' });
     try {
-      const u = await updateToBuilt({ root, map: stored.map, written, since, agent, session, model: o.model, onProgress: say, ...('from' in mark ? { askedOn: mark.from.question } : {}) });
+      const u = await updateToBuilt({ root, map: stored.map, written, since, agent, session, model: o.model, onProgress: say, signal, ...('from' in mark ? { askedOn: mark.from.question } : {}) });
       if (!u) {
         say({ kind: 'status', text: 'The map couldn\'t be updated, so it stays as it was' });
         return session;
@@ -498,7 +597,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if ('nothingBuilt' in u) {
         const latest = store.get(mapId);
         if (latest && u.cost) store.save({ ...latest, meta: { ...latest.meta, cost: latest.meta.cost + u.cost } });
-        say({ kind: 'status', text: 'Nothing on the map was built, so it stays as it was' });
+        say({ kind: 'status', text: 'The change doesn\'t affect this map, so it stays as it was' });
         return u.sessionId ?? session;
       }
       const latest = store.get(mapId) ?? stored;
@@ -518,6 +617,27 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     } catch (err) {
       say({ kind: 'status', text: `The map couldn't be updated (${errorText(err)}), so it stays as it was` });
       return session;
+    }
+  }
+
+  /**
+   * After a build on one map, each map linked to it that shows code the build wrote catches up, one at a time, each as a
+   * job of its own on that map (its page shows it, with Stop), so the map asked on is free meanwhile. The agent is one
+   * session: a question asked meanwhile waits its turn, and says so (bridge.ts).
+   */
+  async function catchUp(from: { mapId: string; question: string }, family: readonly string[], written: string[], since: string, session: string | null) {
+    let s = session;
+    for (const id of family) {
+      const other = store.get(id);
+      if (!other || jobs.has(id) || !showsWritten(other.map, written)) continue;
+      const question = `Catching up with the change made on "${from.question}"`;
+      const signal = beginJob(id, { kind: 'ask', question, progress: [], startedAt: Date.now() });
+      setBuilding(id, { updating: true });
+      s = await updateBuilt(id, { from }, written, since, s, signal);
+      const left = (jobs.get(id)?.said ?? []).map((x) => x.text);
+      endJob(id);
+      broadcast({ type: 'job', mapId: id, job: 'ask', status: 'done', question });
+      if (left.length && !signal.aborted) startAsk(id, left.join('\n'), {});
     }
   }
 
@@ -684,12 +804,12 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       const job = jobs.get(mapId) ?? null;
       if (!stored) {
         // The page also learns who asks here while the map is still being made, or it shows the wrong question box.
-        if (job || failures.has(mapId)) return json(res, 200, { meta: null, map: null, report: null, job, failure: failures.get(mapId) ?? null, answers: [], agent: page });
+        if (job || failures.has(mapId)) return json(res, 200, { meta: null, map: null, report: null, job, failure: failureOf(mapId), answers: [], agent: page });
         throw new HttpError(404, 'No such map.');
       }
       const report = check(stored.map, root);
       sent.set(mapId, JSON.stringify([stored.map, report]));
-      return json(res, 200, { ...stored, report, insides: insidesOf(stored), job, failure: null, answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
+      return json(res, 200, { ...stored, report, insides: insidesOf(stored), job, failure: job ? null : failureOf(mapId), answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
     }
     // Go inside a box or an area: the map of its inside, made now unless it's drawn or being drawn already (then it is
     // that one, whatever was asked). Only what the code finds has enough inside it opens (`openable` in core). The
@@ -754,24 +874,40 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       startAsk(mapId, String(body.question ?? ''), asSelection(body.selection), body.expand === 'kinds' ? { expand: 'kinds' } : {});
       return json(res, 202, { ok: true });
     }
-    // Allow or refuse what the agent is asking permission for. Whatever the terminal said first stands.
+    // While the agent works: say something more about it, stop it, or (once it ended early) do it again.
+    if (mapId && parts[2] === 'say' && parts.length === 3 && m === 'POST') {
+      const body = await readBody(req);
+      tell(mapId, String(body.text ?? ''), asSelection(body.selection));
+      return json(res, 202, { ok: true });
+    }
+    if (mapId && parts[2] === 'stop' && parts.length === 3 && m === 'POST') {
+      stopJob(mapId);
+      return json(res, 202, { ok: true });
+    }
+    if (mapId && parts[2] === 'again' && parts.length === 3 && m === 'POST') {
+      await tryAgain(mapId);
+      return json(res, 202, { ok: true });
+    }
+    // Answer what the agent asked: allow or refuse it, or the answers to its questions. Whatever the terminal said first stands.
     if (mapId && parts[2] === 'permission' && parts.length === 3 && m === 'POST') {
       const body = await readBody(req);
       const asked = jobs.get(mapId)?.asking?.find((a) => a.id === body.ask && !a.inTerminal);
       // `null` leaves it to the agent's own prompt, where the agent holds that back for the map.
-      if (typeof body.allow !== 'boolean' && !(body.allow === null && (!asked || asked.handTo))) throw new HttpError(400, 'Say whether to allow it.');
-      if (!asked || !o.onPermission?.(asked.id, body.allow)) throw new HttpError(409, 'That was already answered.');
+      const toAgent = body.allow === null && (!asked || !!asked.handTo);
+      let reply: AskReply;
+      if (asked?.questions && !toAgent) {
+        const given = body.answers && typeof body.answers === 'object' ? body.answers as Record<string, unknown> : {};
+        const answers = asked.questions.map((x) => [x.question, typeof given[x.question] === 'string' ? (given[x.question] as string).trim().slice(0, 4000) : ''] as const);
+        if (answers.some(([, v]) => !v)) throw new HttpError(400, 'Answer each question first.');
+        reply = { answers: Object.fromEntries(answers) };
+      } else {
+        if (typeof body.allow !== 'boolean' && !toAgent) throw new HttpError(400, 'Say whether to allow it.');
+        reply = body.allow as boolean | null;
+      }
+      if (!asked || !o.onPermission?.(asked.id, reply)) throw new HttpError(409, 'That was already answered.');
       return json(res, 200, { ok: true });
     }
     // Put away the changes proposed on related maps that are waiting here, without drawing them.
-    if (mapId && parts[2] === 'incoming' && parts[3] === 'dismiss' && parts.length === 4 && m === 'POST') {
-      const stored = store.get(mapId);
-      if (!stored) throw new HttpError(404, 'No such map.');
-      const next: StoredMap = { ...stored, meta: { ...stored.meta, incoming: [] } };
-      store.save(next);
-      publishMap(next);
-      return json(res, 200, { ok: true });
-    }
     if (mapId && parts[2] === 'recheck' && m === 'POST') {
       // The page that asked gets the result whatever was sent before (another tab may have seen it first); the other
       // pages hear only if it changed.

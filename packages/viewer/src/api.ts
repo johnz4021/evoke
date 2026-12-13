@@ -1,5 +1,5 @@
 // Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
-import type { Answer, Asking, CheckReport, CodeMap, CodeView, Insides, MapKind, MapMeta, PageAgent, Selection, ServerEvent } from './types';
+import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, PageAgent, Said, Selection, ServerEvent } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -43,13 +43,20 @@ export type JobInfo = {
   building?: { files: string[]; acknowledged?: boolean; updating?: boolean };
   /** What the agent needs the person's permission for right now. */
   asking?: Asking[];
+  /** What they said while it works, and whether the agent has been told yet. */
+  said?: Said[];
+  /** They pressed Stop, and the agent is finishing the step it is on. */
+  stopping?: true;
+  /** The agent has taken no step for a while, in words. */
+  quiet?: string | null;
 };
 export type MapPayload = {
   meta: MapMeta | null;
   map: CodeMap | null;
   report: CheckReport | null;
   job: JobInfo | null;
-  failure: { question: string; error: string } | null;
+  /** What ended here before it was done; it can be tried again. */
+  failure: Failure | null;
   answers: Answer[];
   /** Fixes that are waiting for approval or applied; any other fix was rejected. */
   fixes?: Record<string, { status: 'proposed' | 'applied'; edgeId?: string | null; closed?: string[]; undoable?: boolean }>;
@@ -73,9 +80,16 @@ export const api = {
   /** What is selected on this page and the walkthrough stop on screen, for questions asked in the agent's chat. */
   selection: (id: string, selection: Selection, step: string | null) => call<{ ok: true }>('PUT', `/api/maps/${encodeURIComponent(id)}/selection`, { selection, step }),
   /** Put away the changes proposed on related maps that are waiting on this one, without drawing them. */
-  dismissIncoming: (id: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/incoming/dismiss`),
   /** Allow or refuse something the agent is asking permission for (null: have the agent ask in its own window). */
   permission: (id: string, ask: string, allow: boolean | null) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, allow }),
+  /** Their answers to what the agent asks them, by question. */
+  reply: (id: string, ask: string, answers: Record<string, string>) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, answers }),
+  /** Say something to the agent while it works: it hears it after the step it is on. */
+  say: (id: string, text: string, selection: Selection) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/say`, { text, selection }),
+  /** Stop what the agent is doing for this map. What it already changed stays. */
+  stopWork: (id: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/stop`),
+  /** Do again what ended before it was done, or what the agent went quiet on. */
+  again: (id: string) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/again`),
   /** Check the map against the code as it is now (code only, no model). */
   recheck: (id: string) => call<{ meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }>('POST', `/api/maps/${encodeURIComponent(id)}/recheck`),
   /** `expand: 'kinds'`: asked with a box's Kinds pill, so Claude shows its kinds in the form that reads best. */

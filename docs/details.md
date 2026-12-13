@@ -28,8 +28,21 @@ handing in answers and listening go through until you restart Claude Code. Edits
 
 When Claude Code needs your permission while it works for illuminate (to run a command, edit a file), the map asks too:
 it shows the command or change, with Allow and Deny. The prompt stays in your terminal as well, and the first answer
-counts. Some can only be answered in the terminal (a question from Claude, computer use asking to control an app); then
+counts. Some can only be answered in the terminal (computer use asking to control an app); then
 the map says it's waiting for you there. Prompts from anything else you do in that session stay in the terminal.
+
+## While it works
+
+You can stay on the map while your agent answers or builds, in Claude Code and in Codex (this needs the plugin's hooks):
+- **Say more.** Type in the question box: the agent hears it after the step it's on.
+- **Stop.** It stops after the step it's on. What it already changed stays in your code.
+- **Its questions** show on the map, with its options as buttons and room for your own answer.
+- **If it stops early**, the map says why when it can (you interrupted it, an error) and offers Try again, which carries on from what is
+  already built. Codex doesn't say when it reaches its usage limit, so after about two minutes without a step the map tells
+  you to check its window.
+- **After a build**, the map you asked on is updated to the change when it touches code the map shows (Before / After),
+  and then any map made from it, or that it was made from, that shows the changed code. Each map is updated only if the
+  change matters to what it shows. You can ask on the first map again while the others catch up: your question waits its turn.
 
 Moving long tool calls to the background is on by default; if you've turned it off (`CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS=0`),
 listening holds your terminal until you ask on the map. Starting Claude Code with
@@ -60,8 +73,8 @@ the command or change and the folder it runs in, with Allow, Deny and Answer in 
 access it wants, so the map tells you the most that allowing it could mean. Codex holds its own prompt back until then, and shows it
 when you choose Answer in Codex, when no tab is open on that map, when the map has been out of view for a minute, or
 after 5 minutes. It also asks in its own window when it is working on two maps at once. With Codex's auto review on, nothing is
-asked on the map: Codex reviews its own requests. Network access and Codex's own
-questions are asked only in Codex, and so is anything else you do in that chat. This needs the plugin's hook, which Codex
+asked on the map: Codex reviews its own requests. Network access is
+asked for only in Codex, and so is anything else you do in that chat. This needs the plugin's hooks, which Codex
 asks you to review when you install illuminate, and again after each update (`/hooks` in the CLI, **Review hooks** in the
 app). Without it everything else works, and Codex asks in its own window.
 
@@ -90,10 +103,11 @@ codex mcp add illuminate -- npx -y @johnz4021/illuminate@latest channel
 `@latest` makes npx look for the newest version each time your agent starts illuminate, so restarting it updates
 illuminate; without it, npx can keep running the one it downloaded first. Without the plugin there's no
 `/illuminate` skill: ask for a map in the chat, for example “Map what happens when a user signs up.” Claude Code's
-permission prompts also stay in the terminal, since the map gets them through the plugin's hooks. To have them on the map
-anyway, copy the `hooks` in `plugin/hooks/claude-code.json` into your `~/.claude/settings.json`, with `"server":
-"illuminate"` and the full path to a copy of `plugin/hooks/settled.mjs`. For Codex, copy the `hooks` in
-`plugin/hooks/codex.json` into `~/.codex/hooks.json`, and set `tool_timeout_sec = 330` under `[mcp_servers.illuminate]` in
+permission prompts also stay in the terminal, and you can't say more or stop it from the map, since that goes through the
+plugin's hooks. To have them anyway, copy the `hooks` in `plugin/hooks/claude-code.json` into your `~/.claude/settings.json`, with `"server":
+"illuminate"`, `mcp__illuminate__.*` as the matcher under `PreToolUse`, and the full path to a copy of
+`plugin/hooks/step.mjs`. For Codex, copy the `hooks` in `plugin/hooks/codex.json` into `~/.codex/hooks.json`, with the full
+path to the same file, and set `tool_timeout_sec = 330` under `[mcp_servers.illuminate]` in
 `~/.codex/config.toml` (otherwise Codex stops waiting for the map after a minute).
 
 From a checkout of this repo instead (for working on illuminate):

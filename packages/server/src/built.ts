@@ -1,12 +1,13 @@
-// After a question on a map with proposals changed the code: the agent that changed it updates the map to the code as it
-// is now. What it built stops being a proposal and cites the new code (a removal becomes `removed`), and `since` is
-// pinned to the commit from before the question, so the checker marks what is new, changed or gone, and Before / After
-// compares the two. What isn't built stays proposed. The agent says what it built, not the checker: much of a plan
-// can't be seen built from the code (an arrow between screens, a function named differently than planned), so what the
-// checker sees is only a hint. One request with up to `repairs` rounds on the same session, like the maker's; the
-// best-checked result wins, and a result that can't be used leaves the map as it was. So does an empty first reply: the
-// agent says it built nothing on the map (the files written were something else: an editor's autosave, a formatter, the
-// person's own edits), and the map must not turn into a map of a change that never happened.
+// After a question on the map changed the code: the agent that changed it updates the map to the code as it is now, when
+// the change matters to what the map shows (with or without a plan on it). What it built cites the new code (a proposal
+// built stops being one, a removal becomes `removed`), and `since` is pinned to the commit from before the question, so
+// the checker marks what is new, changed or gone, and Before / After compares the two. What isn't built stays proposed.
+// The agent says what it built and whether it matters here, not the checker: much of a change can't be judged from the
+// code alone (an arrow between screens, a function named differently than planned, a refactor that changes nothing a
+// person would see). One request with up to `repairs` rounds on the same session, like the maker's; the best-checked
+// result wins, and a result that can't be used leaves the map as it was. So does an empty first reply: the change
+// doesn't matter to this map, or the files written were something else (an editor's autosave, a formatter, the person's
+// own edits), and the map must not turn into a map of a change that never happened.
 import { check, settledProposals, type CheckReport, type CodeMap } from '@illuminate/core';
 import type { Agent, Progress } from './agent';
 import type { MapMeta } from './store';
@@ -22,7 +23,7 @@ export type UpdateOptions = {
   /** The commit the code was at before the question (a full hash): what the map of the change compares with. */
   since: string;
   agent: Agent;
-  /** On a related map: the question, asked on another map, whose work may have built some of this one's plan. */
+  /** On a related map: the question, asked on another map, whose work changed code this one shows. */
   askedOn?: string;
   /** The session that made the change, continued so it knows what it did. */
   session: string | null;
@@ -33,7 +34,7 @@ export type UpdateOptions = {
 };
 export type UpdateResult =
   | { map: CodeMap; report: CheckReport; sessionId: string | null; cost: number }
-  /** The agent changed nothing on the map: nothing it wrote is part of it. */
+  /** The agent changed nothing on the map: what it wrote doesn't matter to it. */
   | { nothingBuilt: true; sessionId: string | null; cost: number };
 
 /** A reply that changes nothing on the map. */
@@ -46,7 +47,7 @@ function emptyPatch(output: unknown): boolean {
 
 /**
  * The maps related to one: every map linked to it through what grew from what (`meta.parent`, either way, however many
- * steps), not counting itself. A question on one of them that builds code may build what another proposed.
+ * steps), not counting itself. A question on one of them that changes code another shows updates that one too.
  */
 export function familyOf(id: string, maps: readonly MapMeta[]): string[] {
   const seen = new Set([id]);
@@ -70,13 +71,8 @@ export function citedFiles(map: CodeMap): Set<string> {
   return files;
 }
 
-/**
- * Whether code written for a question on another map may have built some of this map's plan: one of its proposals
- * the code didn't have before now checks as done, or a file it cites was written. Only a hint, like the checker's
- * view of each proposal: the agent that built it says what it built, and an empty reply leaves the map as it was.
- */
-export function mayHaveBuilt(map: CodeMap, root: string, pendingBefore: number, written: readonly string[]): boolean {
-  if (check(map, root).summary.proposals.pending < pendingBefore) return true;
+/** Whether code was written that the map shows: a file it cites, or where one of its proposed boxes would go. */
+export function showsWritten(map: CodeMap, written: readonly string[]): boolean {
   const cited = citedFiles(map);
   return written.some((f) => cited.has(f));
 }

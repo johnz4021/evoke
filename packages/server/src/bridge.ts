@@ -11,7 +11,10 @@
 // the session wasn't started with channels, so the announcement is dropped and nothing tells us. In Codex, work started
 // on the page (rather than in its chat) is never heard on its own. So a request no one has picked up says so on the map
 // after `nudgeMs`, and gives up after `giveUpMs` rather than wait forever.
-import type { Agent, AgentRequest, AgentResponse, Asking } from './agent';
+//
+// Once handed over, a request ends when the agent submits it or gives up, when its own program says it stopped
+// (`AtWork.stopped`, from the hosts' hooks), or when the person stops it on the map (`halt`).
+import { AgentStopped, type Agent, type AgentRequest, type AgentResponse, type Asking } from './agent';
 import { CLAUDE_CODE, type AgentHost } from './host';
 import { validatorFor } from './schemas';
 
@@ -26,10 +29,25 @@ export type BridgeRequest = {
   continues: boolean;
 };
 
-/** Where the agent is at work, for what its own program asks meanwhile: what it needs permission for, and a line in its progress. */
-export type AtWork = { asking(a: Asking[]): void; say(line: string): void };
+/** A request the agent is on, for what its own program asks or tells meanwhile. */
+export type AtWork = {
+  id: string;
+  label: string;
+  /** It is changing the code for this, so it takes steps all along. */
+  edits: boolean;
+  /** What it needs the person for. */
+  asking(a: Asking[]): void;
+  /** A line in its progress. */
+  say(line: string): void;
+  /** It has taken no step for a while (null: it is going again). */
+  quiet(text: string | null): void;
+  /** Takes what the person has said about this work that the agent hasn't heard yet. */
+  said(): string[];
+  /** It stopped without handing this in; `why` is a sentence for the person. */
+  stopped(why: string): void;
+};
 
-type Entry = BridgeRequest & AtWork & { handed: boolean; claimed: () => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
+type Entry = BridgeRequest & AtWork & { handed: boolean; /** Starts waiting for the agent (what it says, and when it gives up); set while the agent is on other work. */ wait: (() => void) | null; /** It has gone quiet, so there is little point waiting for it. */ silent: boolean; claimed: () => void; timers: ReturnType<typeof setTimeout>[]; resolve: (r: AgentResponse) => void; reject: (e: Error) => void };
 export type SubmitResult = { ok: true } | { ok: false; problems: string[] };
 
 export type Bridge = {
@@ -41,13 +59,19 @@ export type Bridge = {
   waitForNext(signal: AbortSignal): Promise<BridgeRequest | null>;
   submit(id: string, output: unknown): SubmitResult;
   fail(id: string, reason: string): boolean;
-  /** The map of the request the agent is on (the latest of those `mine` picks); null when it isn't on one. */
+  /** It couldn't reach the agent; `why` is a sentence for the person. */
+  unreached(id: string, why: string): void;
+  /** The request the agent is on (the latest of those `mine` picks); null when it isn't on one. */
   working(mine?: (id: string) => boolean): AtWork | null;
+  /** Every request handed over and not finished with. */
+  inHand(): AtWork[];
   /** Requests still waiting for output. */
   outstanding(): BridgeRequest[];
 };
 
 export const CLAUDE_CODE_SESSION = 'claude-code';
+/** Said on the map when they stopped the work there themselves. */
+export const YOU_STOPPED = 'You stopped this.';
 
 export const NOT_PICKED_UP = CLAUDE_CODE.notPickedUp;
 export const NEVER_PICKED_UP = CLAUDE_CODE.neverPickedUp;
@@ -59,6 +83,15 @@ export function createBridge(o: {
   /** Which agent picks requests up, for what the map says (default Claude Code). Asked per request: the channel only
    * knows once the MCP client has connected. */
   host?: () => AgentHost;
+  /**
+   * The person pressed Stop on the map while the agent is on this: have it stop. True once it has been told, which is
+   * after the step it is on; false when there is no telling it.
+   */
+  halt?: (id: string) => Promise<boolean>;
+  /** A request is finished with, however it ended. */
+  settled?: (id: string) => void;
+  /** How long the map waits for that before it says the work is stopped anyway (default 20 s). */
+  haltMs?: number;
   /** After this long unclaimed, say so on the map (default: the host's `nudgeMs`). */
   nudgeMs?: number;
   /** After this long unclaimed, give up with an error (default 5 min). */
@@ -72,7 +105,7 @@ export function createBridge(o: {
 
   const agent: Agent = (req: AgentRequest) =>
     new Promise<AgentResponse>((resolve, reject) => {
-      if (req.signal?.aborted) return reject(new Error('Stopped.'));
+      if (req.signal?.aborted) return reject(new AgentStopped(YOU_STOPPED));
       const h = host();
       const entry: Entry = {
         id: `r${++n}`,
@@ -81,10 +114,19 @@ export function createBridge(o: {
         schema: req.schema,
         tools: req.tools ?? ['Read', 'Grep', 'Glob'],
         continues: !!req.resume,
+        edits: !!req.edits,
         handed: false,
+        wait: null,
         claimed: () => req.onProgress?.({ kind: 'status', text: h.claimed }),
         asking: (asking) => req.onProgress?.({ kind: 'asking', text: '', asking }),
         say: (line) => req.onProgress?.({ kind: 'status', text: line }),
+        silent: false,
+        quiet: (text) => {
+          entry.silent = !!text;
+          req.onProgress?.({ kind: 'quiet', text: '', quiet: text });
+        },
+        said: () => req.said?.() ?? [],
+        stopped: (why) => entry.reject(new AgentStopped(why)),
         timers: [],
         resolve: (r) => {
           settle(entry);
@@ -96,7 +138,15 @@ export function createBridge(o: {
         },
       };
       entries.push(entry);
-      req.signal?.addEventListener('abort', () => entry.reject(new Error('Stopped.')), { once: true });
+      const onAbort = () => {
+        if (!entries.includes(entry)) return;
+        if (!entry.handed || !o.halt) return entry.reject(new AgentStopped(YOU_STOPPED));
+        const unheard = `${YOU_STOPPED} ${h.name} may still finish the step it was on.`;
+        const late = setTimeout(() => entry.reject(new AgentStopped(unheard)), o.haltMs ?? (entry.silent ? 2_000 : 20_000));
+        entry.timers.push(late);
+        void o.halt(entry.id).then((told) => entry.reject(new AgentStopped(told ? YOU_STOPPED : unheard)));
+      };
+      req.signal?.addEventListener('abort', onAbort, { once: true });
       // The newest waiting call: one Claude has open right now (making a map, handing in) beats an older listener left
       // running in the background, which keeps waiting for the next request.
       const waiter = waiters.pop();
@@ -106,16 +156,23 @@ export function createBridge(o: {
         waiter(entry);
         return;
       }
-      req.onProgress?.({ kind: 'status', text: h.waiting });
-      const later = (ms: number, f: () => void) => {
-        const t = setTimeout(() => {
-          if (!entry.handed && entries.includes(entry)) f();
-        }, ms);
-        t.unref?.();
-        entry.timers.push(t);
+      // The agent is on other work (another map's question, or a map catching up with a build): this one is next, and
+      // nobody is late in picking it up until that is done.
+      entry.wait = () => {
+        entry.wait = null;
+        req.onProgress?.({ kind: 'status', text: h.waiting });
+        const later = (ms: number, f: () => void) => {
+          const t = setTimeout(() => {
+            if (!entry.handed && entries.includes(entry)) f();
+          }, ms);
+          t.unref?.();
+          entry.timers.push(t);
+        };
+        later(o.nudgeMs ?? h.nudgeMs, () => req.onProgress?.({ kind: 'status', text: h.notPickedUp }));
+        later(giveUpMs, () => entry.reject(Object.assign(new AgentStopped(h.neverPickedUp), { unheard: true })));
       };
-      later(o.nudgeMs ?? h.nudgeMs, () => req.onProgress?.({ kind: 'status', text: h.notPickedUp }));
-      later(giveUpMs, () => entry.reject(Object.assign(new Error(h.neverPickedUp), { unheard: true })));
+      if (entries.some((e) => e.handed)) req.onProgress?.({ kind: 'status', text: `${h.name} is finishing something else first. This is next.` });
+      else entry.wait();
       o.announce(view(entry));
     });
 
@@ -123,14 +180,19 @@ export function createBridge(o: {
   function settle(e: Entry) {
     const i = entries.indexOf(e);
     if (i >= 0) entries.splice(i, 1);
+    if (i >= 0) o.settled?.(e.id);
     for (const t of e.timers) clearTimeout(t);
     e.timers = [];
+    e.wait = null;
+    // The agent is free: what waited behind its work waits as usual now.
+    if (!entries.some((x) => x.handed)) for (const x of entries) if (!x.handed) x.wait?.();
   }
 
   const take = (id?: string): Entry | null => {
     const e = entries.find((x) => !x.handed && (!id || x.id === id)) ?? null;
     if (e) {
       e.handed = true;
+      e.wait = null;
       e.claimed();
     }
     return e;
@@ -193,10 +255,12 @@ export function createBridge(o: {
       e.reject(new Error(`${host().name} couldn't finish this: ${reason}`));
       return true;
     },
+    unreached: (id, why) => entries.find((x) => x.id === id && !x.handed)?.reject(new AgentStopped(why)),
     working(mine) {
       const e = entries.findLast((x) => x.handed && (!mine || mine(x.id)));
-      return e ? { asking: e.asking, say: e.say } : null;
+      return e ?? null;
     },
+    inHand: () => entries.filter((e) => e.handed),
     outstanding: () => entries.map(view),
   };
 }

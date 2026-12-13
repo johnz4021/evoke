@@ -4,19 +4,19 @@
 // (The walkthrough is a bubble on the map: tour.tsx. So is what a selected box is: bubble.tsx. The button that reopens a
 // closed conversation: history.tsx.)
 import { useEffect, useRef, useState, type Dispatch, type ReactNode } from 'react';
-import { pageUrl } from './api';
+import { api, pageUrl } from './api';
 import { workingOn } from './working';
 import { asksInChat } from './asking';
 import { AnswerCode, ItemCode, useDiffShown } from './code';
 import { ScreenView, screenOf } from './screen';
 import { Markdown } from './markdown';
+import { MapRef, MapRefs } from './map-ref';
 import { splitStep } from './step';
 import { InsideCard, kindTag, short, shownAs } from './submap-view';
 import { followTarget, latestBelow } from './follow';
-import { ElsewhereLine } from './incoming';
 import { loopCycle } from './layout';
 import { layersOf, type Action, type FixState, type State } from './state';
-import type { Answer, CheckReport, ClaimCheck, CodeMap, PageAgent } from './types';
+import type { Answer, CheckReport, ClaimCheck, CodeMap, PageAgent, Said } from './types';
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
 
@@ -103,6 +103,35 @@ function WrittenFiles({ files }: { files: string[] }) {
   );
 }
 
+/** What they said while the agent works, and whether it has heard it. */
+function SaidSoFar({ said, agent }: { said: Said[]; agent: string }) {
+  return (
+    <ul className="said" aria-label="What you said meanwhile">
+      {said.map((x, i) => <li key={i}><span className="said-text">{x.text}</span> <span className="muted small">{x.passed ? `${agent} has this` : `${agent} hears this next`}</span></li>)}
+    </ul>
+  );
+}
+
+/** Stops what the agent is doing for this map. What it already changed stays. */
+function StopWork({ mapId, stopping, onError }: { mapId: string; stopping?: boolean; onError: (message: string) => void }) {
+  return stopping ? null : <button className="btn small stop-work" title="What it already changed stays" onClick={() => void api.stopWork(mapId).catch((e: Error) => onError(e.message))}>Stop</button>;
+}
+
+/** Does again what ended early: a change carries on where it was. */
+function TryAgain({ mapId, onError }: { mapId: string; onError: (message: string) => void }) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <button className="btn small" disabled={busy} onClick={() => { setBusy(true); api.again(mapId).catch((e: Error) => onError(e.message)).finally(() => setBusy(false)); }}>
+      {busy ? 'Starting…' : 'Try again'}
+    </button>
+  );
+}
+
+/** The agent has gone quiet, which is all that can be told from here when it hits a limit. */
+function Quiet({ text, mapId, onError }: { text: string; mapId: string; onError: (message: string) => void }) {
+  return <div className="quiet" role="status"><p>{text}</p><TryAgain mapId={mapId} onError={onError} /></div>;
+}
+
 function Progress({ lines, working }: { lines: string[]; working: boolean }) {
   const shown = lines.slice(-8);
   return (
@@ -172,6 +201,7 @@ export type PanelProps = {
 export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, composer }: PanelProps) {
   const map = s.map;
   const job = s.job;
+  const onError = (message: string) => dispatch({ type: 'error', message });
   const scroller = useRef<HTMLDivElement>(null);
   // Following the newest turn (follow.ts): on until the person scrolls the conversation themselves.
   const follow = useRef(true);
@@ -231,11 +261,14 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
       <aside className="panel">
         <div className="panel-scroll">
           {job && (
-            <Card eyebrow={<>Making your map · <Elapsed since={job.startedAt} /></>} title={job.question} tone="ai">
+            <Card eyebrow={<>{job.stopping ? workingOn(job, s.agent.name) : 'Making your map'} · <Elapsed since={job.startedAt} /></>} title={job.question} tone="ai">
+              {job.quiet && <Quiet text={job.quiet} mapId={s.mapId} onError={onError} />}
               <Progress lines={job.progress} working />
+              <StopWork mapId={s.mapId} stopping={job.stopping} onError={onError} />
             </Card>
           )}
-          {s.phase === 'failed' && <Card title="The map couldn't be made" tone="dead"><p>{s.error}</p></Card>}
+          {s.phase === 'failed' && <Card title="The map couldn't be made" tone="dead"><p>{s.failure?.error ?? s.error}</p>{s.failure && <TryAgain mapId={s.mapId} onError={onError} />}</Card>}
+          {s.error && s.failure && <p className="warn small" role="alert">{s.error}</p>}
         </div>
       </aside>
     );
@@ -268,12 +301,23 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
             {!job.building?.updating && !job.building?.acknowledged && <You question={job.question} />}
             <Card eyebrow={<>{workingOn(job, s.agent.name)} · <Elapsed since={job.startedAt} /></>} tone="ai" className={cls(job.building && 'building')}>
               {job.building && !job.building.updating && job.building.files.length > 0 && <WrittenFiles files={job.building.files} />}
+              {job.quiet && <Quiet text={job.quiet} mapId={s.mapId} onError={onError} />}
               <Progress lines={job.progress} working />
+              {job.said && <SaidSoFar said={job.said} agent={s.agent.name} />}
+              <StopWork mapId={s.mapId} stopping={job.stopping} onError={onError} />
             </Card>
           </article>
         )}
 
-        {!s.answers.length && !job && <p className="muted small thread-empty">Ask anything about this map. Click a box or arrow first to ask about it.</p>}
+        {/* A change that ended early says so under its own reply (ChangedCard). */}
+        {!job && s.failure && !s.answers.some((a) => a.id === s.failure!.answerId) && (
+          <article className="turn">
+            <You question={s.failure.question} />
+            <Card className="ended"><p>{s.failure.error}</p><TryAgain mapId={s.mapId} onError={onError} /></Card>
+          </article>
+        )}
+
+        {!s.answers.length && !job && !s.failure && <p className="muted small thread-empty">Ask anything about this map. Click a box or arrow first to ask about it.</p>}
       </div>
 
       <footer className="panel-foot">
@@ -297,7 +341,7 @@ function LoopNote({ map, edgeId }: { map: CodeMap; edgeId: string }) {
 }
 
 /** Your side of a turn: the question. */
-function You({ question: asked, about }: { question: string; about?: string }) {
+function You({ question: asked, about, said }: { question: string; about?: string; said?: string[] }) {
   // A question asked during the walkthrough carries its step at the start (step.ts); show it with what it's about.
   const { question, step } = splitStep(asked);
   const parts = [step && `the step “${step}”`, about].filter(Boolean);
@@ -305,6 +349,7 @@ function You({ question: asked, about }: { question: string; about?: string }) {
     <div className="you">
       <p className="you-q">{question}</p>
       {parts.length > 0 && <span className="you-about">About {parts.join(', ')}</span>}
+      {said?.map((x, i) => <p key={i} className="you-said"><span className="you-about">Then you said:</span> {x}</p>)}
     </div>
   );
 }
@@ -322,11 +367,14 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
   // What the reply relies on is lit on the map, so it isn't listed. Only say so when some of it didn't check out
   // (as the map is now: a later fix can confirm it, or remove it).
   const shaky = a.refs.filter((r) => r.status !== 'unknown' && checkOf(s.report, r.id)?.status === 'unconfirmed').map((r) => r.id);
+  // Carrying on with a change that ended early: the working card says how it goes, in place of why it had stopped.
+  const carryingOn = !!s.job && a.changed?.failed && s.job.kind === 'ask' && s.job.question === a.question && a === s.answers.at(-1);
+  const known = (id: string) => [...map.nodes, ...map.edges, ...map.absences].some((x) => x.id === id);
   const onMap = a.moves.highlight.length > 0 || !!a.moves.focus || a.added.length > 0 || (a.screens ?? []).length > 0;
 
   return (
     <article className="turn">
-      <You question={a.question} about={about || undefined} />
+      <You question={a.question} about={about || undefined} said={a.said} />
       {/* Saved before every reply came with an answer: the offer of a new map on its own. */}
       {a.offer && !a.concept ? (
         <OfferCard answer={a} busy={!!s.job} agent={s.agent} onOffer={onOffer} />
@@ -338,7 +386,9 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
               ? <span className="reply-lit">Lit on the map</span>
               : <button className="link-btn small" onClick={() => dispatch({ type: 'show', answerId: a.id })}>Show on the map</button>)}
           </div>
-          <Markdown text={a.concept} className="depth-text" />
+          <MapRefs.Provider value={{ known, show: onFocus, drew: (id) => a.added.includes(id) }}>
+            <Markdown text={a.concept} className="depth-text" />
+          </MapRefs.Provider>
           {(a.notes ?? []).length > 0 && <AnswerCode mapId={s.mapId} answerId={a.id} count={a.notes!.length} stamp={s.report} />}
           {(a.screens ?? []).map((id) => {
             const show = screenOf(s.report, id);
@@ -357,11 +407,12 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
           )}
           {layer && (
             <div className="reply-added">
-              <span>{addedSays(layer)}</span>
+              <MapRefs.Provider value={{ known, show: onFocus }}>
+                <span><AddedSays map={map} layer={layer} /></span>
+              </MapRefs.Provider>
               <button className="link-btn small" onClick={() => dispatch({ type: 'layer', answerId: a.id, visible: !layer.visible })}>{layer.visible ? 'Hide' : 'Show'}</button>
             </div>
           )}
-          <ElsewhereLine answer={a} />
           {otherProblems.length > 0 && (
             <details className="problems-box"><summary>{otherProblems.length} thing{otherProblems.length === 1 ? '' : 's'} Claude found but couldn't confirm or show</summary><ul className="problems">{otherProblems.map((x) => <li key={x}>{x}</li>)}</ul></details>
           )}
@@ -372,7 +423,7 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
         </section>
       )}
       {fix && <FixCard fix={fix} map={map} onApprove={() => onFix(fix.proposal.id, 'approve')} onReject={() => onFix(fix.proposal.id, 'reject')} onUndo={() => onFix(fix.proposal.id, 'undo')} />}
-      {a.changed && <ChangedCard answer={a} mapId={s.mapId} stamp={s.report} />}
+      {a.changed && !carryingOn && <ChangedCard answer={a} mapId={s.mapId} stamp={s.report} again={!s.job && s.failure?.answerId === a.id ? <TryAgain mapId={s.mapId} onError={(message) => dispatch({ type: 'error', message })} /> : null} />}
       {fixProblems.length > 0 && (
         <Card eyebrow="The proposed fix can't be applied" tone="dead"><ul className="problems">{fixProblems.map((x) => <li key={x}>{x.replace('The proposed fix can\'t be applied: ', '')}</li>)}</ul><p className="muted small">Ask again, or ask for a smaller change.</p></Card>
       )}
@@ -381,7 +432,7 @@ function Turn({ answer: a, state: s, dispatch, onFix, onFocus, onOffer, onInside
 }
 
 /** After the acknowledgement of a change they asked for: what the agent changed, once it has (or why it stopped). */
-function ChangedCard({ answer: a, mapId, stamp }: { answer: Answer; mapId: string; stamp: unknown }) {
+function ChangedCard({ answer: a, mapId, stamp, again }: { answer: Answer; mapId: string; stamp: unknown; again: ReactNode }) {
   const c = a.changed!;
   return (
     <section className={cls('card', 'reply', 'reply-changed', c.failed && 'failed')}>
@@ -390,6 +441,7 @@ function ChangedCard({ answer: a, mapId, stamp }: { answer: Answer; mapId: strin
       </div>
       <Markdown text={c.concept} className="depth-text" />
       {(c.notes ?? []).length > 0 && <AnswerCode mapId={mapId} answerId={a.id} count={c.notes!.length} stamp={stamp} of="changed" />}
+      {again}
     </section>
   );
 }
@@ -452,12 +504,25 @@ function OfferCard({ answer, busy, agent, onOffer }: { answer: Answer; busy: boo
 
 /** What a selected box or arrow is, shown in a bubble beside it on the map (`bubble.tsx`), not in the conversation. */
 // Selecting it already puts it in the question box (a chip there), so the bubble has no ask button of its own.
-/** What a reply drew on the map, in words: what it added, and the ways through it drew over what was there. */
-function addedSays(layer: { ids: string[]; ways: { branch: string }[] }): string {
+/**
+ * What a reply drew on the map: each new box or gap by name, as a chip like the reply's own links (so a box the reply's
+ * text didn't name is still tied to it), the arrows counted, and the ways through it drew over what was there.
+ */
+function AddedSays({ map, layer }: { map: CodeMap; layer: { ids: string[]; ways: { branch: string }[] } }) {
   const names = [...new Set(layer.ways.map((w) => w.branch))].map((n) => `“${n}”`);
   const ways = names.length ? `the ${names.length === 1 ? 'way' : 'ways'} ${names.join(' and ')}` : '';
-  if (!layer.ids.length) return `Drew ${ways} on the map`;
-  return ways ? `Added ${layer.ids.length} to the map, and ${ways}` : `Added ${layer.ids.length} to the map`;
+  const parts = layer.ids.filter((id) => map.nodes.some((n) => n.id === id) || map.absences.some((x) => x.id === id));
+  const arrows = layer.ids.filter((id) => map.edges.some((e) => e.id === id)).length;
+  if (!parts.length && !arrows) return <>Drew {ways} on the map</>;
+  const items: ReactNode[] = parts.map((id) => <MapRef key={id} id={id}>{nameOf(map, id)}</MapRef>);
+  if (arrows) items.push(<span key="arrows">{arrows} {arrows === 1 ? 'arrow' : 'arrows'}</span>);
+  return (
+    <>
+      Added{' '}
+      {items.map((x, i) => <span key={i}>{i > 0 && (i === items.length - 1 ? ' and ' : ', ')}{x}</span>)}
+      {' '}to the map{ways && `, and ${ways}`}
+    </>
+  );
 }
 
 /** What a placeholder does instead of its job, after its name. */

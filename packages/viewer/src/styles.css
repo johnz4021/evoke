@@ -301,6 +301,7 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .reply-lit { display: inline-flex; align-items: center; gap: 6px; }
 .reply-lit::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--lamp); box-shadow: 0 0 6px 1px var(--lamp-glow); }
 .reply-added { display: flex; align-items: baseline; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.reply-added > button { flex-shrink: 0; white-space: nowrap; }
 .card-selected { border-color: var(--lamp); box-shadow: 0 0 0 3px var(--lamp-glow); }
 .card-selected.card-dead { border-color: color-mix(in srgb, var(--dead) 55%, var(--line)); box-shadow: none; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 15px 17px; display: grid; grid-template-columns: minmax(0, 1fr); position: relative; gap: 10px; min-width: 0; overflow-wrap: anywhere; }
@@ -698,17 +699,38 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
   .building-dot, .step.building, .step.just-built { animation: none; }
 }
 .reply-changed.failed { border-color: color-mix(in srgb, var(--dead) 45%, transparent); }
-/* Changes proposed on related maps, waiting to be brought in (incoming.tsx). */
-.incoming-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: min(640px, calc(100% - 32px)); background: var(--surface); border: 1px solid color-mix(in srgb, var(--ai) 35%, var(--line)); border-radius: 10px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08); padding: 8px 12px; font-size: 13px; }
-.incoming-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.incoming-head .grow { flex: 1; min-width: 0; }
-.incoming-list { margin: 8px 0 2px; padding-left: 18px; }
-.incoming-list li { margin: 3px 0; line-height: 1.4; }
-.reply-elsewhere { font-size: 12px; color: var(--muted); margin: 6px 0; }
-.reply-elsewhere p { margin: 2px 0; }
 .permission-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 8; display: grid; gap: 8px; width: min(560px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--lamp); border-radius: 12px; box-shadow: 0 0 0 3px var(--lamp-glow), var(--shadow); padding: 12px 14px; font-size: 13px; }
 .permission-bar p { margin: 0; }
 .permission-what { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
 .permission-where { overflow-wrap: anywhere; }
+/* What the agent wants them to decide (questions.tsx). */
+.questions { display: grid; gap: 12px; max-height: min(520px, 60vh); overflow-y: auto; }
+.question { border: 0; margin: 0; padding: 0; display: grid; gap: 6px; min-width: 0; }
+.question legend { padding: 0 0 6px; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
+.choice { display: grid; gap: 2px; text-align: left; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; padding: 8px 12px; cursor: pointer; overflow-wrap: anywhere; }
+.choice:hover:not(:disabled) { border-color: var(--line-strong); }
+.choice.on { border-color: var(--lamp); background: var(--lamp-soft); }
+.choice-label { font-weight: 600; }
+.choice-own { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; padding: 8px 12px; min-width: 0; }
+.question:disabled { opacity: 0.6; }
+/* While the agent works: what they said to it, stopping it, and when it has gone quiet or ended early (panel.tsx). */
+.said { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 13px; }
+.said-text { font-weight: 500; }
+.stop-work, .card.ended .btn, .reply-changed .btn, .card-dead > .btn { justify-self: start; }
+.quiet { display: grid; gap: 8px; justify-items: start; background: var(--lamp-soft); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.you-said { margin: 6px 0 0; }
 .permission-bar .diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(260px, 35vh); overflow-y: auto; }
 .map-status.needs-you { color: var(--ink); background: var(--lamp-soft); border: 1px solid var(--lamp); border-radius: 999px; padding: 4px 11px; font-weight: 600; }
+
+/* A part of the map named in a reply (map-ref.tsx): marks it while pointed at, shows it when clicked. Its purple ties
+   the words to the part of the map they name; on the lit (dark) reply it stays readable. */
+.map-ref { font: inherit; color: inherit; background: color-mix(in srgb, var(--ai) 13%, transparent); border: 0; border-bottom: 1.5px solid color-mix(in srgb, var(--ai) 60%, transparent); border-radius: 4px 4px 0 0; padding: 0 3px; margin: 0 1px; cursor: pointer; line-height: inherit; }
+.map-ref:hover, .map-ref:focus-visible { background: color-mix(in srgb, var(--ai) 28%, transparent); border-bottom-color: var(--ai); outline: none; }
+.card-focus .map-ref { background: color-mix(in srgb, #b49af0 22%, transparent); border-bottom-color: #b49af0; }
+.card-focus .map-ref:hover, .card-focus .map-ref:focus-visible { background: color-mix(in srgb, #b49af0 40%, transparent); }
+.map-ref-new { margin-left: 4px; padding: 0 4px; border-radius: 3px; font-size: 10px; font-weight: 600; letter-spacing: .02em; vertical-align: 1px; background: var(--ai); color: #fff; }
+.card-focus .map-ref-new { background: #b49af0; color: #1d1530; }
+.step.named { opacity: 1; outline: 3px solid var(--ai); outline-offset: 4px; }
+.react-flow__edge.link.named { opacity: 1; }
+.react-flow__edge.link.named .react-flow__edge-path { stroke: var(--ai); stroke-width: 3; stroke-opacity: 1; }
+.link-label.named { opacity: 1; color: var(--ai); font-weight: 600; }

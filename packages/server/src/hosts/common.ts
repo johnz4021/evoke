@@ -2,6 +2,7 @@
 // adapter. The channel (channel.ts) is the shared plumbing; each agent's own behaviour lives in its file here
 // (claude-code.ts, codex.ts), and nothing outside `hosts/` asks which agent is connected.
 import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
+import type { AskReply } from '../agent';
 import type { Bridge, BridgeRequest } from '../bridge';
 import type { Answer } from '../explainer';
 import type { AgentHost } from '../host';
@@ -134,6 +135,10 @@ export type Extra = {
 export type Text = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
 export const text = (t: string, isError = false): Text => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
 
+/** Characters that don't show, or that reorder text, written out: what is approved must be what is read. */
+export const plain = (s: string): string =>
+  s.replace(/\r\n/g, '\n').replace(/(?![\n\t])[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => `⟨U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}⟩`);
+
 /** What the channel lends a host: the shared machinery its behaviour is built from. */
 export type ChannelKit = {
   bridge: Bridge;
@@ -163,10 +168,17 @@ export type HostAdapter = {
   beforeCall(name: string, args: Record<string, unknown>, extra: Extra): Promise<void>;
   /** This agent's own tools, or its own take on a shared one; null leaves the call to the channel. */
   call(name: string, args: Record<string, unknown>, extra: Extra): Promise<Text | null>;
-  /** A request is finished with: handed in, or given up. */
-  forget?(id: string): void;
-  /** The person allowed or refused, on the page, something this agent asked permission for (null: they'd rather answer in the agent's own program); false if it's no longer asked. */
-  answerAsk?(id: string, allow: boolean | null): boolean;
+  /** A request is finished with: handed in, given up, or stopped. */
+  forget(id: string): void;
+  /**
+   * The person pressed Stop on the map while the agent is on this request: tell it to stop after the step it is on, and
+   * keep it from going on with that work. Resolves true once it has been told.
+   */
+  halt(id: string): Promise<boolean>;
+  /** The person answered, on the page, something this agent asked (null: they'd rather answer in the agent's own program); false if it's no longer asked. */
+  answerAsk(id: string, reply: AskReply): boolean;
+  /** The channel is closing. */
+  end?(): void;
   /** Every page server has stopped (Stop, or the last tab closed). */
   closed(): void;
   /** `illuminate_next` with no request waiting. */
