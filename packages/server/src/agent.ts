@@ -34,7 +34,20 @@ export type AskReply = boolean | null | { answers: Record<string, string> };
 export type Progress =
   | { kind: 'read' | 'search' | 'list' | 'status'; text: string }
   | { kind: 'asking'; text: string; asking: Asking[] }
-  | { kind: 'quiet'; text: string; quiet: string | null };
+  | { kind: 'quiet'; text: string; quiet: string | null }
+  | { kind: 'now'; text: string; now: Now | null };
+
+/**
+ * What the agent is on right now, from its own program's hooks (hosts/now.ts): the last thing it wrote between steps, and
+ * what has been running for a while. Nothing is asked of the agent for it.
+ */
+export type Now = {
+  /** Its latest words, as it wrote them in its own window. */
+  words?: string;
+  running: Running[];
+};
+/** `since` is epoch ms. `code`: `what` is a command, not words (Codex gives no description). */
+export type Running = { kind: 'command' | 'left' | 'helper'; what: string; since: number; code?: true };
 
 /** The agent stopped before handing its work in: the person stopped it (on the page, or in its own program), or it couldn't go on. */
 export class AgentStopped extends Error {}

@@ -345,6 +345,18 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   (`${agent_id}`) fails the hook. Codex runs a plugin's hook only once the person trusts it, and any change to the
   plugin, the version alone included, asks for that again. Checked with the real CLI (0.173.0) and the one in the
   desktop app (0.176.0-alpha.10) and a scripted model. `PREVIEW_AGENT=codex npm run preview` shows its three buttons.
+- **What it is on** (`hosts/now.ts`, `NowLine` in `panel.tsx`): while an agent works for the map, the working card shows
+  its latest words between steps (read by `plugin/hooks/step.mjs` from the end of its conversation file: Claude Code's
+  `assistant` entries, Codex's assistant messages, which it marks `commentary`; neither promises the format, so anything
+  unexpected means no words) and what has run for 10 s or more, with how long: a command (Claude Code's own description
+  of it; Codex gives none, so its command), a helper (named by the Agent call's description), or what it left running
+  when its turn ended (Claude Code lists those at Stop; the list empties once they finish). Nothing is asked of the agent:
+  a tool to report through would cost a round trip each time, and during a long command it can't call anything anyway.
+  Claude Code's hooks for this (before and after each tool, subagent start and stop) run async, so they never hold it
+  up, and can arrive out of order: the tracker remembers calls already over, and the batch's end closes them too.
+  Codex's run on the hooks it already had. Checked with real Claude Code 2.1.346, the Codex CLI 0.173.0 and the app's
+  0.177.3 (a scripted model; a command Codex polls later gets its after hook when it really ends); Codex's subagent hooks
+  only from its docs, since a scripted model gets no `spawn_agent`.
 - **Codex** (`hosts/codex.ts`, `hosts/codex-queue.ts`, `hosts/codex-reply.ts`): Codex identifies itself as `codex-mcp-client` and opens maps in the
   default browser. The skill passes the project path and the current chat ID from `printenv CODEX_THREAD_ID`
   to `illuminate_map` or `illuminate_open`. With a paired chat, the page

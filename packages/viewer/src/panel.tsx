@@ -16,7 +16,7 @@ import { InsideCard, kindTag, short, shownAs } from './submap-view';
 import { followTarget, latestBelow } from './follow';
 import { loopCycle } from './layout';
 import { layersOf, type Action, type FixState, type State } from './state';
-import type { Answer, CheckReport, ClaimCheck, CodeMap, PageAgent, Said } from './types';
+import type { Answer, CheckReport, ClaimCheck, CodeMap, Now, PageAgent, Running, Said } from './types';
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
 
@@ -90,6 +90,42 @@ function Elapsed({ since }: { since?: number }) {
     return () => clearInterval(t);
   }, []);
   return <span className="elapsed">{duration(now - (since ?? start))}</span>;
+}
+
+/** Something running shows once it has run this long, so quick steps (reading, searching) never flicker past. */
+const SHOW_AFTER_MS = 10_000;
+
+/**
+ * What the agent is on right now, from its own program's hooks: the latest thing it wrote between steps, and what has
+ * been running for a while, each with how long. One place that updates, not a log.
+ */
+export function NowLine({ now }: { now: Now }) {
+  const [t, setT] = useState(() => Date.now());
+  useEffect(() => {
+    const i = setInterval(() => setT(Date.now()), 1000);
+    return () => clearInterval(i);
+  }, []);
+  const long = now.running.filter((r) => t - r.since >= SHOW_AFTER_MS);
+  const helpers = long.filter((r) => r.kind === 'helper');
+  const shown = [...long.filter((r) => r.kind !== 'helper'), ...(helpers.length > 1 ? [] : helpers)];
+  if (!now.words && !long.length) return null;
+  const what = (r: Running) => (r.code ? <code>{r.what.length > 90 ? `${r.what.slice(0, 90)}…` : r.what}</code> : r.what);
+  return (
+    <div className="now" aria-live="polite">
+      {now.words && <p className="now-words">{now.words}</p>}
+      {(shown.length > 0 || helpers.length > 1) && (
+        <ul className="now-running">
+          {shown.map((r, i) => (
+            <li key={`${r.kind}-${r.since}-${i}`}>
+              {r.kind === 'left' ? <>Left running: {what(r)}</> : r.kind === 'helper' ? <>Helper: {r.what || 'working on part of it'}</> : what(r)}
+              <span className="elapsed"> · {duration(t - r.since)}</span>
+            </li>
+          ))}
+          {helpers.length > 1 && <li>{helpers.length} helpers working<span className="elapsed"> · {duration(t - Math.min(...helpers.map((h) => h.since)))}</span></li>}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 /** The files written so far in this turn, a few of them. */
@@ -264,6 +300,7 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
             <Card eyebrow={<>{job.stopping ? workingOn(job, s.agent.name) : 'Making your map'} · <Elapsed since={job.startedAt} /></>} title={job.question} tone="ai">
               {job.quiet && <Quiet text={job.quiet} mapId={s.mapId} onError={onError} />}
               <Progress lines={job.progress} working />
+              {job.now && <NowLine now={job.now} />}
               <StopWork mapId={s.mapId} stopping={job.stopping} onError={onError} />
             </Card>
           )}
@@ -303,6 +340,7 @@ export function Panel({ state: s, dispatch, onFix, onFocus, onOffer, onInside, c
               {job.building && !job.building.updating && job.building.files.length > 0 && <WrittenFiles files={job.building.files} />}
               {job.quiet && <Quiet text={job.quiet} mapId={s.mapId} onError={onError} />}
               <Progress lines={job.progress} working />
+              {job.now && <NowLine now={job.now} />}
               {job.said && <SaidSoFar said={job.said} agent={s.agent.name} />}
               <StopWork mapId={s.mapId} stopping={job.stopping} onError={onError} />
             </Card>

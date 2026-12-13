@@ -1,11 +1,51 @@
 // Runs as Claude Code or Codex takes steps, and when a turn ends (finished, interrupted, or cut off by an error). In a
 // session that uses illuminate, it passes that to illuminate on this machine, and gives the agent what comes back:
 // something the person said on the map meanwhile, or that they pressed Stop (hosts/steps.ts). It passes on which tools
-// ran and the last thing the agent said, nothing else. In any other session it does nothing.
-import { readFileSync, rmSync } from 'node:fs';
+// ran, what a command or helper is for (in the agent's words, else the command), and the latest thing the agent wrote,
+// read from the end of its conversation file; nothing else. In any other session it does nothing.
+import { closeSync, fstatSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+
+/** What a tool call does: a command's or a helper's description, else the command itself. */
+function whatOf(name, input) {
+  if (!input || typeof input !== 'object') return { what: '' };
+  if (name === 'Bash') return input.description ? { what: String(input.description) } : { what: String(input.command ?? ''), code: true };
+  if (name === 'Agent' || name === 'Task') return { what: String(input.description ?? '') };
+  return { what: '' };
+}
+
+/**
+ * The agent's latest words, from the end of its conversation file (Claude Code: an `assistant` entry's text; Codex: an
+ * assistant `message`). Neither promises that format, so anything unexpected just means no words.
+ */
+function wordsOf(file) {
+  if (!file) return '';
+  let fd;
+  try {
+    fd = openSync(file, 'r');
+    const size = fstatSync(fd).size;
+    const n = Math.min(size, 256 * 1024);
+    const buf = Buffer.alloc(n);
+    readSync(fd, buf, 0, n, size - n);
+    const lines = buf.toString('utf8').split('\n');
+    // The first line is cut in half unless the whole file was read.
+    for (let i = lines.length - 1; i >= (n === size ? 0 : 1); i--) {
+      let o;
+      try { o = JSON.parse(lines[i]); } catch { continue; }
+      const p = o.payload;
+      const parts = o.type === 'assistant' ? o.message?.content : o.type === 'response_item' && p?.type === 'message' && p.role === 'assistant' ? p.content : null;
+      const text = (Array.isArray(parts) ? parts : []).filter((c) => c?.type === 'text' || c?.type === 'output_text').map((c) => c.text).join(' ').trim();
+      if (text) return text.slice(0, 600);
+    }
+  } catch {
+    // unreadable: no words
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+  return '';
+}
 
 try {
   let input = '';
@@ -19,11 +59,18 @@ try {
     turn: e.turn_id,
     agent: e.agent_id,
     tools: e.tool_calls?.map((t) => t.tool_name),
+    toolIds: e.tool_calls?.map((t) => t.tool_use_id),
+    tool: e.tool_name,
     last: e.last_assistant_message?.slice(0, 2000),
     error: e.error,
     source: e.source,
     reason: e.reason,
     background: e.background_tasks?.map((t) => t.type),
+    tasks: e.background_tasks?.filter((t) => t.status === undefined || t.status === 'running').map((t) => ({ type: t.type, what: String(t.description || t.command || '') })),
+    toolId: e.tool_use_id,
+    ...(() => { const w = whatOf(e.tool_name, e.tool_input); return { what: w.what, code: !!w.code }; })(),
+    bg: e.tool_input?.run_in_background === true,
+    words: e.agent_id ? '' : wordsOf(e.transcript_path),
   });
   await new Promise((resolve) => {
     const req = request({ host: '127.0.0.1', port, method: 'POST', agent: false, timeout: 3000, headers: { 'x-illuminate-secret': secret, 'content-type': 'application/json' } }, (res) => {

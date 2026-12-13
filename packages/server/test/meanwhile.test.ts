@@ -14,6 +14,8 @@ import type { Answer } from '../src/explainer';
 import type { Failure, JobState } from '../src/server';
 import { SESSION_TOOL } from '../src/hosts/claude-code';
 import { OWN_QUESTION_TOOL } from '../src/hosts/codex';
+import { createNow } from '../src/hosts/now';
+import type { Step } from '../src/hosts/steps';
 import { CARE_MAP, cleanup, copyCareApp, runHook, waitFor } from './helpers';
 
 const CHAT = '01a262fd-abd5-73c0-840a-3df2fb728c9a';
@@ -289,10 +291,15 @@ describe('the plugins\' hooks', () => {
     const manifest = read('.claude-plugin/plugin.json');
     const { hooks } = read(manifest.hooks);
     const server = `plugin:${manifest.name}:${Object.keys(manifest.mcpServers)[0]}`;
-    expect(Object.keys(hooks).sort()).toEqual(['Interrupt', 'Notification', 'PermissionRequest', 'PostToolBatch', 'PreToolUse', 'Stop', 'StopFailure']);
+    expect(Object.keys(hooks).sort()).toEqual(['Interrupt', 'Notification', 'PermissionRequest', 'PostToolBatch', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop']);
     expect(of(hooks, 'PermissionRequest')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'illuminate_hook_permission' })]);
     expect(of(hooks, 'Notification')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'illuminate_hook_waiting' })]);
-    expect(hooks.PreToolUse).toEqual([{ matcher: 'mcp__plugin_illuminate_illuminate__.*', hooks: [expect.objectContaining({ type: 'mcp_tool', server, tool: SESSION_TOOL })] }]);
+    expect(hooks.PreToolUse[0]).toEqual({ matcher: 'mcp__plugin_illuminate_illuminate__.*', hooks: [expect.objectContaining({ type: 'mcp_tool', server, tool: SESSION_TOOL })] });
+    // What it is on (hosts/now.ts): told as it goes, in the background, since nothing it prints is read.
+    expect(hooks.PreToolUse).toHaveLength(2);
+    for (const event of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop']) {
+      expect(hooks[event].at(-1)).toEqual({ hooks: [expect.objectContaining({ type: 'command', args: ['${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs'], async: true })] });
+    }
     for (const event of ['PostToolBatch', 'Stop', 'StopFailure', 'Interrupt']) {
       expect(of(hooks, event)).toEqual([expect.objectContaining({ type: 'command', args: ['${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs'] })]);
       expect(of(hooks, event)[0]).not.toHaveProperty('async'); // what it prints is read
@@ -301,7 +308,7 @@ describe('the plugins\' hooks', () => {
 
   it('Codex: the script too, silent even when it can\'t run', () => {
     const { hooks } = read('hooks/codex.json');
-    for (const event of ['PreToolUse', 'PostToolUse', 'Stop', 'Interrupt']) expect(of(hooks, event)[0]).toMatchObject({ type: 'command', command: 'node "${PLUGIN_ROOT}/hooks/step.mjs" 2>/dev/null || true' });
+    for (const event of ['PreToolUse', 'PostToolUse', 'Stop', 'Interrupt', 'SubagentStart', 'SubagentStop']) expect(of(hooks, event)[0]).toMatchObject({ type: 'command', command: 'node "${PLUGIN_ROOT}/hooks/step.mjs" 2>/dev/null || true' });
     expect(hooks.PreToolUse[1]).toMatchObject({ matcher: 'request_user_input', hooks: [{ tool: OWN_QUESTION_TOOL }] });
   });
 
@@ -315,5 +322,62 @@ describe('the plugins\' hooks', () => {
     expect(readdirSync(dir)).toEqual(['s-1.json']);
     await s.channel.close();
     expect(readdirSync(dir)).toEqual([]);
+  });
+});
+
+describe('what it is on, on the map', () => {
+  /** A conversation file in Claude Code's shape, or Codex's, ending with these words. */
+  const transcript = (dir: string, agent: 'claude' | 'codex', words: string) => {
+    const file = join(dir, `${agent}.jsonl`);
+    const line = agent === 'claude'
+      ? { type: 'assistant', message: { content: [{ type: 'text', text: words }, { type: 'tool_use', name: 'Bash' }] } }
+      : { type: 'response_item', payload: { type: 'message', role: 'assistant', phase: 'commentary', content: [{ type: 'output_text', text: words }] } };
+    writeFileSync(file, `${JSON.stringify({ type: 'user', message: { content: 'go' } })}\n${JSON.stringify(line)}\n${JSON.stringify({ type: 'progress' })}\n`);
+    return file;
+  };
+  const now = async (s: { look: () => Promise<{ job: JobState | null }> }) => (await s.look()).job?.now;
+
+  it('Claude Code: its latest words, a command and how long, what it left running, and its helpers', async () => {
+    const s = await claude();
+    await s.build();
+    const transcript_path = transcript(s.home, 'claude', 'Running the eval with the new prompt.');
+    await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'tu1', transcript_path, tool_input: { command: 'npm run onboarding', description: 'Run the onboarding eval', run_in_background: true } });
+    expect(await now(s)).toEqual({ words: 'Running the eval with the new prompt.', running: [{ kind: 'command', what: 'Run the onboarding eval', since: expect.any(Number) }] });
+    const since = (await now(s))!.running[0]!.since;
+    // Started in the background, so it goes on after the call returns, and the end of the turn lists it.
+    await s.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 'tu1', tool_input: { run_in_background: true } });
+    await s.hook('Stop', { background_tasks: [{ id: 'b1', type: 'shell', status: 'running', description: 'Run the onboarding eval', command: 'npm run onboarding' }] });
+    expect((await now(s))!.running).toEqual([{ kind: 'left', what: 'Run the onboarding eval', since }]);
+    // A helper, named by what it was asked to do; quick commands that end first are never shown.
+    await s.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 'tu2' });
+    await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'tu2', tool_input: { command: 'ls' } });
+    await s.hook('PreToolUse', { tool_name: 'Agent', tool_use_id: 'tu3', tool_input: { description: 'Read the readme', subagent_type: 'general-purpose' } });
+    await s.hook('SubagentStart', { agent_id: 'a1', agent_type: 'general-purpose' });
+    await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'tu4', agent_id: 'a1', tool_input: { command: 'cat README.md' } });
+    expect((await now(s))!.running.map((r) => [r.kind, r.what])).toEqual([['helper', 'Read the readme'], ['left', 'Run the onboarding eval']]);
+    await s.hook('SubagentStop', { agent_id: 'a1' });
+    expect((await now(s))!.running.map((r) => r.kind)).toEqual(['left']);
+    // Interrupted: nothing it was on is shown any more.
+    await s.hook('Interrupt', { source: 'user' });
+    expect((await s.ended()).failure!.error).toContain('interrupted');
+  });
+
+  it('Codex: its commentary, and the command itself, since it gives no description', async () => {
+    const s = await codex();
+    await s.build();
+    const transcript_path = transcript(s.home, 'codex', 'I\'ll run the tests next.');
+    await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'c1', transcript_path, tool_input: { command: 'npm test' } });
+    expect(await now(s)).toEqual({ words: 'I\'ll run the tests next.', running: [{ kind: 'command', what: 'npm test', code: true, since: expect.any(Number) }] });
+    await s.hook('PostToolUse', { tool_name: 'Bash', tool_use_id: 'c1', tool_input: { command: 'npm test' } });
+    expect((await now(s))!.running).toEqual([]);
+  });
+
+  it('starts new work without the words written for the last, and says nothing it can\'t read', async () => {
+    const t = createNow();
+    const step = (more: Partial<Step>): Step => ({ event: 'PreToolUse', session: 's', turn: '', agent: '', tools: [], toolIds: [], last: '', error: '', source: '', reason: '', background: [], tool: 'Bash', toolId: '', what: '', code: false, bg: false, words: '', tasks: [], ...more });
+    expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toEqual({ words: 'Reading the judge.', running: [] });
+    expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toBeNull(); // nothing new to tell
+    expect(t.step('s', step({}), 'r2')).toEqual({ running: [] });
+    expect(t.step('s', step({ event: 'PreToolUse', tool: 'mcp__plugin_illuminate_illuminate__illuminate_submit', toolId: 'x', what: 'submit' }), 'r2')).toBeNull();
   });
 });

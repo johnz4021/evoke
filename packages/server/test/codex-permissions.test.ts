@@ -245,7 +245,7 @@ describe('the Codex plugin\'s hook', () => {
     const manifest = read('.codex-plugin/plugin.json');
     const servers = read(manifest.mcpServers).mcpServers;
     const { hooks } = read(manifest.hooks);
-    expect(Object.keys(hooks)).toEqual(['PermissionRequest', 'PreToolUse', 'PostToolUse', 'Stop', 'Interrupt']);
+    expect(Object.keys(hooks)).toEqual(['PermissionRequest', 'PreToolUse', 'PostToolUse', 'Stop', 'Interrupt', 'SubagentStart', 'SubagentStop']);
     const [hook] = hooks.PermissionRequest[0].hooks;
     expect(hook).toMatchObject({ type: 'mcp_tool', tool: PERMISSION_TOOL });
     // Codex wants the server's own name here, and stops at the shorter of the two limits.

@@ -26,6 +26,7 @@ import { gaveUp, reminder, saidText, stopText } from './during';
 import { NO_DECISION, PERMISSION_TOOL } from './permissions';
 import { findQueueCommand, QUEUE_SINCE, queueRequest, takesQueuedTurns } from './codex-queue';
 import { chatReply } from './codex-reply';
+import { createNow } from './now';
 import { createSteps, type Step } from './steps';
 
 export const CODEX_CLIENT = 'codex-mcp-client';
@@ -238,6 +239,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   const quietMs = o.quietMs ?? 2 * 60_000;
   /** When each request in hand last saw a step, once the plugin's hooks are known to run; `during`: a step is running. */
   const follow = createSteps({ onStep, dir: o.workDir });
+  const now = createNow();
   const steps = new Map<string, { at: number; during: boolean; quiet: boolean }>();
   /** Turns the person stopped on the map (chat and turn), and who waits to hear that Codex was told. */
   const halted = new Map<string, () => void>();
@@ -266,9 +268,12 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   }
 
   /** One of the plugin's hooks: what goes back is the hook's answer. */
-  function onStep({ event, session: thread, turn }: Step): object {
+  function onStep(step: Step): object {
+    const { event, session: thread, turn } = step;
     const key = `${thread} ${turn}`;
     const mine = inHand(thread, turn);
+    const shown = now.step(thread, step, mine.map((e) => e.id).join(' '));
+    if (shown) for (const e of mine) e.now(shown);
     for (const e of mine) {
       if (steps.get(e.id)?.quiet) e.quiet(null);
       steps.set(e.id, { at: Date.now(), during: event === 'PreToolUse', quiet: false });

@@ -15,6 +15,7 @@ import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
 import type { BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { InstalledVia } from '../updates';
+import { createNow } from './now';
 import { createSteps, type Step } from './steps';
 import { gaveUp, reminder, saidText, stopText } from './during';
 import { createPermissions, decide, isHookTool, NO_DECISION, PERMISSION_TOOL } from './permissions';
@@ -92,6 +93,7 @@ export function claudeCodeUpdateAdvice(via: InstalledVia): string {
 export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietListens: number; workDir?: string }): HostAdapter {
   const permissions = createPermissions({ bridge: kit.bridge });
   const steps = createSteps({ onStep, dir: o.workDir });
+  const now = createNow();
   /** They pressed Stop on the map: until this turn is over, Claude is told, then kept from going on. */
   let halting: { told: (() => void) | null } | null = null;
   /** Requests Claude was already reminded to hand in. */
@@ -113,6 +115,9 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
   const tellNow = (hookEventName: string, additionalContext: string) => ({ hookSpecificOutput: { hookEventName, additionalContext } });
   /** Claude took a step, or its turn ended. What comes back goes to Claude Code as the hook's answer. */
   function onStep(s: Step): object {
+    const working = kit.bridge.inHand();
+    const shown = now.step(s.session, s, working.map((e) => e.id).join(' '));
+    if (shown) for (const e of working) e.now(shown);
     if (s.event === 'PostToolBatch') {
       permissions.stepped(s.session, s.agent);
       if (halting) {

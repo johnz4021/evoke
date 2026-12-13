@@ -1,5 +1,5 @@
 // Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
-import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, PageAgent, Said, Selection, ServerEvent } from './types';
+import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, Now, PageAgent, Said, Selection, ServerEvent } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -49,6 +49,8 @@ export type JobInfo = {
   stopping?: true;
   /** The agent has taken no step for a while, in words. */
   quiet?: string | null;
+  /** What it is on right now: its latest words, and what has been running for a while. */
+  now?: Now | null;
 };
 export type MapPayload = {
   meta: MapMeta | null;

@@ -11,7 +11,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { QUESTION_MAX, capturePaths, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
-import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Progress } from './agent';
+import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
 import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
@@ -53,7 +53,7 @@ export type Building = {
   acknowledged?: boolean;
   updating?: boolean;
 };
-export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building; /** What the agent needs the person's permission for right now. */ asking?: Asking[]; /** What they said while it works, oldest first, and whether the agent has been told yet. */ said?: Said[]; /** They pressed Stop, and the agent is finishing the step it is on. */ stopping?: true; /** The agent has taken no step for a while, in words. */ quiet?: string | null };
+export type JobState = { kind: JobKind; question: string; progress: string[]; /** When it started (epoch ms), for the page's timer. */ startedAt: number; inside?: { mapId: string; box?: string; area?: string }; building?: Building; /** What the agent needs the person's permission for right now. */ asking?: Asking[]; /** What they said while it works, oldest first, and whether the agent has been told yet. */ said?: Said[]; /** They pressed Stop, and the agent is finishing the step it is on. */ stopping?: true; /** The agent has taken no step for a while, in words. */ quiet?: string | null; /** What it is on right now (hosts/now.ts). */ now?: Now | null };
 /** Something the person said while the agent works. `passed`: the agent was told; until then it waits for its current step to end. */
 export type Said = { text: string; passed: boolean };
 /** Work that ended before it was done, and what to say about it. `answerId`: it was the change asked for in that answer. */
@@ -114,7 +114,7 @@ export type ServerEvent =
   | { type: 'progress'; mapId: string; job: JobKind; kind: string; text: string }
   | { type: 'building'; mapId: string; building: Building }
   /** Something about the running job changed. */
-  | { type: 'jobUpdate'; mapId: string; change: Pick<JobState, 'said' | 'stopping' | 'quiet'> }
+  | { type: 'jobUpdate'; mapId: string; change: Pick<JobState, 'said' | 'stopping' | 'quiet' | 'now'> }
   /** What the agent needs the person's permission for, all of it (empty once it's answered, here or in the terminal). */
   | { type: 'asking'; mapId: string; asking: Asking[] }
   | { type: 'map'; mapId: string; meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }
@@ -266,7 +266,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     return stop.signal;
   };
   /** Changes what the page shows about a running job. */
-  const updateJob = (mapId: string, change: Pick<JobState, 'said' | 'stopping' | 'quiet'>) => {
+  const updateJob = (mapId: string, change: Pick<JobState, 'said' | 'stopping' | 'quiet' | 'now'>) => {
     const job = jobs.get(mapId);
     if (!job) return;
     Object.assign(job, change);
@@ -299,6 +299,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       return broadcast({ type: 'asking', mapId, asking: p.asking });
     }
     if (p.kind === 'quiet') return updateJob(mapId, { quiet: p.quiet });
+    if (p.kind === 'now') return updateJob(mapId, { now: p.now });
     jobs.get(mapId)?.progress.push(p.text);
     broadcast({ type: 'progress', mapId, job, kind: p.kind, text: p.text });
   };

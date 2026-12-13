@@ -1,5 +1,5 @@
 {
-  "description": "While Claude Code works for illuminate: its permission prompts and questions show on the map, what the person says there reaches it between steps, and the map hears when it stops.",
+  "description": "While Claude Code works for illuminate: its permission prompts and questions show on the map, what the person says there reaches it between steps, and the map shows what it is on and hears when it stops.",
   "hooks": {
     "PermissionRequest": [
       {
@@ -40,6 +40,11 @@
             "input": { "session": "${session_id}" }
           }
         ]
+      },
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10, "async": true }
+        ]
       }
     ],
     "PostToolBatch": [
@@ -67,6 +72,34 @@
       {
         "hooks": [
           { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10, "async": true }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10, "async": true }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10, "async": true }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/step.mjs"], "timeout": 10, "async": true }
         ]
       }
     ]

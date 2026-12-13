@@ -25,8 +25,9 @@ export type Step = {
   turn: string;
   /** Empty for the session itself, else the subagent. */
   agent: string;
-  /** The tools of the batch that just ended. */
+  /** The tools of the batch that just ended, and their calls. */
   tools: string[];
+  toolIds: string[];
   /** The last thing the agent said, when its turn ends. */
   last: string;
   error: string;
@@ -34,6 +35,19 @@ export type Step = {
   reason: string;
   /** The kinds of work still running in the background when the turn ends. */
   background: string[];
+  /** The tool this step is about (before and after a tool runs). */
+  tool: string;
+  /** The tool call this step is about (before and after a tool runs), to pair the two. */
+  toolId: string;
+  /** What that tool call does, in the agent's words (its description), or else its command (`code`). */
+  what: string;
+  code: boolean;
+  /** It was started to run in the background. */
+  bg: boolean;
+  /** The agent's latest words between steps, from its conversation file. */
+  words: string;
+  /** What is still running when the turn ends, each as `what`. */
+  tasks: { type: string; what: string }[];
 };
 
 /** An id as it goes in a file name. */
@@ -65,8 +79,10 @@ export function createSteps(o: { onStep: (s: Step) => object; dir?: string }) {
         try {
           const s = JSON.parse(body) as Record<string, unknown>;
           done(200, o.onStep({
-            event: str(s.event), session: word(s.session), turn: word(s.turn), agent: word(s.agent), tools: list(s.tools), last: str(s.last),
+            event: str(s.event), session: word(s.session), turn: word(s.turn), agent: word(s.agent), tools: list(s.tools), toolIds: list(s.toolIds), last: str(s.last),
             error: str(s.error), source: str(s.source), reason: str(s.reason), background: list(s.background),
+            tool: str(s.tool).slice(0, 200), toolId: str(s.toolId).slice(0, 200), what: str(s.what).slice(0, 300), code: s.code === true, bg: s.bg === true, words: str(s.words).slice(0, 600),
+            tasks: (Array.isArray(s.tasks) ? s.tasks : []).flatMap((t) => (t && typeof t === 'object' ? [{ type: str((t as Record<string, unknown>).type), what: str((t as Record<string, unknown>).what).slice(0, 300) }] : [])),
           }));
         } catch {
           done(400, {});

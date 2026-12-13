@@ -717,6 +717,11 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .said { list-style: none; margin: 0; padding: 10px 0 0; border-top: 1px solid var(--line); display: grid; gap: 6px; font-size: 13px; }
 .said-text { font-weight: 500; }
 .stop-work, .card.ended .btn, .reply-changed .btn, .card-dead > .btn { justify-self: start; }
+/* What the agent is on right now (NowLine in panel.tsx): its latest words, then what has run for a while. */
+.now { display: grid; gap: 6px; margin-top: 8px; font-size: 13px; }
+.now-words { margin: 0; padding-left: 10px; border-left: 2px solid color-mix(in srgb, var(--ai) 45%, transparent); color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; white-space: pre-line; }
+.now-running { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; color: var(--ai); overflow-wrap: anywhere; }
+.now-running code { font-size: 12px; }
 .quiet { display: grid; gap: 8px; justify-items: start; background: var(--lamp-soft); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .you-said { margin: 6px 0 0; }
 .permission-bar .diff { white-space: pre-wrap; overflow-wrap: anywhere; max-height: min(260px, 35vh); overflow-y: auto; }
