@@ -21,9 +21,23 @@ export type Asking = {
   inTerminal?: true;
   /** The agent holds its own prompt back until this is answered: where the person can have it asked instead ("Codex"). */
   handTo?: string;
+  /** It is asking them to choose, not for permission: each question, with its choices (they can also write their own). */
+  questions?: Question[];
 };
-/** `asking`: everything being asked now (none: it was answered). */
-export type Progress = { kind: 'read' | 'search' | 'list' | 'status'; text: string } | { kind: 'asking'; text: string; asking: Asking[] };
+export type Question = { question: string; header?: string; options: { label: string; description?: string }[]; /** More than one can be picked. */ many?: true };
+/** What the person said on the page: yes, no, their answers (by question), or null to be asked in the agent's own program. */
+export type AskReply = boolean | null | { answers: Record<string, string> };
+/**
+ * `asking`: everything being asked now (none: it was answered). `quiet`: the agent has taken no step for a while, in
+ * words (null: it is going again).
+ */
+export type Progress =
+  | { kind: 'read' | 'search' | 'list' | 'status'; text: string }
+  | { kind: 'asking'; text: string; asking: Asking[] }
+  | { kind: 'quiet'; text: string; quiet: string | null };
+
+/** The agent stopped before handing its work in: the person stopped it (on the page, or in its own program), or it couldn't go on. */
+export class AgentStopped extends Error {}
 
 export type AgentRequest = {
   prompt: string;
@@ -38,6 +52,10 @@ export type AgentRequest = {
   /** Tools Claude may use: a subset of Read, Grep and Glob (default all three; `[]` for none, answering from the prompt). */
   tools?: readonly string[];
   onProgress?: (p: Progress) => void;
+  /** The agent changes the code for this, rather than only reading it. */
+  edits?: boolean;
+  /** What the person has said about this work since it started and the agent hasn't heard yet. Taking it counts as passing it on. */
+  said?: () => string[];
   signal?: AbortSignal;
 };
 export type AgentResponse = { output: unknown; sessionId: string | null; cost: number | null };

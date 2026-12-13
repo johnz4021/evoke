@@ -11,18 +11,28 @@
 //   chat can ask that way too;
 // - no call waits longer than about 40 s (Codex's tool timeout), and `illuminate_next` is how Codex carries on waiting;
 // - a request longer than Codex keeps of a tool result comes in parts (`illuminate_more`);
-// - what it needs permission for is asked on the map first, and in Codex only after (codex-permissions.ts).
+// - what it needs permission for, and what it wants to ask the person, is asked on the map first, and in Codex only after
+//   (codex-permissions.ts);
+// - the plugin's script says when it takes a step and when its turn ends (steps.ts), which is how what the person says on
+//   the map, or that they pressed Stop, reaches it meanwhile. Nothing is said when it runs into its usage limit (seen with
+//   Codex 0.173.0), so the map says when it has taken no step for a while.
 import { randomUUID } from 'node:crypto';
-import type { BridgeRequest } from '../bridge';
+import type { AtWork, BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { IlluminateServer } from '../server';
 import { browserLink, local, requestText, TELL_ABOUT_MAP, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
-import { createCodexPermissions } from './codex-permissions';
-import { PERMISSION_TOOL } from './permissions';
+import { createCodexPermissions, QUESTION_TOOL } from './codex-permissions';
+import { gaveUp, reminder, saidText, stopText } from './during';
+import { NO_DECISION, PERMISSION_TOOL } from './permissions';
 import { findQueueCommand, QUEUE_SINCE, queueRequest, takesQueuedTurns } from './codex-queue';
 import { chatReply } from './codex-reply';
+import { createSteps, type Step } from './steps';
 
 export const CODEX_CLIENT = 'codex-mcp-client';
+
+/** What the plugin's hook on Codex's own question tool calls. Not listed. */
+export const OWN_QUESTION_TOOL = 'illuminate_hook_question';
+const STOP = stopText('End your turn with a few words at most. If they ask for something else on the map, it reaches this chat by itself.');
 
 export const CODEX: AgentHost = {
   id: 'codex',
@@ -53,6 +63,7 @@ export const CODEX_INSTRUCTIONS = [
   '- For page questions, get the current chat UUID with printenv CODEX_THREAD_ID. Pass it as thread_id to illuminate_map or illuminate_open if available. A queued map message names a ticket: call illuminate_next with that ticket.',
   '- Pass `repo`, the absolute path of the project, to illuminate_map and illuminate_open. illuminate opens their default browser. Give them the link in case the tab didn\'t appear. A question sent from the map gets its checked answer on the map.',
   '- When the person asks about the map in the chat (the map, a box or arrow, what they selected, a walkthrough step), call illuminate_ask with their question and the page\'s current URL if you know it. illuminate adds what they selected on the page.',
+  '- If something about the work is really the person\'s to decide, call illuminate_question: it shows on the map, where they are. Don\'t ask it in the chat.',
   '- A long request comes in parts: read every part with illuminate_more before you start. If a result says illuminate is still working, or the person says to carry on with illuminate, call illuminate_next.',
 ];
 
@@ -81,6 +92,29 @@ const OWN_TOOLS: ToolDef[] = [
         part: { type: 'number', description: 'Which part (2 for the second). Leave out for the next one.' },
       },
       required: ['request_id'],
+    },
+  },
+  {
+    name: QUESTION_TOOL,
+    description: 'Ask the person to decide something while you work on an illuminate request. It shows on the map they are looking at, with your options as buttons and room for their own answer; returns what they answered. Only for what is really theirs to decide.',
+    annotations: local('Ask on the map'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        questions: {
+          type: 'array', minItems: 1, maxItems: 6,
+          items: {
+            type: 'object',
+            properties: {
+              question: { type: 'string', description: 'In plain words, without code where it can be.' },
+              options: { type: 'array', maxItems: 6, items: { type: 'object', properties: { label: { type: 'string', description: 'A few words.' }, description: { type: 'string', description: 'What choosing it means.' } }, required: ['label'] } },
+              multiSelect: { type: 'boolean', description: 'More than one option can be picked.' },
+            },
+            required: ['question', 'options'],
+          },
+        },
+      },
+      required: ['questions'],
     },
   },
 ];
@@ -157,7 +191,7 @@ function callerOf(extra: Extra): Caller | null {
     : null;
 }
 
-export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: QueueClient; askWaitMs?: number; pageGoneMs?: number; pageHiddenMs?: number }): HostAdapter {
+export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: QueueClient; askWaitMs?: number; pageGoneMs?: number; pageHiddenMs?: number; quietMs?: number; workDir?: string; /** Its calls can run for 5 minutes (the plugin says so), not Codex's usual one. */ longCalls?: boolean }): HostAdapter {
   const queueClient = o.queue ?? { findCommand: findQueueCommand, send: queueRequest };
   /** The paired chat, and the Codex CLI that queues turns in it. */
   let queue: { command: string; thread: string } | null = null;
@@ -171,15 +205,26 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   /** The chat and turn each request was handed to, so only what Codex asks while on it goes to its map. */
   const takenBy = new Map<string, Caller>();
 
+  /** The requests a chat's turn has in hand. One it is asking the person about in the chat carries over to its next turn. */
+  const inHand = (thread: string, turn: string): AtWork[] => kit.bridge.inHand().filter((e) => {
+    const by = takenBy.get(e.id);
+    if (by?.thread !== thread) return false;
+    if (by.turn !== turn && inChat.delete(e.id)) by.turn = turn;
+    return by.turn === turn;
+  });
+  /** Requests Codex asked the person about in its own chat. */
+  const inChat = new Set<string>();
+
   const permissions = createCodexPermissions({
-    requestOf(thread, turn) {
+    requestOf(thread, turn, prompts) {
       // With two in hand, the hook doesn't say which one it is for: Codex asks itself.
-      const mine = [...takenBy].flatMap(([id, by]) => {
-        const at = by.thread === thread && by.turn === turn && by.personAnswers ? kit.bridge.working((r) => r === id) : null;
-        return at ? [{ id, at }] : [];
-      });
+      const mine = inHand(thread, turn).filter((e) => !prompts || takenBy.get(e.id)!.personAnswers);
       return mine.length === 1 ? mine[0]! : null;
     },
+    inChat: (id) => void inChat.add(id),
+    // Codex stops a call at the server's `tool_timeout_sec`: 330 s from the plugin, else 60 s.
+    questionMs: o.longCalls ? 5 * 60_000 : 45_000,
+    answerMs: o.longCalls ? 30 * 60_000 : 10 * 60_000,
     async showing(id) {
       const pages = (await running()).map((s) => s.showing(id));
       return pages.find((p) => p === 'in view') ?? pages.find((p) => p) ?? null;
@@ -188,6 +233,75 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     goneMs: o.pageGoneMs,
     hiddenMs: o.pageHiddenMs,
   });
+
+  // ---- what Codex does between steps
+  const quietMs = o.quietMs ?? 2 * 60_000;
+  /** When each request in hand last saw a step, once the plugin's hooks are known to run; `during`: a step is running. */
+  const follow = createSteps({ onStep, dir: o.workDir });
+  const steps = new Map<string, { at: number; during: boolean; quiet: boolean }>();
+  /** Turns the person stopped on the map (chat and turn), and who waits to hear that Codex was told. */
+  const halted = new Map<string, () => void>();
+  const reminded = new Set<string>();
+  let watching: ReturnType<typeof setInterval> | null = null;
+  function watch() {
+    if (watching || !steps.size) return;
+    watching = setInterval(() => {
+      for (const e of kit.bridge.inHand()) {
+        const s = steps.get(e.id);
+        if (!s || s.quiet) continue;
+        if (permissions.open(e.id) || inChat.has(e.id)) s.at = Date.now();
+        const since = Date.now() - s.at;
+        // Writing a map or an answer, or one long command, can take a while without a step.
+        if (since < quietMs * (s.during ? 5 : e.edits ? 1 : 2.5)) continue;
+        s.quiet = true;
+        const min = Math.round(since / 60_000);
+        e.quiet(`Codex hasn't taken a step for ${min > 1 ? `${min} minutes` : 'a while'}. It may still be thinking, or it may have stopped (at its usage limit, for example): check its window.`);
+      }
+      if (!steps.size && watching) {
+        clearInterval(watching);
+        watching = null;
+      }
+    }, Math.max(20, Math.min(5_000, quietMs / 4)));
+    watching.unref?.();
+  }
+
+  /** One of the plugin's hooks: what goes back is the hook's answer. */
+  function onStep({ event, session: thread, turn }: Step): object {
+    const key = `${thread} ${turn}`;
+    const mine = inHand(thread, turn);
+    for (const e of mine) {
+      if (steps.get(e.id)?.quiet) e.quiet(null);
+      steps.set(e.id, { at: Date.now(), during: event === 'PreToolUse', quiet: false });
+    }
+    watch();
+    const stopped = halted.get(key);
+    stopped?.();
+    switch (event) {
+      case 'PreToolUse':
+        return stopped ? { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: STOP } } : {};
+      case 'PostToolUse': {
+        const said = stopped ? [] : mine.at(-1)?.said() ?? [];
+        return stopped || said.length ? { hookSpecificOutput: { hookEventName: event, additionalContext: stopped ? STOP : saidText(said) } } : {};
+      }
+      case 'Stop': {
+        halted.delete(key);
+        const open = mine.filter((e) => !inChat.has(e.id));
+        if (stopped || !open.length) return {};
+        const fresh = open.filter((e) => !reminded.has(e.id));
+        if (!fresh.length) {
+          for (const e of open) e.stopped(gaveUp('Codex'));
+          return {};
+        }
+        for (const e of fresh) reminded.add(e.id);
+        const said = open.flatMap((e) => e.said());
+        return { decision: 'block', reason: [reminder(open), ...(said.length ? [saidText(said)] : [])].join('\n\n') };
+      }
+      case 'Interrupt':
+        halted.delete(key);
+        for (const e of mine) e.stopped('Codex stopped before finishing: it was interrupted in its window.');
+    }
+    return {};
+  }
 
   /** The version of a Codex too old to be sent questions from the map, or null. */
   const tooOld = (): string | null => {
@@ -336,18 +450,26 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
       setImmediate(() => {
         if (!kit.bridge.unclaimed(r.id)) return;
         void queueClient.send(target.command, target.thread, `${instance}/${r.id}`).catch(() => {
-          if (kit.bridge.unclaimed(r.id)) kit.bridge.fail(r.id, 'Could not queue the question. Ask again in the Codex chat.');
+          kit.bridge.unreached(r.id, 'This couldn\'t be sent to the Codex chat. Try again, or ask in the chat.');
         });
       });
     },
     deliver,
     async beforeCall(name, args, extra) {
+      const from = callerOf(extra);
+      if (from) await follow.know(from.thread);
       if (name === 'illuminate_map' || name === 'illuminate_open') await pair(extra._meta?.threadId ?? args.thread_id);
     },
     async call(name, args, extra) {
       switch (name) {
         case PERMISSION_TOOL:
           return permissions.call(args, extra);
+        case OWN_QUESTION_TOOL:
+          return permissions.own(args, extra);
+        case QUESTION_TOOL: {
+          const from = callerOf(extra);
+          return permissions.ask((from && inHand(from.thread, from.turn).at(-1)) ?? kit.bridge.working(), args, extra);
+        }
         case 'illuminate_ask':
           return ask(args, extra);
         case 'illuminate_more':
@@ -364,9 +486,28 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     forget(id) {
       parts.delete(id);
       takenBy.delete(id);
+      steps.delete(id);
+      reminded.delete(id);
+      inChat.delete(id);
       permissions.clear(id);
     },
-    answerAsk: (id, allow) => permissions.answer(id, allow),
+    halt(id) {
+      const by = takenBy.get(id);
+      // It ended its turn to ask them something in the chat: there is nothing to stop.
+      if (inChat.has(id)) return Promise.resolve(true);
+      // Without the plugin's hooks there is no telling it.
+      if (!by || !steps.has(id)) return Promise.resolve(false);
+      return new Promise((resolve) => {
+        halted.set(`${by.thread} ${by.turn}`, () => resolve(true));
+        // What it was asking goes from the map, and that step is refused.
+        permissions.refuse(id, STOP);
+      });
+    },
+    answerAsk: (id, reply) => permissions.answer(id, reply),
+    end() {
+      if (watching) clearInterval(watching);
+      follow.end();
+    },
     closed: () => permissions.clear(),
     // This is also how Codex keeps waiting (calls here can't run long) while illuminate has work going.
     async idle(extra) {

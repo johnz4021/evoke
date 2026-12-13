@@ -1,7 +1,7 @@
 // Everything the map screen shows, as a pure reducer over server payloads, live events and clicks.
 import type { JobInfo, MapPayload } from './api';
 import { updatedAgent, DEFAULT_AGENT } from './asking';
-import type { Answer, CheckReport, CodeMap, FixProposal, Insides, MapEdge, MapMeta, PageAgent, Selection, ServerEvent } from './types';
+import type { Answer, CheckReport, CodeMap, Failure, FixProposal, Insides, MapEdge, MapMeta, PageAgent, Selection, ServerEvent } from './types';
 import type { Splits } from './layout';
 
 /** What is selected on the map: boxes, arrows, missing connections, and whole areas. */
@@ -30,6 +30,8 @@ export type State = {
   report: CheckReport | null;
   job: JobInfo | null;
   error: string | null;
+  /** What ended here before it was done. `answerId`: the change asked for in that answer, which says so itself. */
+  failure: Failure | null;
   answers: Answer[];
   /** The answer shown in the panel. */
   shown: string | null;
@@ -61,6 +63,7 @@ export type Action =
   | { type: 'selectMany'; selection: Sel }
   | { type: 'clearSelection' }
   | { type: 'tour'; stop: number | null }
+  /** Walk through a reply, stop by stop; null leaves it, with the reply still lit. */
   /** Open or close the conversation without leaving the walkthrough. */
   | { type: 'peek'; open: boolean }
   | { type: 'focus'; id: string }
@@ -82,6 +85,7 @@ export const initialState = (mapId: string): State => ({
   report: null,
   job: null,
   error: null,
+  failure: null,
   answers: [],
   shown: null,
   selection: emptySel(),
@@ -261,7 +265,8 @@ export function reducer(s: State, a: Action): State {
         map: p.map,
         report: p.report,
         job: p.job,
-        error: p.failure?.error ?? null,
+        error: null,
+        failure: p.failure,
         answers: p.answers,
         hidden: [...new Set([...s.hidden, ...supersededKinds(p.answers)])],
         // A reopened map starts at its overview (and walkthrough), not at the last answer.
@@ -280,11 +285,12 @@ export function reducer(s: State, a: Action): State {
       if (e.type === 'agent') return { ...s, agent: e.agent };
       if (e.mapId !== s.mapId) return s;
       if (e.type === 'job') {
-        if (e.status === 'started') return { ...s, job: { kind: e.job, question: e.question, progress: [], startedAt: e.at ?? Date.now() }, error: null, phase: e.job === 'make' ? 'making' : s.phase };
-        if (e.status === 'failed') return { ...s, job: null, error: e.error ?? 'Something went wrong.', phase: e.job === 'make' && !s.map ? 'failed' : s.phase };
+        if (e.status === 'started') return { ...s, job: { kind: e.job, question: e.question, progress: [], startedAt: e.at ?? Date.now() }, error: null, failure: null, phase: e.job === 'make' ? 'making' : s.phase };
+        if (e.status === 'failed') return { ...s, job: null, failure: { question: e.question, error: e.error ?? 'Something went wrong.', ...(e.answerId ? { answerId: e.answerId } : {}) }, phase: e.job === 'make' && !s.map ? 'failed' : s.phase };
         return { ...s, job: null };
       }
       if (e.type === 'building') return s.job ? { ...s, job: { ...s.job, building: e.building } } : s;
+      if (e.type === 'jobUpdate') return s.job ? { ...s, job: { ...s.job, ...e.change } } : s;
       if (e.type === 'asking') return s.job ? { ...s, job: { ...s.job, asking: e.asking } } : s;
       if (e.type === 'progress') return s.job ? { ...s, job: { ...s.job, progress: [...s.job.progress, e.text].slice(-200) } } : s;
       if (e.type === 'map') {
@@ -356,7 +362,8 @@ export function reducer(s: State, a: Action): State {
       return pushView({ ...s, shown: a.answerId, tour: null, peek: false }, answer ? answerView(s.map, answer) : null);
     }
     case 'overview':
-      return pushView({ ...s, shown: null, tour: null, peek: false, selection: emptySel(), fresh: [] }, { focus: null, highlight: [] });
+      // What ended early is put away too, unless its own reply says so.
+      return pushView({ ...s, failure: s.failure?.answerId ? s.failure : null, shown: null, tour: null, peek: false, selection: emptySel(), fresh: [] }, { focus: null, highlight: [] });
     case 'layer':
     case 'allLayers': {
       const ids = a.type === 'layer' ? [a.answerId] : layersOf(s).map((l) => l.answerId);

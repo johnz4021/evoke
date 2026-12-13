@@ -13,6 +13,8 @@ export type ComposerProps = {
   busy: boolean;
   /** What the agent is doing while busy, in words ("Claude Code is changing the code · 2 files"). */
   busyText?: string;
+  /** The agent is stopping, so there is nothing more to say to it. */
+  stopping?: boolean;
   /** Who answers, named while they work. */
   agentName?: string;
   /** Focus the box when it appears (it moves into the conversation when that opens). */
@@ -29,7 +31,7 @@ export type ComposerProps = {
 const chipsOf = (selection: Sel) => (['areas', 'nodes', 'edges', 'absences'] as const).flatMap((kind) => selection[kind].map((id) => ({ kind, id })));
 const chipName = (map: CodeMap, c: { kind: keyof Sel; id: string }) => (c.kind === 'areas' ? map.areas.find((a) => a.id === c.id)?.label ?? c.id : nameOf(map, c.id));
 
-export function Composer({ map, selection, draft, busy, busyText, agentName = 'Claude', autoFocus, onDraft, onRemove, step, onRemoveStep, onSend }: ComposerProps) {
+export function Composer({ map, selection, draft, busy, busyText, stopping, agentName = 'Claude', autoFocus, onDraft, onRemove, step, onRemoveStep, onSend }: ComposerProps) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const chips = chipsOf(selection);
 
@@ -53,7 +55,7 @@ export function Composer({ map, selection, draft, busy, busyText, agentName = 'C
       className="composer"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!busy && draft.trim()) onSend();
+        if (!stopping && draft.trim()) onSend();
       }}
     >
       {step && (
@@ -76,17 +78,18 @@ export function Composer({ map, selection, draft, busy, busyText, agentName = 'C
         id="ask"
         rows={1}
         value={draft}
-        placeholder={busy ? `${busyText ?? `${agentName} is working`}…` : chips.length === 1 && chips[0]!.kind === 'nodes' ? 'Ask, or try “what if it fails?”' : chips.length ? 'Ask about what you selected…' : step ? 'Ask about this step…' : 'Ask about this map…'}
+        placeholder={stopping ? `${busyText}…` : busy ? `Tell ${agentName} something about this…` : chips.length === 1 && chips[0]!.kind === 'nodes' ? 'Ask, or try “what if it fails?”' : chips.length ? 'Ask about what you selected…' : step ? 'Ask about this step…' : 'Ask about this map…'}
         onChange={(e) => onDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) {
             e.preventDefault();
-            if (!busy && draft.trim()) onSend();
+            if (!stopping && draft.trim()) onSend();
           }
         }}
-        aria-label="Ask a question about the map"
+        title={busy && !stopping ? `${agentName} hears it after the step it's on` : undefined}
+        aria-label={busy ? `Tell ${agentName} something while it works` : 'Ask a question about the map'}
       />
-      <button type="submit" className="send" disabled={busy || !draft.trim()} aria-label="Send">↑</button>
+      <button type="submit" className="send" disabled={stopping || !draft.trim()} aria-label="Send">↑</button>
     </form>
   );
 }

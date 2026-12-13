@@ -111,8 +111,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   as part of `outer`, so maps citing the outer function still check).
 - **Ask** (`explainer.ts`): one request per follow-up (`answerPrompt` in `prompts.ts`). Claude gets the map, what the
   checker found, the code around its citations (`citedExcerpts`, plain code), the conversation and the repo's other
-  maps, with read-only tools. It is told to reply as it would in the person's terminal (asking when it needs something,
-  offering a next step) and that the map is a whiteboard it can draw on (`ANSWER_VOICE`): a role line ("you answer
+  maps, with read-only tools. It is told to reply as it would in the person's terminal, and nothing more about the reply's
+  shape (no rule to ask or offer: that is its own judgement), and that the map is a whiteboard it can draw on (`ANSWER_VOICE`): a role line ("you answer
   questions about a code map") and rules for the reply's shape made replies read like reports, and in a replay of a
   real conversation the plain voice asked or offered in 5 turns of 6 (2 before) and a blind grader preferred it 4–0.
   The drawing rules and the box budget stay: the same lean approach for making maps grew them by half and read worse
@@ -164,7 +164,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   starts with the step's name for Claude (`step.ts`), and the conversation shows that under the question instead.
 - **Conversation** (`panel.tsx`): the panel is the conversation on a map. Each turn is the question, then the reply
   (Markdown in Claude's own voice: the map does the drawing, and boxes carry their code), then what came with it: a
-  fix, the offer of a new map, or what it added (hideable). The reply lit on the map is drawn dark; "Show on the map"
+  fix, the offer of a new map, or what it added (hideable). A reply can link its words to the map, `[words](box:<id>)` (`map-ref.tsx`): a chip that outlines that part while pointed at and goes to it when clicked; a chip for something the reply itself drew says "new", and the line under the reply names each new box as a chip too, so a box the text didn't name is still tied to it. Claude is told what links do and to link what is worth looking at and whatever it drew, not when it must (Codex's chat gets the plain words, `plainRefs`). A walk through the reply sentence by sentence, with the panel stepped aside, was tried and dropped: it repeated what the panel had just said. The reply lit on the map is drawn dark; "Show on the map"
   relights an earlier one. While it's open the question box sits at its bottom (one box, never two). It opens for an
   answer, Claude's progress or an error; closed, a button in the bottom-right corner reopens it (`history.tsx`).
   It follows the newest turn (`follow.ts`): its start sits at the top, and stays there while code under replies loads,
@@ -292,7 +292,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   A session started without `--dangerously-load-development-channels` drops that push without telling anyone, so a
   request nobody picks up says so on the map after 30 s and fails after 5 min (`NOT_PICKED_UP`, `NEVER_PICKED_UP`).
 - **Permission prompts on the map** (`hosts/permissions.ts`, `plugin/hooks/`, `viewer/src/permission.tsx`; this is Claude
-  Code's, Codex's is next): a build used to sit waiting on a prompt in a terminal nobody was looking at, with the map saying "working". The
+  Code's, Codex's is below): a build used to sit waiting on a prompt in a terminal nobody was looking at, with the map saying "working". The
   plugin's hooks call two tools on this session's own MCP server (`mcp_tool` hooks; the tools are answered but not
   listed, so Claude never sees them). `PermissionRequest` can allow or deny; the terminal's prompt shows at the same
   time and the first answer wins, so the hook waits (up to 25 min) without blocking anyone. Only while the session has a
@@ -300,14 +300,33 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   about illuminate's own tools, every time, and the one for `illuminate_listen` came with nothing in hand, so only in the
   terminal, and the next question on the map waited on it: once one of them has run (so it was let through), the hook
   allows the rest that only pass work (`PASSES_WORK` in `claude-code.ts`; not `illuminate_capture`). The map shows what is asked whole, hidden
-  characters written out, or (too long, a question, a plan) says to answer in the terminal. Computer use's app prompt
+  characters written out, or (too long, a plan) says to answer in the terminal. Computer use's app prompt
   never reaches that hook; the `permission_prompt` notification does, after 6 s, and says to go to the terminal. A "no"
-  in the terminal cancels the hook's call; a "yes" says nothing, so a marker file is left in `~/.cache/illuminate/asking/`
-  and `settled.mjs`, a background script after each step, removes it. That one is a script because an MCP hook on an
-  event after every step prints an error each time when the server isn't running, and in Claude Code 2.1.345 one on
-  `PostToolUseFailure` can't reach the server at all. The hooks file isn't `hooks/hooks.json`, so nothing but Claude
+  in the terminal cancels the hook's call; a "yes" says nothing, so the next step heard (While the agent builds, below)
+  clears it. The hooks file isn't `hooks/hooks.json`, so nothing but Claude
   Code's manifest picks it up. The channel's own permission relay was not used: it needs `claude` started with the
   channels flag, which nobody does. In the preview, ask to "run the tests" (or about the "computer").
+- **While the agent builds** (`hosts/steps.ts`, `hosts/during.ts`, `plugin/hooks/step.mjs`, `runAsked` and `stopJob` in
+  `server.ts`; `AtWork` in `bridge.ts`): people stay on the map for the whole build. What illuminate needs for that is to
+  hear each step the agent takes and to speak to it in between, which both agents' hooks allow: a script runs after each
+  batch of steps in Claude Code (`PostToolBatch`), before and after each step in Codex, and when a turn ends, and prints
+  what illuminate has to say. It is a script because a hook that calls the MCP server shows an error after every step, in
+  every project, when that server isn't running (both agents). It finds illuminate through a file named after the session
+  in `~/.cache/illuminate/work/` (a port on 127.0.0.1 and a secret), so elsewhere it does nothing. Codex gives its chat's
+  id with each call; Claude Code doesn't, so a hook on illuminate's own tools says it (`SESSION_TOOL`).
+  - *Saying more*: the question box stays open, and what is typed there (`POST …/say`) goes in after the current step.
+    Unheard when the work is done, it becomes the next question; unheard when it stopped, it goes back in the box.
+  - *Stop* (`…/stop`): the agent is told after its step, and refused (Codex) or cut off (Claude Code, `continue: false`)
+    if it goes on. What was changed stays. If it can't be told within 20 s the map says it may still finish its step.
+  - *It stopped*: a turn that ends without handing in is reminded once (`Stop` hook), then the map says so, with the last
+    thing it said; interrupts and API errors are said too. Codex says nothing at its usage limit, so after 2 minutes
+    without a step the map says it may have stopped. *Try again* (`…/again`) runs the question again, or carries on with
+    a half-made change in the same turn of the conversation.
+  - *Its questions*: Claude's `AskUserQuestion` is answered through its permission hook; Codex gets
+    `illuminate_question`, since its own question tool is off outside plan mode (when on, its hook brings it to the map).
+    They show where Allow shows (`questions.tsx`), in auto mode too. With no map open, Codex asks in its own window.
+  Checked with Claude Code 2.1.345 and both Codex versions below. Claude Code's usage-limit error is from its docs only,
+  and no hook was run on Windows. In the preview: "take your time", "go quiet", "ask me one", "ask me two things".
 - **Permission prompts from Codex** (`hosts/codex-permissions.ts`, `plugin/hooks/codex.json`): Codex waits for its
   `PermissionRequest` hook before it shows its own prompt, so whatever waits on the map holds Codex up. People work on the
   map first, so the map asks first, but only what they can see there: exactly one request must be in hand for the hook's
@@ -321,8 +340,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   A tool or payload it doesn't know, or too much to show, is left to Codex. Long text scrolls in the bar, and Allow works
   from the start: waiting for a scroll to the end was tried and dropped as a chore. How a prompt ends in Codex can't be
   seen from here, so the map only adds a line that Codex asked. Esc in
-  Codex cancels the call, which clears the map. The hook sees commands, patches and MCP tools; not direct network grants
-  or Codex's questions. Codex stops at the shorter of the hook's `timeout` and the server's `tool_timeout_sec` (60 s by
+  Codex cancels the call, which clears the map. The hook sees commands, patches and MCP tools; not direct network grants. Codex stops at the shorter of the hook's `timeout` and the server's `tool_timeout_sec` (60 s by
   default), so `.codex-mcp.json` raises that; `tool_input` arrives as an object; and naming a field the event lacks
   (`${agent_id}`) fails the hook. Codex runs a plugin's hook only once the person trusts it, and any change to the
   plugin, the version alone included, asks for that again. Checked with the real CLI (0.173.0) and the one in the
@@ -350,35 +368,35 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   (what is proposed is a faint shadow), With the change (what is new is solid with a "New" badge, what would go is a
   shadow), or Both (the change drawn on top, dashed: the default). When the proposals are on two or more ways through,
   each option is a view of its own, and the other option's parts are shadows. Like Before / After, nothing moves.
-  When a question asked on a map with proposals writes code (`writtenBetween` in `git.ts`), the answer (and the report
-  on the change) is shown first, then, before the job ends (so the agent gets it in the same turn), the session that
-  wrote the code updates the map to the code as it is now (`updateToBuilt` in `server/src/built.ts`, `builtPrompt` in
-  `prompts.ts`, a patch with repair rounds like the maker's): what was built stops being proposed and cites the new
-  code, a removal becomes `removed`, and `since` is set to the commit the code was at when the question was asked, so
-  the plan becomes a map of the change with Before / After. Claude says what it built, given every proposal and the
-  files written: what the checker sees of each is only a hint, since much of a plan can't be seen built from the code
-  (arrows between screens, a function named differently than planned, a change whose cited line is still there). What isn't built stays proposed; an update that can't be
-  used leaves the map as it was, and so does an empty one (the agent built nothing on the map: the files were an
-  editor's autosave, a formatter, the person's own edits), so a plan never turns into a change map of nothing. The comparison is with a commit, so uncommitted work from before
-  the question counts as part of the change.
+  When a question asked on a map writes code (`writtenBetween` in `git.ts`) that the map shows (a file it cites, or
+  where a proposed box's function would go: `showsWritten` in `built.ts`), or builds the map's plan, the answer (and the
+  report on the change) is shown first, then, before the job ends (so the agent gets it in the same turn), the session
+  that wrote the code is asked whether the change matters to what the map shows and, if so, updates the map to the code
+  as it is now (`updateToBuilt` in `server/src/built.ts`, `builtPrompt` in `prompts.ts`, a patch with repair rounds like
+  the maker's): what was built cites the new code (a proposal built stops being one), a removal becomes `removed`, and
+  `since` is set to the commit the code was at when the question was asked, so the map becomes a map of the change with
+  Before / After. Claude decides, given the files written and any proposals: what the checker sees of a proposal is only
+  a hint, since much of a plan can't be seen built from the code (arrows between screens, a function named differently
+  than planned), and a change can touch a file without changing anything the map draws (tidying, a rename inside a step).
+  What isn't built stays proposed; an update that can't be used leaves the map as it was, and so does an empty one (the
+  change doesn't matter here, or the files were an editor's autosave, a formatter, the person's own edits), so a map
+  never turns into a change map of nothing. Code that the map doesn't show costs nothing: no request is made. The
+  comparison is with a commit, so uncommitted work from before the question counts as part of the change.
   A map that is both (part built, more proposed since) still shows one switch, the one for what the conversation did
   last (`lastDone` and `switchOf` in `viewer/src/views.ts`: the answer a build came from is marked `built`; a later
   answer that proposed something wins over it): Before / After with what is still proposed dashed on top, or the
   proposal's versions on the code as it is now. The map follows the conversation instead of piling up contexts; the
   export offers the same switch.
-  Related maps (linked through `meta.parent` either way, `familyOf` in `built.ts`) follow too: a question on one that
-  writes code updates, after its own map, each related map with proposals the build may have reached (`mayHaveBuilt`:
-  a proposal that wasn't done now is, or a file it cites was written; only a hint, the agent says, and an empty reply
-  leaves it), in the same session and the same job. That map records `meta.builtFrom` (which map, after how many of its
-  answers), so its switch shows Before / After until a later answer there proposes something.
-  A proposal on one map that would change a related map names that map (`elsewhere` on the answer, given the related
-  maps' boxes in `answerPrompt`'s Related maps; only when something proposed was drawn). That map records it
-  (`meta.incoming`) and shows one bar over the canvas, "A change proposed on <map> would change this map", with Bring
-  it in and Dismiss (`viewer/src/incoming.tsx`). Nothing is drawn or spent until then: related maps catch up when the
-  person goes to them, never in the background (the agent is one session, so background work would hold up the next
-  question). Bring it in asks an ordinary question; every question on that map lists what is waiting, Claude draws it
-  only when asked (as proposals, up to 8 boxes) and names what it drew in `broughtIn`, which then stops waiting. No
-  per-box flags: one bar says it all, without cluttering the boxes.
+  Related maps (linked through `meta.parent` either way, `familyOf` in `built.ts`) follow the same way, plan or not:
+  once the map asked on is updated and its job has ended (so it is free to ask on again), each related map that shows a
+  file the build wrote catches up in turn, as a job of its own on that map (`catchUp` in `server.ts`: its page shows it
+  updating, with Stop), in the same session. That map records `meta.builtFrom` (which map, after how many of its
+  answers), so its switch shows Before / After until a later answer there proposes something. Unrelated maps are left
+  alone; if the build broke what one shows, its top bar says so when it is next checked. Only built code travels between
+  maps: a proposal stays on the map it was made on (a bar offering to bring proposals into related maps was tried and
+  dropped, to keep this simple). The agent is one session, so a question asked on any map while it works on another
+  waits its turn, and the map says so ("… is finishing something else first. This is next."); nobody is told it isn't
+  listening until that work is done (`wait` in `bridge.ts`).
 - **Changes** (`since` and `removed` in `core/src/format.ts`, `core/src/base.ts`, `server/src/changes.ts`,
   `CHANGE_RULES` in `prompts.ts`): asked what a change did, Claude draws the code as it is now and sets `since` to the
   commit to compare with ("HEAD" for work not committed yet). The maker pins that to a full hash (`pinned` in

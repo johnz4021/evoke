@@ -6,7 +6,9 @@ import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Agent, AgentRequest, Asking } from '../src/agent';
+import { AgentStopped, type Agent, type AgentRequest, type AskReply, type Asking } from '../src/agent';
+import { YOU_STOPPED } from '../src/bridge';
+import { answersText } from '../src/hosts/during';
 import { MAP_SCHEMA } from '../src/schemas';
 import { startServer } from '../src/server';
 import { CODEX } from '../src/host';
@@ -65,7 +67,7 @@ async function narrate(req: AgentRequest, steps: [string, string][]) {
 }
 
 /** What was said on the page to each thing the stand-in asked permission for. */
-const answers = new Map<string, (allow: boolean | null) => void>();
+const answers = new Map<string, (reply: AskReply) => void>();
 
 const agent: Agent = async (req) => {
   if (req.schema === MAP_SCHEMA) {
@@ -124,6 +126,33 @@ const agent: Agent = async (req) => {
       cost: 0,
     };
   }
+  // Asked to take its time, it works for 40 seconds: say more to it, or press Stop. With "quiet" it takes no steps.
+  if (/take your time|\bquiet\b/i.test(q)) {
+    const heard: string[] = [];
+    for (let i = 1; i <= 20; i++) {
+      await sleep(2000);
+      if (req.signal?.aborted) throw new AgentStopped(YOU_STOPPED);
+      if (/\bquiet\b/i.test(q)) {
+        if (i === 2) req.onProgress?.({ kind: 'quiet', text: '', quiet: 'Codex hasn\'t taken a step for 2 minutes. It may still be thinking, or it may have stopped (at its usage limit, for example): check its window.' });
+        continue;
+      }
+      heard.push(...(req.said?.() ?? []));
+      req.onProgress?.({ kind: 'read', text: `Step ${i}${heard.length ? `, with "${heard.at(-1)}" in mind` : ''}` });
+    }
+    return { output: { concept: heard.length ? `Done, with what you said in mind: ${heard.join('; ')}.` : 'Done.', refs: [] }, sessionId: null, cost: 0 };
+  }
+  // Asked to ask, it has something for them to decide.
+  if (/\bask me\b/i.test(q)) {
+    const when = { question: 'When should the welcome email go out?', header: 'When', options: [{ label: 'Right away', description: 'The moment a patient converts. Needs a new listener.' }, { label: 'That night', description: 'With the nightly job, as it is now.' }] };
+    const who = { question: 'Who else should hear about it?', options: [{ label: 'Their doctor' }, { label: 'The front desk' }], many: true as const };
+    const questions = /two/i.test(q) ? [when, who] : [when];
+    await sleep(600);
+    const said = new Promise<AskReply>((r) => answers.set('preview-question', r));
+    req.onProgress?.({ kind: 'asking', text: '', asking: [{ id: 'preview-question', what: 'ask you something', questions, ...(process.env.PREVIEW_AGENT?.startsWith('codex') ? { handTo: 'Codex' } : {}) }] });
+    const reply = await said;
+    req.onProgress?.({ kind: 'asking', text: '', asking: [] });
+    return { output: { concept: reply && typeof reply === 'object' ? answersText(questions, reply.answers) : 'You went to answer in its window.', refs: [] }, sessionId: null, cost: 0 };
+  }
   // Asked to run the tests, it needs permission first, as Claude Code does: Allow and Deny on the map answer it, or
   // with "computer" in the question, only the terminal could (here it gives up waiting after a few seconds).
   if (/\brun\b.*\btests?\b|computer/i.test(q)) {
@@ -138,7 +167,7 @@ const agent: Agent = async (req) => {
     const edit = { id: 'preview-edit', what: 'edit src/automations/evaluate.ts', detail: "-   await queueEmail(patientId, rule.template);\n+   await queueEmail(patientId, rule.template, { now: true });" };
     const allowed: boolean[] = [];
     for (const a of [{ id: 'preview-command', what: 'run a command', why: 'Run the test suite', detail: 'npm test -- --run src/automations' }, edit]) {
-      const said = new Promise<boolean | null>((r) => answers.set(a.id, r));
+      const said = new Promise<AskReply>((r) => answers.set(a.id, r));
       ask([{ ...a, ...(process.env.PREVIEW_AGENT?.startsWith('codex') ? { handTo: 'Codex', where: root, scope: 'If you allow it, it can run outside Codex\'s sandbox.' } : {}) }]);
       const answer = await said;
       if (answer === null) req.onProgress?.({ kind: 'status', text: `Codex asked in its own window to ${a.what}` });
@@ -196,7 +225,7 @@ const agent: Agent = async (req) => {
     await narrate(req, [['search', 'Searching for "evaluateRules\\("'], ['read', 'Reading src/jobs/nightly.ts']]);
     return {
       output: {
-        concept: 'The rules only run in a nightly job at 2:00 am, and only for patients created the day before. A patient who converts today waits until tonight at the earliest.',
+        concept: 'The rules only run in [a nightly job at 2:00 am](box:j1). That job only picks up [patients created the day before](box:n-yesterday). So a patient who converts today waits until tonight at the earliest before [the rules are checked](box:u1) and the email can go out.',
         refs: ['j1', 'ej', 'u1', 'n-yesterday'],
         add: {
           nodes: [{ id: 'n-yesterday', area: 'jobs', name: "Yesterday's patients only", symbol: 'src/jobs/nightly.ts#runNightly', explain: { concept: 'The nightly job only looks at patients created the day before.' }, evidence: [{ file: 'src/jobs/nightly.ts', line: 9, text: 'createdAfter: yesterday' }] }],
@@ -211,7 +240,7 @@ const agent: Agent = async (req) => {
   await narrate(req, [['read', 'Reading src/patients/service.ts']]);
   return {
     output: {
-      concept: 'This is where the app tells the rest of the system that a patient just enrolled, so other parts can react, for example by sending the welcome email. Right now nothing is listening, so that reaction never happens.',
+      concept: 'This is where the app [tells the rest of the system](box:s4) that a patient just enrolled, so other parts can react, for example by [sending the welcome email](box:u3). Right now [nothing is listening](box:miss), so that reaction never happens.',
       refs: ['s4', 'miss'],
       moves: { focus: 's4', highlight: ['s4', 'miss', 'u1'] },
       // Lines the answer points at: shown as code under the reply, each note beside its line.

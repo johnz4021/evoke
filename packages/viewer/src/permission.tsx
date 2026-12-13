@@ -1,10 +1,12 @@
 // The agent can't go on until the person allows something (a command, an edit), which it asks in its terminal. The map
 // asks too, over the canvas so it shows whether or not the conversation is open. The first answer wins, here or there;
-// an agent that holds its own prompt back for the map (`handTo`) can be told to ask there instead.
+// an agent that holds its own prompt back for the map (`handTo`) can be told to ask there instead. What it wants them to
+// decide comes the same way, with its choices as buttons and room for their own answer.
 import { useEffect, useState } from 'react';
 import { api } from './api';
 import { askingText } from './asking-text';
 import type { Asking } from './types';
+import { Questions } from './questions';
 
 export function PermissionBar({ mapId, ask, more, agent }: { mapId: string; ask: Asking; more: number; agent: string }) {
   const [busy, setBusy] = useState(false);
@@ -21,11 +23,12 @@ export function PermissionBar({ mapId, ask, more, agent }: { mapId: string; ask:
     document.title = `● ${agent} is waiting for you`;
     return () => { document.title = before; };
   }, [agent]);
-  const answer = (allow: boolean | null) => {
+  const send = (sending: Promise<unknown>) => {
     setBusy(true);
     setError(null);
-    api.permission(mapId, ask.id, allow).catch((e: Error) => { setBusy(false); setError(e.message); });
+    sending.catch((e: Error) => { setBusy(false); setError(e.message); });
   };
+  const answer = (allow: boolean | null) => send(api.permission(mapId, ask.id, allow));
   return (
     <section className="permission-bar" role="alert">
       <p className="permission-what">{askingText(ask, agent)}</p>
@@ -39,7 +42,8 @@ export function PermissionBar({ mapId, ask, more, agent }: { mapId: string; ask:
       )}
       {ask.where && <p className="muted small permission-where">In {ask.where}</p>}
       {ask.scope && <p className="small">{ask.scope}</p>}
-      {!ask.inTerminal && (
+      {ask.questions && !ask.inTerminal && <Questions questions={ask.questions} disabled={busy || !ready} handTo={ask.handTo} onAnswer={(answers) => send(api.reply(mapId, ask.id, answers))} onHand={() => answer(null)} />}
+      {!ask.questions && !ask.inTerminal && (
         <div className="btns">
           <button className="btn primary" disabled={busy || !ready} onClick={() => answer(true)}>Allow</button>
           <button className="btn" disabled={busy || !ready} onClick={() => answer(false)}>Deny</button>

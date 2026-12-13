@@ -59,6 +59,25 @@ describe('the bridge', () => {
     expect(bridge.outstanding()).toEqual([]);
   });
 
+  it('a request made while the agent is on another says it is next, and waits as usual only once that is done', async () => {
+    const said: string[] = [];
+    const bridge = createBridge({ announce: () => {}, nudgeMs: 20, giveUpMs: 60 });
+    const first = bridge.agent({ prompt: 'x', schema: MAP_SCHEMA, cwd: '/' });
+    expect(bridge.next()).toMatchObject({ id: 'r1' });
+    const second = bridge.agent({ prompt: 'y', schema: MAP_SCHEMA, cwd: '/', onProgress: (p) => said.push(p.text) });
+    expect(said).toEqual(['Claude Code is finishing something else first. This is next.']);
+    await new Promise((r) => setTimeout(r, 100)); // past both the nudge and giving up
+    expect(said).toHaveLength(1);
+    expect(bridge.submit('r1', CARE_MAP)).toEqual({ ok: true });
+    await first;
+    expect(said[1]).toBe('Waiting for Claude Code to pick this up');
+    expect(bridge.next()).toMatchObject({ id: 'r2' });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(said).toEqual(['Claude Code is finishing something else first. This is next.', 'Waiting for Claude Code to pick this up', 'Claude Code is working on this in your terminal']);
+    expect(bridge.submit('r2', CARE_MAP)).toEqual({ ok: true });
+    await expect(second).resolves.toMatchObject({ output: CARE_MAP });
+  });
+
   it('keeps waiting once Claude has picked a request up', async () => {
     const said: string[] = [];
     const bridge = createBridge({ announce: () => {}, nudgeMs: 20, giveUpMs: 40 });
@@ -352,7 +371,7 @@ describe('the channel in Codex', () => {
     expect(client.getInstructions()).toContain('In Codex');
     expect(client.getInstructions()).toContain('illuminate_ask');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
+    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_question', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
     for (const t of tools) expect(t.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['illuminate_next', 'illuminate_more', 'illuminate_screens']);
     // Every call returns well inside Codex's tool timeout.

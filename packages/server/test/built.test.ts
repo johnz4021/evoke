@@ -128,7 +128,8 @@ describe('updating a map to what was built', () => {
     const u = await updateToBuilt({ root, map: plan(), written: ['NOTES.md'], since: first, agent, session: null });
     expect(u).toMatchObject({ nothingBuilt: true });
     expect(agent.calls).toHaveLength(1); // an empty reply is an answer, not something to repair
-    expect(agent.calls[0]!.prompt).toContain('If you built nothing on this map');
+    expect(agent.calls[0]!.prompt).toContain('return no changes at all');
+    expect(agent.calls[0]!.prompt).toContain('This map planned a change');
   });
 });
 
@@ -239,7 +240,7 @@ describe('a question on the map that writes code inside its answer', () => {
     expect(updated).toBeLessThan(events.indexOf(done)); // before the job ends, so the agent gets it in the same turn
     expect(agent.calls[2]!.resume).toBe('session-2');
     expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toEqual(
-      expect.arrayContaining(['Updating the map to the code you changed', expect.stringMatching(/^Updated: \d+ of \d+ claims confirmed$/)]),
+      expect.arrayContaining(['Checking if the change affects this map', expect.stringMatching(/^Updated: \d+ of \d+ claims confirmed$/)]),
     );
 
     // The page heard which files were written, then that the map was being updated, before the job ended.
@@ -267,7 +268,7 @@ describe('a question on the map that writes code inside its answer', () => {
     await api('POST', `/api/maps/${id}/ask`, { question: 'What would change?', selection: {} });
     await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
     expect(agent.calls).toHaveLength(3); // asked, and said it built nothing
-    expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toContain('Nothing on the map was built, so it stays as it was');
+    expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toContain('The change doesn\'t affect this map, so it stays as it was');
     const saved = await api('GET', `/api/maps/${id}`);
     expect(saved.map.since).toBeUndefined();
     expect(saved.report.summary.proposals.pending).toBeGreaterThan(0);
@@ -347,7 +348,7 @@ describe('related maps', () => {
     expect(familyOf('other', maps)).toEqual([]);
   });
 
-  it('get updated when a question on one of them builds what they planned; unrelated maps don\'t', async () => {
+  it('catch up after a build that changed code they show, each as its own job once the map asked on is free; unrelated maps don\'t', async () => {
     const { root, first } = committedApp();
     const agent = scriptedAgent([
       () => PLAN, // the plan
@@ -369,8 +370,12 @@ describe('related maps', () => {
     writeFileSync(file, JSON.stringify({ ...child, meta: { ...child.meta, parent: { mapId: planId, question: 'How would we run the rules right away?' } } }));
 
     await api('POST', `/api/maps/${childId}/ask`, { question: 'Build the listener', selection: {} });
-    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done' && e.mapId === childId));
-    expect(agent.calls).toHaveLength(5); // the unrelated plan wasn't asked about
+    const childDone = await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done' && e.mapId === childId));
+    const planDone = await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done' && e.mapId === planId));
+    const planStarted = events.find((e) => e.type === 'job' && e.status === 'started' && e.mapId === planId && e.job === 'ask')!;
+    expect(events.indexOf(planStarted)).toBeGreaterThan(events.indexOf(childDone)); // the map asked on is free first
+    expect(events.indexOf(planDone)).toBeGreaterThan(events.indexOf(planStarted));
+    expect(agent.calls).toHaveLength(5); // the unrelated plan wasn't asked about, nor the child (it shows none of it)
     expect(agent.calls[4]!.prompt).toContain('This is a related map');
     expect(agent.calls[4]!.resume).toBe('session-4'); // the session that built it
 
@@ -379,9 +384,59 @@ describe('related maps', () => {
     expect(plan.meta.builtFrom).toMatchObject({ mapId: childId, afterAnswers: 0 });
     expect(plan.report.nodes.pl).toMatchObject({ status: 'confirmed', change: { kind: 'added' } });
     expect(events.some((e) => e.type === 'map' && e.mapId === planId && e.map.since === first)).toBe(true); // its open pages hear
-    expect(events.filter((e) => e.type === 'progress' && e.mapId === childId).map((e) => (e as { text: string }).text)).toContain('Updating the related map "How would we run the rules right away?" too');
+    expect(events.filter((e) => e.type === 'progress' && e.mapId === planId).map((e) => (e as { text: string }).text)).toContain('Checking if the change made on "What happens when a patient converts?" affects this map');
+    expect(events.some((e) => e.type === 'building' && e.mapId === planId && e.building.updating)).toBe(true); // its page says it is updating
     const other = await api('GET', `/api/maps/${otherId}`);
     expect(other.map.since).toBeUndefined();
-    expect((await api('GET', `/api/maps/${childId}`)).map.since).toBeUndefined(); // it planned nothing
+    expect((await api('GET', `/api/maps/${childId}`)).map.since).toBeUndefined(); // it shows none of what was written
+  });
+});
+
+describe('a build on a map without a plan', () => {
+  const SEND = 'src/email/send.ts';
+  /** Sending now retries: a change to code the care map shows (its "Send welcome email" box). */
+  const retry = (root: string) => writeFileSync(join(root, SEND), 'export async function sendEmail(patientId: string, template: string): Promise<void> {\n  for (let i = 0; i < 3; i++) if (await attempt(patientId, template)) return;\n}\nasync function attempt(_p: string, _t: string) { return true; }\n');
+  const u3 = () => structuredClone(CARE_MAP.nodes.find((n: any) => n.id === 'u3'));
+
+  it('updates the map it was asked on when the change is to code it shows', async () => {
+    const { root, first } = committedApp();
+    const agent = scriptedAgent([
+      () => structuredClone(CARE_MAP),
+      () => { retry(root); return { concept: 'Sending now retries.', refs: ['u3'] }; },
+      () => ({ nodes: [{ ...u3(), before: 'Sends once', after: 'Tries up to three times' }] }),
+    ]);
+    const { api, events, id } = await planServer(root, agent);
+    await api('POST', `/api/maps/${id}/ask`, { question: 'Make sending retry', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    expect(agent.calls).toHaveLength(3);
+    expect(agent.calls[2]!.prompt).toContain('You changed code this map shows.');
+    expect(agent.calls[2]!.prompt).not.toContain('planned a change');
+    const saved = await api('GET', `/api/maps/${id}`);
+    expect(saved.map.since).toBe(first);
+    expect(saved.answers[0].built).toBe(true);
+    expect(saved.report.nodes.u3).toMatchObject({ status: 'confirmed', change: { kind: 'changed' } });
+  });
+
+  it('leaves the map as it is when the agent says the change doesn\'t matter to it', async () => {
+    const { root } = committedApp();
+    const agent = scriptedAgent([() => structuredClone(CARE_MAP), () => { retry(root); return { concept: 'Tidied sending.', refs: [] }; }, () => ({})]);
+    const { api, events, id } = await planServer(root, agent);
+    await api('POST', `/api/maps/${id}/ask`, { question: 'Tidy up sending', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    expect(agent.calls).toHaveLength(3);
+    expect(events.filter((e) => e.type === 'progress').map((e) => (e as { text: string }).text)).toContain('The change doesn\'t affect this map, so it stays as it was');
+    const saved = await api('GET', `/api/maps/${id}`);
+    expect(saved.map.since).toBeUndefined();
+    expect(saved.answers[0].built).toBeUndefined();
+  });
+
+  it('asks nothing when what was written is code the map doesn\'t show', async () => {
+    const { root } = committedApp();
+    const agent = scriptedAgent([() => structuredClone(CARE_MAP), () => { writeFileSync(join(root, 'NOTES.md'), 'notes\n'); return { concept: 'Wrote notes.', refs: [] }; }]);
+    const { api, events, id } = await planServer(root, agent);
+    await api('POST', `/api/maps/${id}/ask`, { question: 'Write some notes', selection: {} });
+    await waitFor(() => events.find((e) => e.type === 'job' && e.job === 'ask' && e.status === 'done'));
+    expect(agent.calls).toHaveLength(2); // no update request
+    expect((await api('GET', `/api/maps/${id}`)).map.since).toBeUndefined();
   });
 });

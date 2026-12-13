@@ -26,7 +26,6 @@ import { addedIds, currentView, initialState, layersOf, reducer, selSize, splits
 import { KindsCard, kindsQuestion, type KindsShown } from './variants';
 import { arrivalAt, goInto, goOut, leftMap, noArrival, settle, type SubLink } from './submap';
 import { EdgeContext, InsideCard, RelatedEdges, sideRoom } from './submap-view';
-import { IncomingBar } from './incoming';
 import { PermissionBar } from './permission';
 import type { CodeMap } from './types';
 import type { CheckReport } from './types';
@@ -310,12 +309,24 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
   const ask = useCallback(
     (question: string) => {
       const q = question.trim();
-      if (!q || s.job) return;
+      if (!q) return;
       const asked = stepTitle ? askAboutStep(stepTitle, q) : q;
-      api.ask(mapId, asked, s.selection).then(() => setDraft(''), (e: Error) => dispatch({ type: 'error', message: e.message }));
+      // While the agent works, it hears this after the step it is on.
+      (s.job ? api.say : api.ask)(mapId, asked, s.selection).then(() => setDraft(''), (e: Error) => dispatch({ type: 'error', message: e.message }));
     },
     [mapId, s.job, s.selection, stepTitle],
   );
+
+  // What they said that the agent never heard, because it stopped first, goes back in the box.
+  const unheard = useRef<string[]>([]);
+  useEffect(() => {
+    if (s.job) unheard.current = (s.job.said ?? []).filter((x) => !x.passed).map((x) => x.text);
+    else if (s.failure && unheard.current.length) {
+      const text = unheard.current.join('\n');
+      setDraft((d) => (d.trim() ? `${text}\n${d}` : text));
+      unheard.current = [];
+    }
+  }, [s.job, s.failure]);
 
   const onFix = (fixId: string, action: 'approve' | 'reject' | 'undo') => {
     if (action === 'approve') dispatch({ type: 'fixStatus', fixId, status: 'applying', problems: [] });
@@ -346,7 +357,8 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
         else dispatch({ type: 'overview' });
         return;
       }
-      if (typing || s.tour === null) return;
+      if (typing) return;
+      if (s.tour === null) return;
       if (e.key === 'ArrowRight') dispatch({ type: 'tour', stop: s.tour + 1 });
       if (e.key === 'ArrowLeft') dispatch({ type: 'tour', stop: s.tour - 1 });
     };
@@ -395,8 +407,8 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
   const onPage = useMemo(() => ({ ...s, answers: answersOnPage(s.agent, s.answers, s.fixes) }), [s]);
   const shownOnPage = s.shown !== null && onPage.answers.some((a) => a.id === s.shown);
   const askingHere = s.job?.kind === 'ask' && !inChat;
-  const hasPanel = !s.map || !!s.error || (!!s.job && (s.job.kind === 'make' || askingHere)) || shownOnPage;
-  const panel = hasPanel && (!touring || s.peek || !!s.error || askingHere);
+  const hasPanel = !s.map || !!s.error || (!!s.failure && !s.failure.answerId) || (!!s.job && (s.job.kind === 'make' || askingHere)) || shownOnPage;
+  const panel = hasPanel && (!touring || s.peek || !!s.error || (!!s.failure && !s.failure.answerId) || askingHere);
   // One question box: at the bottom of the conversation while it's open, in the dock while it isn't.
   const askInPanel = panel && !!s.map;
   const composer = s.map && inChat ? (
@@ -407,6 +419,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
       selection={s.selection}
       draft={draft}
       busy={!!s.job}
+      stopping={s.job?.stopping}
       busyText={s.job ? workingOn(s.job, s.agent.name) : undefined}
       agentName={s.agent.name}
       autoFocus={askInPanel}
@@ -447,7 +460,6 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
             <>
               <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} splits={splits} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} last={last} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? s.job.building.files : null} />
               {into && outer && <EdgeContext outer={outer} into={into} onOut={out} />}
-              {!s.job && <IncomingBar mapId={mapId} meta={s.meta} agent={s.agent} />}
               {(cameFrom || grown.length > 0) && <RelatedEdges from={into ? null : cameFrom} grown={grown} low={!!into} onGo={goBeside} />}
               {!panel && <ConversationButton state={onPage} dispatch={dispatch} />}
               {selSize(s.selection) > 0 && (

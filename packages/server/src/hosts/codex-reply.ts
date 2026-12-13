@@ -38,9 +38,12 @@ function blockText(b: CodeBlock): string {
   return [where, `\`\`\`${LANG[path.extname(b.file)] ?? ''}`, numbered, '```', ...notes].join('\n');
 }
 
+/** A reply's links to parts of the map (`[words](box:<id>)`, chips on the page) as their words: the chat has no map. */
+export const plainRefs = (text: string): string => text.replace(/\[([^\]]+)\]\(box:[^)\s]+\)/g, '$1');
+
 /** The checked answer, ready for the chat: the reply, the code its notes point at, and what the map has to act on. */
 export function chatReply(root: string, a: Answer): string {
-  const parts = [a.concept.trim()];
+  const parts = [plainRefs(a.concept).trim()];
   const unconfirmed = a.refs.filter((r) => r.status === 'unconfirmed').map((r) => r.id);
   if (unconfirmed.length) parts.push(`_Not confirmed against the code: ${unconfirmed.join(', ')}._`);
   if (a.notes?.length) {

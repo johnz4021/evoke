@@ -59,7 +59,8 @@ describe('Codex\'s permission prompts on the map', () => {
 
   async function start(o: { askWaitMs?: number; pageHiddenMs?: number } = {}) {
     const opened: string[] = [];
-    const channel = createChannel({ root: copyCareApp(), port: 0, open: (u) => opened.push(u), waitMs: 3000, pageGoneMs: 150, afterLastTabMs: 60_000, queue: { findCommand: async () => null, send: async () => {} }, ...o });
+    const root = copyCareApp();
+    const channel = createChannel({ root, workDir: join(root, '.illuminate', 'work'), port: 0, open: (u) => opened.push(u), waitMs: 3000, pageGoneMs: 150, afterLastTabMs: 60_000, queue: { findCommand: async () => null, send: async () => {} }, ...o });
     const client = new Client({ name: 'codex-mcp-client', version: '0.173.0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([channel.mcp.connect(b), client.connect(a)]);
@@ -244,7 +245,7 @@ describe('the Codex plugin\'s hook', () => {
     const manifest = read('.codex-plugin/plugin.json');
     const servers = read(manifest.mcpServers).mcpServers;
     const { hooks } = read(manifest.hooks);
-    expect(Object.keys(hooks)).toEqual(['PermissionRequest']);
+    expect(Object.keys(hooks)).toEqual(['PermissionRequest', 'PreToolUse', 'PostToolUse', 'Stop', 'Interrupt']);
     const [hook] = hooks.PermissionRequest[0].hooks;
     expect(hook).toMatchObject({ type: 'mcp_tool', tool: PERMISSION_TOOL });
     // Codex wants the server's own name here, and stops at the shorter of the two limits.

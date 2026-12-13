@@ -1,5 +1,5 @@
 {
-  "description": "Shows Codex's permission prompts on the map while it works for illuminate.",
+  "description": "While Codex works for illuminate: its permission prompts and questions show on the map, what the person says there reaches it between steps, and the map hears when it stops.",
   "hooks": {
     "PermissionRequest": [
       {
@@ -10,7 +10,78 @@
             "tool": "illuminate_hook_permission",
             "timeout": 330,
             "statusMessage": "Waiting for your answer on the illuminate map",
-            "input": { "tool": "${tool_name}", "input": "${tool_input}", "cwd": "${cwd}", "session": "${session_id}", "turn": "${turn_id}" }
+            "input": {
+              "tool": "${tool_name}",
+              "input": "${tool_input}",
+              "cwd": "${cwd}",
+              "session": "${session_id}",
+              "turn": "${turn_id}"
+            }
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/step.mjs\" 2>/dev/null || true",
+            "commandWindows": "node \"${PLUGIN_ROOT}/hooks/step.mjs\"",
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "request_user_input",
+        "hooks": [
+          {
+            "type": "mcp_tool",
+            "server": "illuminate",
+            "tool": "illuminate_hook_question",
+            "timeout": 330,
+            "statusMessage": "Waiting for your answer on the illuminate map",
+            "input": {
+              "input": "${tool_input}",
+              "session": "${session_id}",
+              "turn": "${turn_id}"
+            }
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/step.mjs\" 2>/dev/null || true",
+            "commandWindows": "node \"${PLUGIN_ROOT}/hooks/step.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/step.mjs\" 2>/dev/null || true",
+            "commandWindows": "node \"${PLUGIN_ROOT}/hooks/step.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Interrupt": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${PLUGIN_ROOT}/hooks/step.mjs\" 2>/dev/null || true",
+            "commandWindows": "node \"${PLUGIN_ROOT}/hooks/step.mjs\"",
+            "timeout": 3
           }
         ]
       }

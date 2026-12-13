@@ -1,4 +1,5 @@
 // Test helpers: a scripted stand-in for Claude, and throwaway copies of the care-app fixture.
+import { spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -44,6 +45,19 @@ export const LISTENER_FIX = {
   }],
   connects: { from: 's4', to: 'u1', label: 'now listens', evidenceFile: 'src/automations/listeners.ts', evidenceText: "bus.on('patient.converted'" },
 };
+
+/** Runs the Claude Code plugin's step script as Claude Code does, with `home` as the home folder. What it prints. */
+export function runHook(home: string, event: object): Promise<string> {
+  const script = fileURLToPath(new URL('../../../plugin/hooks/step.mjs', import.meta.url));
+  return new Promise((resolve, reject) => {
+    const p = spawn(process.execPath, [script], { env: { ...process.env, HOME: home, USERPROFILE: home } });
+    let out = '';
+    p.stdout.on('data', (d) => { out += d; });
+    p.stderr.on('data', (d) => reject(new Error(String(d))));
+    p.on('close', () => resolve(out));
+    p.stdin.end(JSON.stringify(event));
+  });
+}
 
 export async function waitFor<T>(fn: () => Promise<T | null | undefined> | T | null | undefined, ms = 5000): Promise<T> {
   const until = Date.now() + ms;

@@ -1,6 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import { MapRefs } from '../src/map-ref';
 import { Markdown, parseBlocks } from '../src/markdown';
 
 const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { text }));
@@ -34,6 +35,23 @@ describe('Markdown in what Claude writes', () => {
     const out = html('[click](javascript:alert(1)) <img src=x onerror=alert(1)>');
     expect(out).not.toContain('href');
     expect(out).toContain('&lt;img');
+  });
+
+  it('shows a part of the map it names as a chip, only when the map has it, and as plain words elsewhere', () => {
+    const text = 'It [announces it](box:s4) but [nothing listens](box:gone).';
+    const onMap = renderToStaticMarkup(createElement(MapRefs.Provider, { value: { known: (id: string) => id === 's4', show: () => {} } }, createElement(Markdown, { text })));
+    expect(onMap).toContain('<button type="button" class="map-ref" title="Show it on the map">announces it</button>');
+    expect(onMap).toContain('<span>nothing listens</span>');
+    expect(html(text)).not.toContain('button'); // no map to point at
+    expect(html(text)).toContain('announces it');
+  });
+
+  it('marks a link to something the reply itself drew as new', () => {
+    const text = 'It [announces it](box:s4) to [a new listener](box:n1).';
+    const value = { known: () => true, show: () => {}, drew: (id: string) => id === 'n1' };
+    const out = renderToStaticMarkup(createElement(MapRefs.Provider, { value }, createElement(Markdown, { text })));
+    expect(out).toContain('class="map-ref" title="Show it on the map">announces it</button>');
+    expect(out).toContain('class="map-ref new" title="Drawn for this reply. Show it on the map">a new listener<span class="map-ref-new">new</span></button>');
   });
 
   it('treats headings as emphasised lines', () => {

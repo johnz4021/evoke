@@ -72,13 +72,6 @@ export const RawAnswer = z.object({
   split: z.object({ box: z.string(), into: z.array(z.string()).min(2).max(8) }).optional(),
   fix: RawFix.optional(),
   /**
-   * Related maps (made from this one, or it from them) that what this answer proposes would change, how in a few words,
-   * and the boxes there it touches, if any. That map can bring it in when it is opened. Only with a proposal.
-   */
-  elsewhere: z.array(z.object({ map: z.string(), note: z.string().min(1), boxes: z.array(z.string()).max(8).optional() })).max(4).optional(),
-  /** Changes proposed on related maps (their ids, from the prompt) that this answer drew here as proposals. */
-  broughtIn: z.array(z.string()).max(12).optional(),
-  /**
    * Only where the agent can edit (Claude Code, Codex): they asked for a change to the code, and `concept` is the short
    * acknowledgement. The agent is asked to make the change next, and reports what it changed (`RawChangeReport`).
    */
