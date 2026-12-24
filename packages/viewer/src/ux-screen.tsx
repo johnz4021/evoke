@@ -28,7 +28,7 @@ export function Ask({ on, name, busy, onSend, onCancel }: { on: Pointed | null; 
       <div className="ux-ask-row">
         <textarea
           ref={box} rows={1} value={text} aria-label={on ? `What should change about ${on.text}` : `What should change on ${name}`}
-          placeholder={on ? 'Make this say…, move it above…, take it off' : 'Click something on the screen, or say what should change'}
+          placeholder={on ? 'Make this say…' : 'Click something on the screen, or say what should change'}
           onChange={(e) => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`; }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }

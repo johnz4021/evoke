@@ -7,10 +7,10 @@ import type { CodeMap, Flow } from './types';
 
 /** A screen's card: its picture (the shape of a window), then its name. */
 export const CARD = { w: 272, picture: 170, h: 218 };
-const GAP = 168;
+const GAP = 148;
 /** How far outside the flow the places before the first screen and after the last one are. */
 const OUTSIDE = 64;
-/** How near (in the page's own pixels) a dragged screen's middle has to be to a place to go there. */
+/** How near a place the pointer has to be, in the flow's own pixels. */
 const NEAR = 220;
 
 export type Spot = { id: string; after: string | null; before: string | null; x: number; y: number };
@@ -42,14 +42,14 @@ export async function layoutFlow(flow: Flow): Promise<FlowLayout> {
   const spots: Spot[] = arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y }));
   for (const s of flow.screens) {
     const b = l.nodes[s.id]!;
-    const y = b.y + CARD.picture / 2;
+    const y = b.y + b.h / 2;
     if (!flow.arrows.some((a) => a.from === s.id)) spots.push({ id: `after-${s.id}`, after: s.id, before: null, x: b.x + b.w + OUTSIDE, y });
     if (!flow.arrows.some((a) => a.to === s.id)) spots.push({ id: `before-${s.id}`, after: null, before: s.id, x: b.x - OUTSIDE, y });
   }
   return { boxes: l.nodes, arrows, spots, branches: main ? l.branches ?? [] : [] };
 }
 
-/** The place a dragged screen would go if it were let go here, or null: not next to itself, and only when near one. */
+/** The place a dragged screen goes if the pointer lets go here, or null: not next to itself, and only when near one. */
 export function spotFor(spots: readonly Spot[], screen: string, at: { x: number; y: number }): Spot | null {
   let best: { spot: Spot; far: number } | null = null;
   for (const spot of spots) {

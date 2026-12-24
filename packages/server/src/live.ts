@@ -235,7 +235,10 @@ export function createLive(o: {
         close();
         return set(mapId, at, { state: 'failed', text, mendedAt: files });
       }
-      if (picturedAt(mapId) !== signature(st.files)) markAll(mapId, at, []);
+    }
+    // Started just now, or running already when this page was opened.
+    if (at.state !== 'on') {
+      if (picturedAt(mapId) !== signature(stage.files)) markAll(mapId, at, []);
       set(mapId, at, { state: 'on' });
     }
     for (;;) {
@@ -244,6 +247,13 @@ export function createLive(o: {
       const next = [...at.todo][0];
       if (!next) break;
       await takeOne(mapId, at, next);
+    }
+    // One a change took out of the flow has nothing left to show.
+    const there = new Set(reachable(o.store.get(mapId)?.map ?? stored.map, planOf(mapId)!));
+    for (const box of [...at.failed.keys(), ...Object.keys(at.broken)]) if (!there.has(box)) {
+      at.failed.delete(box);
+      delete at.broken[box];
+      o.tell(mapId);
     }
     if (at.failed.size) return void (o.changing() || at.mending || settle(mapId, at));
     const files = signature(stage.files);

@@ -129,7 +129,7 @@ export function drawPrompt(step: Extract<FlowStep, { kind: 'add' }>, neighbours:
 }
 
 /** After a change to the code: the flow's boxes and arrows brought up to it. It always shows the app as it is now. */
-export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; steps: readonly FlowStep[]; flow: Flow }): string {
+export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; steps: readonly FlowStep[]; flow: Flow; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
   const off = o.report.summary.unconfirmed > 0;
   return [
     'Now bring the flow on the design page up to the code as it is.',
@@ -137,6 +137,7 @@ export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: re
     `Files written: ${o.written.join(', ') || 'none found'}.`,
     ...(o.steps.length ? ['', 'What was planned (you know what you built):', ...planLines(o.flow, o.steps).map((l) => `- ${l}`), 'A new screen keeps the id it was planned under: ' + (o.steps.flatMap((s) => (s.kind === 'add' ? [`"${s.name}" is \`${s.screen}\``] : [])).join(', ') || 'none planned') + '.'] : []),
     ...(off ? ['', 'A program re-read the code and can\'t find what these cite any more:', ...evidenceRepairPrompt(o.report).split('\n').filter((l) => l.startsWith('- '))] : []),
+    ...(o.quoted?.length ? ['', `These name something on a screen that was just changed, so their words may be out of date: ${o.quoted.map((id) => `\`${id}\``).join(', ')}.`] : []),
     '',
     '## The flow as it is drawn now (JSON)',
     JSON.stringify({ areas: o.map.areas, nodes: o.map.nodes.map(({ screen: _, ...n }) => n), edges: o.map.edges }),

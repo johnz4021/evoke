@@ -1,0 +1,19 @@
+body { margin: 0; font: 17px/1.5 Georgia, serif; color: #2c2a26; background: #faf6ef; }
+.bar { display: flex; justify-content: space-between; padding: 22px 48px; border-bottom: 1px solid #e4dccd; }
+.bar a { margin-left: 24px; color: inherit; }
+.logo { font-weight: 700; letter-spacing: 0.01em; }
+main { max-width: 720px; margin: 64px auto; padding: 0 32px; }
+h1 { font-size: 42px; line-height: 1.15; margin: 0 0 24px; font-weight: 500; }
+h2 { font-size: 21px; margin: 0; font-weight: 600; }
+p { margin: 4px 0 0; }
+.lede { font-size: 20px; color: #6d675b; margin-bottom: 28px; }
+.small { font-size: 15px; color: #6d675b; }
+button { font: inherit; background: #b4532a; color: #fff; border: 0; border-radius: 999px; padding: 12px 28px; margin-top: 20px; }
+button.quiet { background: none; color: #b4532a; border: 1.5px solid #b4532a; }
+.services { list-style: none; margin: 0; padding: 0; }
+.services li { display: flex; justify-content: space-between; align-items: center; padding: 22px 0; border-top: 1px solid #e4dccd; }
+.services button { margin: 0; }
+.times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.time { margin: 0; background: #fff; color: inherit; border: 1.5px solid #d9cfbc; border-radius: 12px; }
+label { display: block; margin-bottom: 18px; }
+input { display: block; width: 100%; box-sizing: border-box; font: inherit; padding: 12px 16px; margin-top: 6px; border: 1.5px solid #d9cfbc; border-radius: 10px; background: #fff; }

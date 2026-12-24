@@ -12,6 +12,7 @@ import { createBridge, NEVER_PICKED_UP, NOT_PICKED_UP } from '../src/bridge';
 import { createChannel, partsOf } from '../src/channel';
 import { CODEX, CODEX_CLIENT } from '../src/host';
 import { MAP_SCHEMA } from '../src/schemas';
+import { bookingMap, copyBooking, removeBooking } from './booking';
 import { CARE_MAP, cleanup, copyCareApp, waitFor } from './helpers';
 
 const parseMapOrThrow = (json: unknown) => {
@@ -563,5 +564,39 @@ describe('cutting a request into parts', () => {
     expect(parts).toEqual(['aaaaa\nbbbbb', 'ccccccccccc', 'c\nd']);
     expect(parts.every((p) => p.length <= 11)).toBe(true);
     expect(partsOf('short', 100)).toEqual(['short']);
+  });
+});
+
+describe('the design page from the chat', () => {
+  it('opens at its own address, takes changes as requests, and says little when they are done', async () => {
+    const root = copyBooking();
+    const opened: string[] = [];
+    const channel = createChannel({ root, port: 0, open: (u) => opened.push(u), waitMs: 5000, heartbeatMs: 20 });
+    const client = new Client({ name: 'claude-code-stand-in', version: '0' });
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await Promise.all([channel.mcp.connect(b), client.connect(a)]);
+    const call = async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content.map((c) => c.text).join('\n');
+    const requestId = (text: string) => /illuminate request (r\d+)/.exec(text)?.[1] ?? '';
+    try {
+      const first = await call('illuminate_ux', { what: 'booking a class' });
+      expect(first).toContain('made of screens only');
+      const ready = await call('illuminate_submit', { request_id: requestId(first), output: bookingMap(root) });
+      expect(ready).toContain('design page');
+      expect(opened[0]).toMatch(/\/ux\/[a-z0-9-]+\?t=/);
+
+      const url = new URL(opened[0]!);
+      const post = (what: string, body: object) => fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}/ux/${what}`, { method: 'POST', headers: { 'x-illuminate-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const listening = call('illuminate_listen');
+      await post('edit', { box: 'details', on: { tag: 'button', text: 'Add' }, said: 'make it bigger' });
+      const work = await listening;
+      expect(work).toContain('They said: "make it bigger"');
+      const done = await call('illuminate_submit', { request_id: requestId(work), output: { concept: 'It is bigger.' } });
+      expect(done).toContain('the page shows it');
+      expect(done).toContain('illuminate_listen');
+    } finally {
+      await client.close();
+      await channel.close();
+      removeBooking(root);
+    }
   });
 });

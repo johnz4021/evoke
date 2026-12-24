@@ -1,0 +1,299 @@
+// The design page: the app's flow of real screens, changed on the page. A real server on a copy of a small booking app,
+// with a stand-in for Claude that really edits its files, and stand-ins for running the app and its browser: a "picture"
+// is the words the private copy's code has on that screen, so a screen only changes when the copy did.
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket from 'ws';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Agent, AgentRequest } from '../src/agent';
+import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, FIX_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import type { RealScreensOptions } from '../src/real-screens';
+import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
+import { bookingAgent, copyBooking, removeBooking } from './booking';
+import { waitFor } from './helpers';
+
+type Tools = NonNullable<RealScreensOptions['tools']>;
+/** What a screen of the copy shows: the words between its tags. */
+function shows(at: string, go: string): { tag: string; text: string }[] {
+  const file = join(at, `src/screens/${go.slice(1)}.jsx`);
+  if (!existsSync(file) || !readFileSync(join(at, 'src/main.jsx'), 'utf8').includes(`${go.slice(1)}.jsx`)) return [];
+  return [...readFileSync(file, 'utf8').matchAll(/<(h1|button|p)[^\n]*?>([^<>{}\n]+)<\/\1>/g)].map((m) => ({ tag: m[1]!, text: m[2]!.trim() }));
+}
+const tools = (taken: string[]): Tools => ({
+  can: () => true,
+  find: () => ({ ok: true, app: { kind: 'vite', dir: '', copy: '', bin: 'x' } }),
+  copy: async (root) => {
+    const at = mkdtempSync(join(tmpdir(), 'illuminate-copy-'));
+    copies.push(at);
+    cpSync(root, at, { recursive: true, filter: (f) => !/\.git$|\.illuminate/.test(f) });
+    return at;
+  },
+  start: async () => ({ origin: 'http://127.0.0.1:9', log: () => '', stop: () => {} }),
+  shots: ({ at }) => ({
+    answer: () => ({ status: 404, type: '', body: '' }), ready: async () => {}, close: () => {},
+    take: async (_app, s) => {
+      taken.push(s.box);
+      const words = shows(at, s.go);
+      const shot = { png: Buffer.from(JSON.stringify(words)), title: s.box, text: words.map((w) => w.text).join(' '), elements: words.map((w, i) => ({ ...w, x: 0, y: i * 40, w: 100, h: 30 })) };
+      const right = s.shows.every((w) => shot.text.includes(w));
+      return { box: s.box, shot: right ? shot : null, nearly: null, reworded: !right && words.length ? shot : null, problems: right ? [] : [words.length ? 'its words aren\'t there' : 'the page doesn\'t exist'], missing: [], at: s.go, text: shot.text };
+    },
+  }),
+});
+
+const copies: string[] = [];
+let server: IlluminateServer | null = null;
+let sockets: WebSocket[] = [];
+let events: ServerEvent[] = [];
+let root = '';
+let runs = '';
+let asked: AgentRequest[] = [];
+let taken: string[] = [];
+const before = process.env.ILLUMINATE_RUNS;
+beforeEach(() => {
+  runs = process.env.ILLUMINATE_RUNS = mkdtempSync(join(tmpdir(), 'illuminate-runs-'));
+  root = copyBooking();
+  [events, asked, taken] = [[], [], []];
+});
+afterEach(async () => {
+  for (const ws of sockets) ws.close();
+  await server?.close();
+  server = null;
+  sockets = [];
+  for (const d of [runs, ...copies.splice(0)]) rmSync(d, { recursive: true, force: true });
+  removeBooking(root);
+  if (before === undefined) delete process.env.ILLUMINATE_RUNS;
+  else process.env.ILLUMINATE_RUNS = before;
+});
+
+const call = async (method: string, path: string, body?: unknown) => {
+  const r = await fetch(`${server!.url}${path}`, { method, headers: { 'x-illuminate-token': server!.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  return { status: r.status, body: (await r.json()) as any };
+};
+const connect = async (query: string) => {
+  const ws = new WebSocket(`${server!.url.replace('http', 'ws')}/ws?t=${server!.token}${query}`);
+  sockets.push(ws);
+  ws.on('message', (d) => events.push(JSON.parse(String(d)) as ServerEvent));
+  await new Promise((r) => ws.once('open', r));
+  return ws;
+};
+const get = async (id: string) => (await call('GET', `/api/maps/${id}`)).body;
+const until = (id: string, ok: (m: any) => unknown) => waitFor(async () => { const m = await get(id); return (await ok(m)) ? m : null; }, 8000);
+const did = (schema: unknown) => asked.filter((r) => r.schema === schema).length;
+const ux = (id: string, what: string, body: object = {}) => call('POST', `/api/maps/${id}/ux/${what}`, body);
+const code = (f: string) => readFileSync(join(root, f), 'utf8');
+const quiet = (m: any) => m.ux.live.state === 'on' && !m.ux.live.refreshing.length && !m.job && !m.pictures;
+/** The words on a screen's picture, as the page shows it now. */
+const words = async (m: any, box: string) => {
+  const show = m.report.screens[box]?.show;
+  return show ? (await call('GET', `/api/screens/${show.capture}.json`)).body.elements.map((e: any) => e.text) : null;
+};
+
+/** A design page with its real screens on, open in a browser. */
+async function design(agent: Agent = bookingAgent(root, { asked }), agentEdits = true): Promise<string> {
+  server = await startServer({ root, agent, agentEdits, screenTools: tools(taken), live: { every: 20, notice: 0 } });
+  const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
+  await connect(`&m=${body.id}&ux=1`);
+  await until(body.id, (m) => m.map);
+  await call('POST', `/api/maps/${body.id}/pictures`, { real: true });
+  await until(body.id, (m) => m.ux.flow.screens.every((s: any) => m.report.screens[s.id]) && quiet(m));
+  return body.id;
+}
+
+describe('a design page', () => {
+  it('is the app\'s flow of screens, each with its real picture, at an address of its own', async () => {
+    const id = await design();
+    const m = await get(id);
+    expect(server!.pageUrl(id)).toContain(`/ux/${id}?`);
+    expect(asked.find((r) => r.schema === MAP_SCHEMA)!.prompt).toContain('made of screens only');
+    expect(m.meta.ux).toBe(true);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
+    expect(await words(m, 'details')).toContain('Finish booking');
+    // Ordinary maps have none of this.
+    expect((await call('POST', `/api/maps/nope/ux/build`)).status).toBe(404);
+  });
+
+  it('keeps the pictures up to date with whatever is written, without asking Claude', async () => {
+    const id = await design();
+    const calls = asked.length;
+    writeFileSync(join(root, 'src/screens/details.jsx'), code('src/screens/details.jsx').replace('Finish booking', 'Save my seat'));
+    const m = await until(id, async (x) => quiet(x) && (await words(x, 'details'))?.includes('Save my seat'));
+    expect(m.ux.live.broken).toEqual({});
+    expect(asked.length).toBe(calls);
+  });
+
+  it('knows a screen whose marking words were changed is still that screen', async () => {
+    const id = await design();
+    const calls = did(APP_PLAN_SCHEMA);
+    writeFileSync(join(root, 'src/screens/details.jsx'), code('src/screens/details.jsx').replace('<h1>Your details', '<h1>About you'));
+    await until(id, async (x) => quiet(x) && (await words(x, 'details'))?.includes('About you'));
+    expect(did(APP_PLAN_SCHEMA)).toBe(calls);
+  });
+
+  it('says which screen can\'t be shown any more, and keeps its last picture', async () => {
+    const id = await design();
+    rmSync(join(root, 'src/screens/booked.jsx'));
+    const m = await until(id, (x) => x.ux.live.broken.booked);
+    expect(await words(m, 'booked')).toContain('Add to calendar');
+  });
+
+  it('stops running the app when nobody has the page open', async () => {
+    const id = await design();
+    sockets[0]!.close();
+    await waitFor(async () => (await get(id)).ux.live.state === 'off');
+    const n = taken.length;
+    writeFileSync(join(root, 'src/screens/details.jsx'), code('src/screens/details.jsx').replace('Finish booking', 'Save my seat'));
+    await new Promise((r) => setTimeout(r, 150));
+    expect(taken.length).toBe(n);
+    // Opened again, it catches up with what was written meanwhile.
+    await connect(`&m=${id}&ux=1`);
+    await until(id, async (x) => quiet(x) && (await words(x, 'details'))?.includes('Save my seat'));
+  });
+});
+
+describe('changing something on a screen', () => {
+  it('is made straight away, shown, and can be undone', async () => {
+    const id = await design();
+    const redrawn = did(MAP_PATCH_SCHEMA);
+    expect((await ux(id, 'edit', { box: 'time', on: { tag: 'h1', text: 'Pick a time' }, said: 'make this say Choose a slot' })).status).toBe(202);
+    let m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && (await words(x, 'time'))?.includes('Choose a slot'));
+    expect(m.ux.edits[0]).toMatchObject({ name: 'Pick a time', files: ['src/screens/time.jsx'], undoable: true });
+    expect(m.ux.edits[0].before).toBeTruthy();
+    const prompt = asked.find((r) => r.schema === CHANGE_REPORT_SCHEMA)!.prompt;
+    expect(prompt).toContain('They clicked the heading “Pick a time”');
+    expect(prompt).toContain('at /time in the app');
+    expect(m.report.summary.unconfirmed).toBe(0);
+
+    expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).status).toBe(202);
+    m = await until(id, async (x) => quiet(x) && (await words(x, 'time'))?.includes('Pick a time'));
+    expect(m.ux.edits[0]).toMatchObject({ status: 'undone', undoable: false });
+    expect(code('src/screens/time.jsx')).toContain('<h1>Pick a time</h1>');
+    expect(m.report.summary.unconfirmed).toBe(0);
+    expect(redrawn).toBe(0);
+  });
+
+  it('moves citations by code when only words changed, and asks Claude only when the flow quotes them', async () => {
+    const id = await design();
+    await ux(id, 'edit', { box: 'booked', on: { tag: 'h1', text: 'You’re booked' }, said: 'make this say See you there' });
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(m.report.summary.unconfirmed).toBe(0);
+    expect(did(MAP_PATCH_SCHEMA)).toBe(0);
+    const picture = m.report.screens.services.show.capture;
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && quiet(x));
+    expect(did(MAP_PATCH_SCHEMA)).toBe(1);
+    expect(m.ux.flow.arrows.map((a: any) => a.label)).toContain('taps Reserve');
+    // Redrawn, the other screens keep the pictures they had.
+    expect(m.report.screens.services.show.capture).toBe(picture);
+  });
+
+  it('takes several, one after the other, and undoes the later one first', async () => {
+    const id = await design();
+    await ux(id, 'edit', { box: 'details', on: { tag: 'h1', text: 'Your details' }, said: 'make this say About you' });
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    const m = await until(id, (x) => x.ux.edits.length === 2 && x.ux.edits.every((e: any) => e.status === 'done') && !x.job);
+    expect(code('src/screens/details.jsx')).toMatch(/About you[\s\S]*Reserve/);
+    expect(m.ux.edits.map((e: any) => e.undoable)).toEqual([false, true]);
+    expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).body.error).toContain('later change');
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
+    expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).status).toBe(202);
+    expect(code('src/screens/details.jsx')).toBe(readFileSync(new URL('./fixtures/booking-app/src/screens/details.jsx', import.meta.url), 'utf8'));
+    // Each is announced once, and the first says more is coming.
+    const done = events.flatMap((e) => (e.type === 'job' && e.job === 'ask' && e.status === 'done' ? [e.ux] : []));
+    expect(done).toEqual([{ more: true }, { more: false }]);
+  });
+
+  it('refuses to undo over work done since, and loses none of it', async () => {
+    const id = await design();
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    const mine = `${code('src/screens/details.jsx')}// mine\n`;
+    writeFileSync(join(root, 'src/screens/details.jsx'), mine);
+    expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).body.error).toContain('was changed again since');
+    expect(code('src/screens/details.jsx')).toBe(mine);
+  });
+
+  it('makes the change itself where Claude can only read, and has it corrected once', async () => {
+    let tries = 0;
+    const base = bookingAgent(root, { asked });
+    const agent: Agent = async (req) => {
+      if (req.schema !== FIX_SCHEMA) return base(req);
+      asked.push(req);
+      const find = ++tries === 1 ? 'not in the file' : 'Finish booking';
+      return { output: { summary: 'The button says Reserve.', edits: [{ file: 'src/screens/details.jsx', find, replace: 'Reserve' }], creates: [] }, sessionId: 's', cost: 0 };
+    };
+    const id = await design(agent, false);
+    await ux(id, 'edit', { box: 'details', said: 'the button should say Reserve' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(tries).toBe(2);
+    expect(m.ux.edits[0]).toMatchObject({ reply: 'The button says Reserve.', undoable: true });
+    expect(code('src/screens/details.jsx')).toContain('<button>Reserve</button>');
+  });
+
+  it('that stops half way says so, and what was written can still be undone', async () => {
+    const base = bookingAgent(root, { asked });
+    const agent: Agent = async (req) => {
+      if (req.schema !== CHANGE_REPORT_SCHEMA) return base(req);
+      writeFileSync(join(root, 'src/half.js'), 'half');
+      throw new Error('Claude ran out of room');
+    };
+    const id = await design(agent);
+    await ux(id, 'edit', { box: 'details', said: 'make it nicer' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'failed');
+    expect(m.ux.edits[0].reply).toContain('Claude ran out of room');
+    expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).status).toBe(202);
+    expect(existsSync(join(root, 'src/half.js'))).toBe(false);
+  });
+});
+
+describe('changing the flow', () => {
+  it('stays a plan until Build, then the app and the flow both go that way, and Undo brings the plan back', async () => {
+    const id = await design();
+    expect((await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: 'a second person at half price', after: 'time', before: 'details' })).status).toBe(202);
+    await ux(id, 'step', { kind: 'move', screen: 'details', after: 'services', before: 'time' });
+    let m = await until(id, (x) => x.ux.steps[0]?.drawing);
+    const added = m.ux.steps[0].screen;
+    expect(m.ux.steps[0].drawing[0]).toEqual({ kind: 'heading', text: 'Bring a friend' });
+    expect(m.ux.lines).toEqual(['Add "Bring a friend" between "Pick a time" and "Your details"', 'Move "Your details" between "Choose a service" and "Pick a time"']);
+    expect(code('src/flow.js')).not.toContain(added);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).not.toContain(added);
+
+    await ux(id, 'look');
+    m = await until(id, (x) => x.ux.look?.state === 'done');
+    expect(m.ux.look.notes[0].screen).toBe('booked');
+
+    await ux(id, 'build');
+    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && x.report.screens[added]);
+    expect(code('src/flow.js')).toMatch(new RegExp(`'services',\\s+'details',\\s+'time',\\s+'${added}',\\s+'booked',`));
+    expect(m.ux.steps).toEqual([]);
+    expect(m.report.summary.unconfirmed).toBe(0);
+    expect(m.ux.flow.screens.find((s: any) => s.id === added)).toMatchObject({ name: 'Bring a friend' });
+    expect(await words(m, added)).toContain('Continue');
+    expect(m.map.nodes.some((n: any) => n.proposed || n.removed)).toBe(false);
+
+    await ux(id, 'undo', { edit: m.ux.edits[0].id });
+    m = await until(id, quiet);
+    expect(existsSync(join(root, `src/screens/${added}.jsx`))).toBe(false);
+    expect(m.ux.steps).toHaveLength(2);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
+  });
+
+  it('takes a screen out, and doesn\'t go on about it afterwards', async () => {
+    const id = await design();
+    await ux(id, 'step', { kind: 'remove', screen: 'details' });
+    await ux(id, 'build');
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && quiet(x));
+    expect(existsSync(join(root, 'src/screens/details.jsx'))).toBe(false);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'booked', 'full']);
+    expect(m.ux.live.broken).toEqual({});
+  });
+
+  it('refuses what makes no sense, and keeps nothing of it', async () => {
+    const id = await design();
+    expect((await ux(id, 'build')).status).toBe(400);
+    expect((await ux(id, 'step', { kind: 'add', name: '', after: 'time' })).status).toBe(400);
+    expect((await ux(id, 'step', { kind: 'add', name: 'X', after: 'booked', before: 'services' })).status).toBe(409);
+    expect((await get(id)).ux.steps).toEqual([]);
+  });
+});

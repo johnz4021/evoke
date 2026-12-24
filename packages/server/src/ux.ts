@@ -13,7 +13,6 @@ import { applyFix, proposeFix } from './fixes';
 import { addStep, flowOf, planLines, withPlan, type DrawnElement, type Flow, type FlowStep } from './flow';
 import type { Live, LiveState } from './live';
 import { applyPatch } from './maker';
-import { keepScreens } from './pictures';
 import { patchRepairPrompt } from './prompts';
 import { reanchor } from './reanchor';
 import { screenBoxes } from './real-screens';
@@ -181,7 +180,7 @@ export function createUx(d: UxDeps) {
   };
 
   /** Brings the flow up to the code after a change. `built`: the plan that was built. Whether the flow now shows it. */
-  async function follow(mapId: string, then: Stood | null, written: readonly Written[], built: readonly FlowStep[], session: string | null, job: Job): Promise<boolean> {
+  async function follow(mapId: string, then: Stood | null, written: readonly Written[], built: readonly FlowStep[], on: PointedAt | null, session: string | null, job: Job): Promise<boolean> {
     const start = need(mapId);
     let map = start.map;
     let off = unconfirmed(map);
@@ -196,17 +195,22 @@ export function createUx(d: UxDeps) {
     }
     const put = (next: CodeMap) => {
       const latest = need(mapId);
-      const now = { ...latest, map: keepScreens(start.map, latest.map, next) };
+      // A box drawn again comes without its picture: it keeps the one it has, and live.ts takes it again if it changed.
+      const has = new Map(latest.map.nodes.map((n) => [n.id, n.screen]));
+      const drawn = { ...next, nodes: next.nodes.map((n) => { const { screen: _, ...rest } = n; const kept = has.get(n.id); return kept ? { ...rest, screen: kept } : rest; }) };
+      const now = { ...latest, map: drawn };
       d.store.save(now);
       d.publish(now);
       tell(mapId);
     };
     if (map !== start.map) put(map);
-    if (!off.size && !built.length) return true;
+    // The flow quotes what was clicked ("taps Finish booking"), which may say something else now.
+    const quoted = on && on.text.length > 2 ? [...map.nodes.map((n) => [n.id, n.name]), ...map.edges.map((e) => [e.id, e.label])].filter(([, words]) => words!.toLowerCase().includes(on.text.toLowerCase())).map(([id]) => id!) : [];
+    if (!off.size && !built.length && !quoted.length) return true;
 
     job.status('Bringing the flow up to date');
     const flow = flowOf(start.map);
-    let prompt = redrawPrompt({ map, report: check(map, d.root), written: written.map((w) => w.file), steps: built, flow });
+    let prompt = redrawPrompt({ map, report: check(map, d.root), written: written.map((w) => w.file), steps: built, flow, quoted });
     let best: { map: CodeMap; off: number } | null = null;
     let resume = session;
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -271,7 +275,7 @@ export function createUx(d: UxDeps) {
       let reply = made.reply;
       setEdit(mapId, edit.id, { reply, files: written.map((w) => w.file) });
       if (written.length) {
-        const followed = await follow(mapId, then, written, steps, session, job).catch((err: unknown) => {
+        const followed = await follow(mapId, then, written, steps, edit.on ?? null, session, job).catch((err: unknown) => {
           if (job.signal.aborted || err instanceof AgentStopped) throw err;
           return false;
         });

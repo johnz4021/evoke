@@ -1,0 +1,178 @@
+// A small booking app (fixtures/booking-app: Vite and React) and a stand-in for Claude that really changes its files,
+// for the design page's tests and its preview. It understands "make this say …"; the flow's changes it builds for real,
+// because the app keeps its steps in one list (src/flow.js).
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Agent, AgentRequest } from '../src/agent';
+import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, DRAWING_SCHEMA, FIX_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+
+const FIXTURE = fileURLToPath(new URL('./fixtures/booking-app', import.meta.url));
+
+/** The installed packages the app needs to run for real, with everything they need. */
+function installPackages(root: string) {
+  const from = join(dirname(createRequire(import.meta.url).resolve('react/package.json')), '..');
+  const todo = ['vite', 'react', 'react-dom'];
+  const done = new Set<string>();
+  for (let name = todo.pop(); name; name = todo.pop()) {
+    if (done.has(name) || !existsSync(join(from, name))) continue;
+    done.add(name);
+    const pkg = JSON.parse(readFileSync(join(from, name, 'package.json'), 'utf8')) as { dependencies?: object; optionalDependencies?: object };
+    todo.push(...Object.keys({ ...pkg.dependencies, ...pkg.optionalDependencies }));
+    mkdirSync(dirname(join(root, 'node_modules', name)), { recursive: true });
+    cpSync(join(from, name), join(root, 'node_modules', name), { recursive: true });
+  }
+}
+
+/** A copy of the app, committed, so what changes can be undone. `run`: with its packages, so it can be run. */
+export function copyBooking(run = false): string {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'illuminate-booking-')));
+  cpSync(FIXTURE, root, { recursive: true });
+  writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
+  if (run) installPackages(root);
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=preview', '-c', 'user.email=preview@example.com', '-c', 'commit.gpgsign=false', ...args], { cwd: root, stdio: 'ignore' });
+  git('init', '-q');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'the booking app');
+  return root;
+}
+export const removeBooking = (root: string) => rmSync(root, { recursive: true, force: true });
+
+const NAMES: Record<string, [string, string, string]> = {
+  services: ['Choose a service', 'They look through the services and what each costs.', 'What would you like'],
+  time: ['Pick a time', 'They see the free times on a day and pick one.', '<h1>Pick a time'],
+  details: ['Your details', 'They leave a name and a phone number.', '<h1>Your details'],
+  booked: ['Booked', 'They see what they booked and when.', '<h1>'],
+};
+
+/** The app's flow as its code has it now, as Claude would draw it. */
+export function bookingMap(root: string, question = 'booking a class') {
+  const read = (f: string) => readFileSync(join(root, f), 'utf8');
+  const cite = (file: string, text: string) => {
+    const lines = read(file).split('\n');
+    const i = Math.max(0, lines.findIndex((l) => l.includes(text)));
+    return { file, line: i + 1, text: lines[i]!.trim() };
+  };
+  const steps = [...read('src/flow.js').matchAll(/^ {2}'([\w-]+)',$/gm)].map((m) => m[1]!);
+  const file = (s: string) => `src/screens/${s}.jsx`;
+  const node = (s: string) => {
+    const known = NAMES[s];
+    const title = /<h1>(.*?)<\/h1>/.exec(read(file(s)))?.[1] ?? s;
+    return { id: s, area: 'booking', kind: 'screen', name: known?.[0] ?? title, explain: { concept: known?.[1] ?? `They see ${title}.` }, evidence: [cite(file(s), known && read(file(s)).includes(known[2]) ? known[2] : '<h1>')] };
+  };
+  return {
+    version: 1, question, view: 'journey', areas: [{ id: 'booking', label: 'Booking' }], absences: [], tour: [],
+    nodes: [...steps.map(node), ...(steps.includes('time') ? [{ id: 'full', area: 'booking', kind: 'screen', name: 'Fully booked', branch: 'No times left', explain: { concept: 'They hear there is nothing free and can ask to be told.' }, evidence: [cite(file('time'), 'function NoTimes')] }] : [])],
+    edges: [
+      ...steps.slice(0, -1).map((s, i) => ({ id: `${s}-${steps[i + 1]}`, from: s, to: steps[i + 1]!, kind: 'then', label: s === 'time' ? 'picks a time' : `taps ${/>([^<>{}]+)<\/button>/.exec(read(file(s)))?.[1] ?? 'the way on'}`, evidence: [cite(file(s), `next('${s}')`)] })),
+      ...(steps.indexOf('time') > 0 ? [{ id: 'to-full', from: steps[steps.indexOf('time') - 1]!, to: 'full', kind: 'then', label: 'nothing is free', branch: 'No times left', evidence: [cite(file('time'), '!day.times.length')] }] : []),
+    ],
+  };
+}
+
+export const BOOKING_PLAN = {
+  replies: [
+    { call: 'GET /api/services', json: [{ id: 1, name: 'Wheel throwing, first time', minutes: 90, price: 65 }, { id: 2, name: 'Glazing evening', minutes: 120, price: 48 }, { id: 3, name: 'Open studio', minutes: 180, price: 30 }] },
+    { call: 'GET /api/times', json: { name: 'Saturday, March 14', times: ['9:00', '10:30', '12:00', '14:00', '15:30', '17:00'] } },
+    { call: 'GET /api/booking', json: { service: 'Wheel throwing, first time', when: 'Saturday at 10:30' } },
+  ],
+  screens: [
+    { box: 'services', go: '/services', shows: ['What would you like to book?'] },
+    { box: 'time', go: '/time', shows: ['Pick a time'] },
+    { box: 'details', go: '/details', shows: ['Your details'] },
+    { box: 'booked', go: '/booked', shows: ['You’re booked'] },
+    { box: 'full', go: '/time', shows: ['Fully booked'], replies: [{ call: 'GET /api/times', json: { name: 'Saturday, March 14', times: [] } }] },
+  ],
+};
+
+const sources = (root: string) => readdirSync(join(root, 'src/screens')).map((f) => `src/screens/${f}`);
+
+/** Makes "make this say …" happen: the words clicked on, wherever a screen has them. */
+function reword(root: string, prompt: string): { files: string[]; say: string } {
+  const words = /They clicked the \w+ “(.+)”/.exec(prompt)?.[1];
+  const to = /\bsays?\s+["“']?(.+?)["”']?[.!]?"$/m.exec(/They said: (.*)/.exec(prompt)?.[1] ?? '')?.[1];
+  if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …”, asked about something you clicked on.' };
+  const files = sources(root).filter((f) => readFileSync(join(root, f), 'utf8').includes(`>${words}<`));
+  for (const f of files) writeFileSync(join(root, f), readFileSync(join(root, f), 'utf8').replaceAll(`>${words}<`, `>${to}<`));
+  return files.length ? { files, say: `It now says **${to}** instead of “${words}”.` } : { files, say: `“${words}” comes from the sample data, so there was nothing in the code to change.` };
+}
+
+/** Builds the planned flow: its screens in the order the prompt gives, new ones written, gone ones deleted. */
+function build(root: string, prompt: string) {
+  const flow = /^(\s*')[\s\S]*?(?=^];)/m;
+  const list = [...readFileSync(join(root, 'src/flow.js'), 'utf8').matchAll(/^ {2}'([\w-]+)',$/gm)].map((m) => m[1]!);
+  const idOf = new Map([...prompt.matchAll(/^- `([\w-]+)` "(.+?)"/gm)].map((m) => [m[2]!, m[1]!]));
+  const added = [...prompt.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\): (.*)$/gm)].map((m) => ({ name: m[1]!, id: m[2]!, about: m[3]! }));
+  for (const a of added) idOf.set(a.name, a.id);
+  const arrows = [...prompt.slice(prompt.indexOf('## The flow as it should be')).matchAll(/^- "(.+?)" → "(.+?)": /gm)].map((m) => [idOf.get(m[1]!)!, idOf.get(m[2]!)!] as const).filter(([, to]) => to !== 'full');
+  const steps = [arrows.map(([from]) => from).find((id) => !arrows.some(([, to]) => to === id))!];
+  for (let to = arrows.find(([from]) => from === steps[0])?.[1]; to && !steps.includes(to); to = arrows.find(([from]) => from === to)?.[1]) steps.push(to);
+  const main = join(root, 'src/main.jsx');
+  for (const a of added) {
+    const fn = `S${a.id.replace(/\W/g, '')}`;
+    writeFileSync(join(root, `src/screens/${a.id}.jsx`), `import { next } from '../flow.js';\n\nexport function ${fn}() {\n  return (\n    <>\n      <h1>${a.name}</h1>\n      <p className="lede">${a.about.replace(/[{}<>]/g, '')}</p>\n      <button onClick={() => next('${a.id}')}>Continue</button>\n    </>\n  );\n}\n`);
+    writeFileSync(main, readFileSync(main, 'utf8').replace("import { Booked }", `import { ${fn} } from './screens/${a.id}.jsx';\nimport { Booked }`).replace('const SCREENS = {', `const SCREENS = {\n  '${a.id}': ${fn},`));
+  }
+  for (const gone of list.filter((s) => !steps.includes(s))) {
+    rmSync(join(root, `src/screens/${gone}.jsx`), { force: true });
+    writeFileSync(main, readFileSync(main, 'utf8').split('\n').filter((l) => !l.includes(`screens/${gone}.jsx`) && !l.startsWith(`  ${gone}:`)).join('\n').replaceAll('?? Services', steps.includes('services') ? '?? Services' : '?? Object.values(SCREENS)[0]'));
+  }
+  const file = join(root, 'src/flow.js');
+  writeFileSync(file, readFileSync(file, 'utf8').replace(flow, steps.map((s) => `  '${s}',\n`).join('')));
+}
+
+/** `pause`: how long each thing takes, for the preview. */
+export function bookingAgent(root: string, o: { pause?: number; asked?: AgentRequest[] } = {}): Agent {
+  const wait = (n = 1) => new Promise((r) => setTimeout(r, (o.pause ?? 0) * n));
+  const planned = new Map<string, { name: string }>();
+  return async (req) => {
+    o.asked?.push(req);
+    const done = (output: unknown) => ({ output, sessionId: 'booking', cost: 0 });
+    const say = async (text: string) => { req.onProgress?.({ kind: 'read', text }); await wait(); };
+    if (req.schema === MAP_SCHEMA) {
+      await say('Reading src/main.jsx');
+      await say('Reading src/flow.js');
+      return done(bookingMap(root, /## The question\n(.*)/.exec(req.prompt)?.[1] ?? undefined));
+    }
+    if (req.schema === APP_PLAN_SCHEMA) {
+      await wait();
+      const fresh = [...planned].filter(([id]) => req.prompt.includes(`\`${id}\``) && existsSync(join(root, `src/screens/${id}.jsx`)));
+      if (fresh.length) return done({ screens: fresh.map(([id, s]) => ({ box: id, go: `/${id}`, shows: [s.name] })) });
+      const wanted = BOOKING_PLAN.screens.filter((s) => req.prompt.includes(`\`${s.box}\``));
+      return done({ ...BOOKING_PLAN, screens: wanted });
+    }
+    if (req.schema === DRAWING_SCHEMA) {
+      await wait(2);
+      const name = /flow: "(.+?)"\./.exec(req.prompt)?.[1] ?? 'New screen';
+      const about = /What they said about it: "(.+?)"$/m.exec(req.prompt)?.[1];
+      return done({ elements: [{ kind: 'heading', text: name }, ...(about ? [{ kind: 'text', text: about.slice(0, 80) }] : []), { kind: 'button', text: 'Continue' }] });
+    }
+    if (req.schema === LOOK_SCHEMA) {
+      await wait(3);
+      return done({ summary: 'Nothing breaks. One screen would read a little oddly.', notes: [{ screen: 'booked', text: 'It says “Your details” come first. Building it would fix the order.' }] });
+    }
+    if (req.schema === CHANGE_REPORT_SCHEMA || req.schema === FIX_SCHEMA) {
+      await say('Reading src/screens');
+      if (req.prompt.includes('pressed Build')) {
+        for (const m of req.prompt.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)) planned.set(m[2]!, { name: m[1]! });
+        build(root, req.prompt);
+        await wait(2);
+        return done({ concept: 'The flow now goes the way you planned it.' });
+      }
+      const { say: concept } = reword(root, req.prompt);
+      await wait(2);
+      return done({ concept });
+    }
+    if (req.schema === MAP_PATCH_SCHEMA) {
+      await wait();
+      const now = bookingMap(root);
+      const was = JSON.parse(/## The flow as it is drawn now \(JSON\)\n(.*)/.exec(req.prompt)?.[1] ?? '{"nodes":[],"edges":[]}') as { nodes: { id: string }[]; edges: { id: string }[] };
+      const ids = new Set([...now.nodes, ...now.edges].map((x) => x.id));
+      return done({ nodes: now.nodes, edges: now.edges, remove: [...was.nodes, ...was.edges].map((x) => x.id).filter((id) => !ids.has(id)) });
+    }
+    throw new Error('The stand-in doesn\'t know this request.');
+  };
+}

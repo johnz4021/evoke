@@ -60,8 +60,17 @@ const FlowArrowLine = memo(function FlowArrowLine({ data, markerEnd }: EdgeProps
   return <BaseEdge path={data!.d} markerEnd={markerEnd} className={cls('ux-line', data!.planned && 'ux-line-planned')} />;
 });
 
+/** Their sizes are known, so say so: otherwise React Flow hides each one it's given again until it has measured it, and a click meanwhile is lost. */
+const sized = (width: number, height: number) => ({ initialWidth: width, initialHeight: height, measured: { width, height } });
+/** As in ux.css. */
+const SPOT = 30;
+
 const nodeTypes = { screen: ScreenCard, spot: SpotMark };
 const edgeTypes = { way: FlowArrowLine };
+
+/** Kept clear around the flow, in pixels, and the smallest its screens are drawn before it runs off the side. */
+const MARGIN = 72;
+const READABLE = 0.62;
 
 type Props = {
   flow: Flow;
@@ -85,10 +94,28 @@ function Canvas({ flow, cards, still, onOpen, onMove, onAdd, onRemove }: Props) 
     void layoutFlow(flow).then((l) => { if (latest.current === shape) setLayout(l); });
   }, [shape]);
   // Everything in view at first, and again when screens were added or taken out; not for a new picture or a drag.
+  // And when the room for it changes (the side panel opens, the window is resized). A flow too long to read whole is
+  // shown from its start instead.
   const count = layout ? Object.keys(layout.boxes).length : 0;
+  const frame = useRef<HTMLDivElement>(null);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
   useEffect(() => {
-    if (count) requestAnimationFrame(() => void rf.fitView({ padding: 0.12, maxZoom: 1, minZoom: 0.35, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 }));
-  }, [count, rf]);
+    const watch = new ResizeObserver(([e]) => { if (e?.contentRect.width) setRoom({ w: Math.round(e.contentRect.width), h: Math.round(e.contentRect.height) }); });
+    if (frame.current) watch.observe(frame.current);
+    return () => watch.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!layout || !count || !room.w) return;
+    const boxes = Object.values(layout.boxes);
+    const [left, top] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+    const [w, h] = [Math.max(...boxes.map((b) => b.x + b.w)) - left, Math.max(...boxes.map((b) => b.y + b.h)) - top];
+    const fits = Math.min((room.w - 2 * MARGIN) / w, (room.h - 2 * MARGIN) / h, 1);
+    const zoom = Math.max(fits, READABLE);
+    const at = (size: number, from: number, of: number) => (size * zoom + 2 * MARGIN > of ? MARGIN : (of - size * zoom) / 2) - from * zoom;
+    void rf.setViewport({ x: at(w, left, room.w), y: at(h, top, room.h), zoom }, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
+    // Only for the number of screens and the room: moving a screen leaves the view where it is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count, room, rf]);
 
   const { nodes, edges } = useMemo(() => {
     if (!layout) return { nodes: [], edges: [] };
@@ -98,32 +125,38 @@ function Canvas({ flow, cards, still, onOpen, onMove, onAdd, onRemove }: Props) 
         const b = layout.boxes[s.id];
         const card = cards[s.id];
         if (!b || !card) return [];
-        return [{ id: s.id, type: 'screen', position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, colour: colourOf(s.branch), onRemove }, draggable: !still, zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
+        return [{ id: s.id, type: 'screen', ...sized(CARD.w, CARD.h), position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, colour: colourOf(s.branch), onRemove }, draggable: !still, zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
       }),
       ...layout.spots.map((p) => {
         const arrow = layout.arrows.find((a) => `on-${a.id}` === p.id);
         const own = !!drag && (p.after === drag.id || p.before === drag.id);
-        return { id: `spot:${p.id}`, type: 'spot', position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, dragging: !!drag && !own, target: drag?.spot?.id === p.id, onAdd }, hidden: still && !arrow, className: still ? 'ux-still' : undefined };
+        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, dragging: !!drag && !own, target: drag?.spot?.id === p.id, onAdd }, hidden: still && !arrow, className: still ? 'ux-still' : undefined };
       }),
     ];
     const edges: Edge[] = layout.arrows.map((a) => ({ id: a.id, source: a.from, target: a.to, type: 'way', data: { d: a.d, planned: a.planned }, className: a.branch ? `ux-way-${colourOf(a.branch)}` : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: a.planned ? 'var(--ai)' : 'var(--path)' }, selectable: false, focusable: false }));
     return { nodes, edges };
   }, [layout, flow, cards, drag, still, onRemove, onAdd]);
 
+  // Where the pointer is, which is what people aim with (and, when they let go, it can be further on than the card).
+  const over = (e: MouseEvent | TouchEvent | React.MouseEvent, id: string) => {
+    const at = 'clientX' in e ? e : e.changedTouches[0];
+    return layout && at ? spotFor(layout.spots, id, rf.screenToFlowPosition({ x: at.clientX, y: at.clientY })) : null;
+  };
+
   return (
     <ReactFlow
+      ref={frame}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       minZoom={0.2} maxZoom={1.6} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
       panOnScroll={false} proOptions={{ hideAttribution: true }}
       onNodeClick={(_, n) => { if (n.type === 'screen') onOpen(n.id); }}
       onNodesChange={() => {}}
-      onNodeDrag={(_, n) => {
-        if (!layout) return;
-        const spot = spotFor(layout.spots, n.id, { x: n.position.x + CARD.w / 2, y: n.position.y + CARD.picture / 2 });
-        setDrag({ id: n.id, x: n.position.x, y: n.position.y, spot });
+      onNodeDrag={(e, n) => {
+        setDrag({ id: n.id, x: n.position.x, y: n.position.y, spot: over(e, n.id) });
       }}
-      onNodeDragStop={(_, n) => {
-        if (drag?.spot) onMove(n.id, drag.spot);
+      onNodeDragStop={(e, n) => {
+        const spot = over(e, n.id);
+        if (spot) onMove(n.id, spot);
         setDrag(null);
       }}
       onNodeDoubleClick={(e) => e.preventDefault()}

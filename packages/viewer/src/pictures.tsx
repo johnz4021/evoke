@@ -11,7 +11,7 @@ export const RealScreensContext = createContext<(() => Promise<unknown>) | null>
 /** The boxes whose picture is on its way. */
 export const waitingFor = (p: Pictures | null): readonly string[] => (p?.state === 'working' ? p.waiting : []);
 
-export function PicturesBar({ mapId, pictures, agent }: { mapId: string; pictures: Pictures | null; agent: PageAgent }) {
+export function PicturesBar({ mapId, pictures, agent, design = false }: { mapId: string; pictures: Pictures | null; agent: PageAgent; /** On a design page, where the app then stays running to keep the screens up to date. */ design?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   if (!pictures || pictures.state === 'available') return null;
@@ -41,8 +41,8 @@ export function PicturesBar({ mapId, pictures, agent }: { mapId: string; picture
   }
   return (
     <div className="pictures-bar ask" role="region" aria-label="Show the app’s real screens">
-      <p className="pictures-what">Show your app’s real screens on this map?</p>
-      <p className="muted small">illuminate runs this project’s code in a private copy on your computer, with made-up data and the network blocked, and takes a picture of each screen. Your project isn’t changed, and its <code>.env</code> files aren’t copied. It asks once for this project.</p>
+      <p className="pictures-what">{design ? 'Run a private copy of your app to show its real screens?' : 'Show your app’s real screens on this map?'}</p>
+      <p className="muted small">illuminate runs this project’s code in a private copy on your computer, with made-up data and the network blocked, and takes a picture of each screen{design && ', again whenever the code changes while this page is open'}. Your project isn’t changed, and its <code>.env</code> files aren’t copied. It asks once for this project.</p>
       <div className="pictures-row">
         <button className="suggest-btn" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: true }))} title={`${agent.name} writes the made-up data; the screens are drawn by your app’s own code`}>Show real screens<span className="muted"> · ~1 min</span></button>
         <button className="link-btn small" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: false }))}>Use sketches</button>
