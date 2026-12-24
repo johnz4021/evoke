@@ -91,8 +91,8 @@ const words = async (m: any, box: string) => {
 };
 
 /** A design page with its real screens on, open in a browser. */
-async function design(agent: Agent = bookingAgent(root, { asked }), agentEdits = true): Promise<string> {
-  server = await startServer({ root, agent, agentEdits, screenTools: tools(taken), live: { every: 20, notice: 0 } });
+async function design(agent: Agent = bookingAgent(root, { asked }), agentEdits = true, every = 20): Promise<string> {
+  server = await startServer({ root, agent, agentEdits, screenTools: tools(taken), live: { every, notice: 0 } });
   const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
   await connect(`&m=${body.id}&ux=1`);
   await until(body.id, (m) => m.map);
@@ -277,6 +277,16 @@ describe('changing the flow', () => {
     expect(existsSync(join(root, `src/screens/${added}.jsx`))).toBe(false);
     expect(m.ux.steps).toHaveLength(2);
     expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
+  });
+
+  it('pictures a new screen from the code just built, without waiting for the next look at the files', async () => {
+    const id = await design(undefined, true, 60_000);
+    await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
+    const added = (await get(id)).ux.steps[0].screen;
+    await ux(id, 'build');
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job && x.pictures?.state !== 'working' && x.ux.flow.screens.some((s: any) => s.id === added));
+    expect(m.pictures).toBeNull();
+    expect(await words(m, added)).toContain('Continue');
   });
 
   it('takes a screen out, and doesn\'t go on about it afterwards', async () => {

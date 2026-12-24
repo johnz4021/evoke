@@ -315,8 +315,14 @@ export function createLive(o: {
       if (at && --at.pages <= 0) shown.delete(mapId);
     },
     plan: planOf,
-    /** The running app for `work`, with nothing else using it meanwhile; null when it isn't running. */
-    hold: <T>(work: (stage: Stage | null) => Promise<T>): Promise<T> => inTurn(() => work(stage?.running ? stage : null)),
+    /**
+     * The running app for `work`, with nothing else using it meanwhile; null when it isn't running. What was written
+     * since the last look is brought in first: a screen that was just built isn't in the copy yet.
+     */
+    hold: <T>(work: (stage: Stage | null) => Promise<T>): Promise<T> => inTurn(async () => {
+      if (stage?.running) await catchUp();
+      return work(stage?.running ? stage : null);
+    }),
     /** The app that was just pictured stays on while a page is open, and its plan is kept. Called from `hold`. */
     keep(mapId: string, kept: Stage, plan: AppPlan) {
       if (stopped) return kept.close();
@@ -326,8 +332,9 @@ export function createLive(o: {
       }
       if (stage !== kept) close();
       stage = kept;
-      savePlan(mapId, plan, kept.files);
       const at = shown.get(mapId);
+      // Screens still to be pictured again: not all of them are right for these files yet.
+      savePlan(mapId, plan, at?.todo.size ? null : kept.files);
       if (at) set(mapId, at, { state: 'on', text: undefined });
     },
     /** The screen the person is looking at closely is pictured first. */
