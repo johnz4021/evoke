@@ -21,12 +21,12 @@ export function Home({ onStopped }: { onStopped: () => void }) {
     api.list().then((r) => { setRepo(r.repo); setMaps(r.maps); setMaking(r.making); setAgent((current) => updatedAgent(current, r.agent)); }, (e: Error) => setError(e.message));
   }, []);
 
-  const submit = async () => {
+  const submit = async (design = false) => {
     if (!question.trim()) return;
     setBusy(true);
     try {
-      const { id } = await api.make(question.trim());
-      navigate(pageUrl(id));
+      const { id } = await (design ? api.design(question.trim()) : api.make(question.trim()));
+      navigate(pageUrl(id, design));
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -48,6 +48,7 @@ export function Home({ onStopped }: { onStopped: () => void }) {
         <form className="home-ask" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
           <input id="question" value={question} onChange={(e) => setQuestion(e.target.value)} placeholder="What happens when a user signs up?" aria-label="Your question" autoFocus />
           <button className="btn primary" disabled={busy || !question.trim()}>{busy ? 'Starting…' : 'Map it'}</button>
+          <button type="button" className="btn" disabled={busy || !question.trim()} onClick={() => void submit(true)} title="See the real screens of this part of the app as a flow, and change them there">Design it</button>
         </form>
       )}
       {error && <div className="banner banner-dead" role="alert">{error}</div>}
@@ -63,8 +64,8 @@ export function Home({ onStopped }: { onStopped: () => void }) {
           <ul className="maplist">
             {maps.map((m) => (
               <li key={m.id}>
-                <a href={pageUrl(m.id)}>{m.question}</a>
-                <span className="muted small">{new Date(m.updatedAt).toLocaleString()}{m.commit ? ` · ${m.commit.slice(0, 7)}` : ''}</span>
+                <a href={pageUrl(m.id, m.ux)}>{m.question}</a>
+                <span className="muted small">{m.ux && 'Design · '}{new Date(m.updatedAt).toLocaleString()}{m.commit ? ` · ${m.commit.slice(0, 7)}` : ''}</span>
               </li>
             ))}
           </ul>

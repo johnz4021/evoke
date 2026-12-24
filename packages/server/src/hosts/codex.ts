@@ -130,7 +130,7 @@ function inCodex(tool: ToolDef): ToolDef {
       inputSchema: { ...tool.inputSchema, properties: { ...props, ticket: { type: 'string', description: 'The opaque ticket from a queued Illuminate message. Pass it exactly.' } } },
     };
   }
-  if (tool.name === 'illuminate_map' || tool.name === 'illuminate_open') {
+  if (['illuminate_map', 'illuminate_ux', 'illuminate_open'].includes(tool.name)) {
     props.thread_id = { type: 'string', description: 'Pass the current chat UUID from printenv CODEX_THREAD_ID in your shell to enable questions on the map. Omit if unavailable.' };
   }
   // The folder Codex starts illuminate in isn't always the project's, so Codex is asked to name the repo.
@@ -463,7 +463,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     async beforeCall(name, args, extra) {
       const from = callerOf(extra);
       if (from) await follow.know(from.thread);
-      if (name === 'illuminate_map' || name === 'illuminate_open') await pair(extra._meta?.threadId ?? args.thread_id);
+      if (['illuminate_map', 'illuminate_ux', 'illuminate_open'].includes(name)) await pair(extra._meta?.threadId ?? args.thread_id);
     },
     async call(name, args, extra) {
       switch (name) {

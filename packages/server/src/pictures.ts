@@ -6,6 +6,7 @@ import type { CodeMap } from '@illuminate/core';
 import type { Agent } from './agent';
 import { mayRun, rememberMayRun } from './app-consent';
 import { appOf, canPicture, realScreens, screenBoxes, showCapture, sketchScreens, type RealScreensOptions } from './real-screens';
+import type { Live } from './live';
 import type { StoredMap } from './store';
 
 export type Pictures =
@@ -37,6 +38,8 @@ export function createPictures(o: {
   tell: (mapId: string, pictures: Pictures | null) => void;
   /** Stand-ins for running an app (tests, the preview). */
   tools?: RealScreensOptions['tools'];
+  /** Keeps the app running afterwards for a map made for design work (`meta.ux`), whose pictures follow the code. */
+  live?: Live;
 }) {
   const now = new Map<string, Pictures>();
   const running = new Map<string, AbortController>();
@@ -63,6 +66,7 @@ export function createPictures(o: {
     if (!first || running.has(mapId)) return;
     const stop = new AbortController();
     running.set(mapId, stop);
+    const live = first.meta.ux ? o.live : undefined;
     // Real screens take the place of wireframes it has (they chose sketches before, or the map is an older one).
     let waiting = screenBoxes(first.map, real).map((b) => b.id);
     let text = '';
@@ -103,9 +107,11 @@ export function createPictures(o: {
         try {
           const r = await realScreens({
             ...common, map: first.map, session, replace: true, tools: o.tools,
+            ...(live ? { whole: true, base: live.plan(mapId), hold: live.hold, keep: (stage, plan) => live.keep(mapId, stage, plan) } : {}),
             onShot(box, capture, highlight) {
               if (!save((latest) => {
-                const map = showCapture(latest.map, o.root, box, capture, highlight);
+                // On a design page nothing is marked: the whole screen is what it is about.
+                const map = showCapture(latest.map, o.root, box, capture, live ? undefined : highlight);
                 return map && { ...latest, map };
               })) return;
               shown++;
@@ -122,7 +128,7 @@ export function createPictures(o: {
         }
       }
       const left = o.store.get(mapId);
-      if (left && !stop.signal.aborted && !unheard && !(real && first.meta.pictured) && screenBoxes(left.map).length) {
+      if (left && !stop.signal.aborted && !unheard && !(real && first.meta.pictured && !live) && screenBoxes(left.map).length) {
         waiting = screenBoxes(left.map).map((b) => b.id);
         try {
           const r = await sketchScreens({ ...common, session, map: left.map, why, latest: () => o.store.get(mapId)?.map ?? null });
@@ -151,6 +157,8 @@ export function createPictures(o: {
     expected: () => mayRun(o.root) !== false && (o.tools?.can ?? canPicture)(o.root),
     /** Whether a new map's pictures can start without asking. */
     allowed: (stored: StoredMap) => mayRun(o.root) === true && of(stored)?.state === 'offered',
+    /** Whether screens left without a picture on a map that had its pictures taken can get theirs without asking. */
+    wanted: (stored: StoredMap) => mayRun(o.root) === true && !running.has(stored.meta.id) && runnable(stored.map) && screenBoxes(stored.map, true).length > 0,
     /** Their answer for this project, and what this map gets: its real screens, or wireframes. */
     choose(stored: StoredMap, real: boolean) {
       rememberMayRun(o.root, real);

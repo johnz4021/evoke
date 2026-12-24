@@ -1,5 +1,5 @@
 // Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
-import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, Now, PageAgent, Pictures, Said, Selection, ServerEvent } from './types';
+import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, Now, PageAgent, Pictures, Said, Selection, ServerEvent, UxState } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -12,7 +12,8 @@ function readToken(): string {
 }
 
 export const token = readToken();
-export const pageUrl = (mapId?: string) => `/${mapId ? `m/${encodeURIComponent(mapId)}` : ''}?t=${encodeURIComponent(token)}`;
+/** `design`: a map made for design work, which has a page of its own (ux.tsx). */
+export const pageUrl = (mapId?: string, design = false) => `/${mapId ? `${design ? 'ux' : 'm'}/${encodeURIComponent(mapId)}` : ''}?t=${encodeURIComponent(token)}`;
 
 /** Where a confirmed screen's picture is served. <img> can't send the token header, so it goes in the URL. */
 export const screenUrl = (show: { kind: 'capture'; capture: string } | { kind: 'image'; file: string }) =>
@@ -68,13 +69,23 @@ export type MapPayload = {
   insides?: Insides;
   /** How the pictures of a journey's screens are going, or whether to ask about them (missing from an older server). */
   pictures?: Pictures | null;
+  /** Only on a design page: its flow, plan, changes and live screens. */
+  ux?: UxState;
 };
+/** Everything on a picture of a screen that can be pointed at, in the picture's own pixels. */
+export type ScreenParts = { id: string; width: number; height: number; title: string; elements: { tag: string; text: string; x: number; y: number; w: number; h: number }[] };
 
 export const api = {
   list: () => call<{ repo: string; maps: MapMeta[]; making: { id: string; question: string }[]; agent?: PageAgent }>('GET', '/api/maps'),
   get: (id: string) => call<MapPayload>('GET', `/api/maps/${encodeURIComponent(id)}`),
   /** `parent`: the map whose question this new map grew out of. */
   make: (question: string, parent?: string) => call<{ id: string }>('POST', '/api/maps', { question, parent }),
+  /** A design page for a part of the app. */
+  design: (question: string) => call<{ id: string }>('POST', '/api/maps', { question, ux: true }),
+  /** Do something on a design page; what comes of it arrives as a `ux` event. */
+  ux: (id: string, what: 'edit' | 'undo' | 'drop' | 'step' | 'describe' | 'unstep' | 'look' | 'build' | 'focus', body: Record<string, unknown> = {}) =>
+    call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/ux/${what}`, body),
+  parts: (capture: string) => call<ScreenParts>('GET', `/api/screens/${encodeURIComponent(capture)}.json`),
   /** Go inside a box: the map of its inside, made now unless it is drawn or being drawn already. */
   /** Draw (or find) the map inside a box or an area: their question, if they typed one, and the kind of map they chose. */
   inside: (id: string, what: { box?: string; area?: string; question?: string; kind?: MapKind }) => call<{ id: string }>('POST', `/api/maps/${encodeURIComponent(id)}/inside`, what),
@@ -121,7 +132,7 @@ const STOPPED_CLOSE_CODE = 4000;
  * connection is also what tells the server a tab is still open, and (with `mapId`) which map it shows. Returns a
  * function that stops listening.
  */
-export function connect(onEvent: (e: ServerEvent) => void, onStatus: (connected: boolean) => void, onStopped: () => void, mapId?: string): () => void {
+export function connect(onEvent: (e: ServerEvent) => void, onStatus: (connected: boolean) => void, onStopped: () => void, mapId?: string, design = false): () => void {
   let ws: WebSocket | null = null;
   let stopped = false;
   let retry: ReturnType<typeof setTimeout> | null = null;
@@ -132,7 +143,7 @@ export function connect(onEvent: (e: ServerEvent) => void, onStatus: (connected:
   const beat = setInterval(sayInView, 5_000);
   document.addEventListener('visibilitychange', sayInView);
   const open = () => {
-    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?t=${encodeURIComponent(token)}${mapId ? `&m=${encodeURIComponent(mapId)}` : ''}`);
+    ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?t=${encodeURIComponent(token)}${mapId ? `&m=${encodeURIComponent(mapId)}${design ? '&ux=1' : ''}` : ''}`);
     ws.onopen = () => {
       sayInView();
       onStatus(true);

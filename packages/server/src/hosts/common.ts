@@ -34,6 +34,19 @@ export const SHARED_TOOLS: ToolDef[] = [
     },
   },
   {
+    name: 'illuminate_ux',
+    description: 'Open a page for working on the design of this app: its real screens (run privately with sample data) in the order people go through them. The person clicks a screen to change what is on it, and drags, adds or takes out screens; you make the changes and the screens update. Returns the first piece of work for you to do.',
+    annotations: local('Open the design page'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        what: { type: 'string', maxLength: 300, description: 'The part of the app they want to work on, in their own words ("booking an appointment", "sign-up"; 300 characters at most).' },
+        repo: { type: 'string', description: 'The repo root, if not the project Claude Code was started in.' },
+      },
+      required: ['what'],
+    },
+  },
+  {
     name: 'illuminate_next',
     description: 'Get the next piece of work illuminate has for you (after an illuminate channel message).',
     annotations: local('Get the next request', true),

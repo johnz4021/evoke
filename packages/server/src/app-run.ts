@@ -163,6 +163,52 @@ export async function copyApp(rootGiven: string, app: WebApp): Promise<string> {
   return to;
 }
 
+/** What the app is made of right now: each file that is in the copy, with its size and when it was written. */
+export type AppFiles = ReadonlyMap<string, string>;
+
+/** Looks over the files `copyApp` copies (not the installed packages). Names, sizes and times only: nothing is read. */
+export async function appFiles(rootGiven: string, app: WebApp): Promise<AppFiles> {
+  const root = fs.realpathSync(rootGiven);
+  const out = new Map<string, string>();
+  const look = async (dir: string): Promise<void> => {
+    for (const e of await fs.promises.readdir(path.join(root, dir), { withFileTypes: true }).catch(() => [])) {
+      const r = dir ? `${dir}/${e.name}` : e.name;
+      if (e.name === 'node_modules' || !copied(r)) continue;
+      if (e.isDirectory()) await look(r);
+      else if (e.isFile()) {
+        const st = await fs.promises.stat(path.join(root, r)).catch(() => null);
+        if (st) out.set(r, `${st.size}:${st.mtimeMs}`);
+      }
+    }
+  };
+  await look(app.copy);
+  return out;
+}
+
+/** The files written, made or deleted between two looks, sorted. */
+export const filesBetween = (before: AppFiles, after: AppFiles): string[] =>
+  [...new Set([...before.keys(), ...after.keys()])].filter((f) => before.get(f) !== after.get(f)).sort();
+
+/**
+ * Brings only these files of a copy up to date, so its running app sees just what changed (`copyApp` writes every file,
+ * which makes a dev server build everything again). The same files are left out as there.
+ */
+export async function syncFiles(rootGiven: string, app: WebApp, at: string, files: readonly string[]): Promise<void> {
+  const root = fs.realpathSync(rootGiven);
+  for (const f of files) {
+    const under = path.posix.relative(app.copy || '.', f);
+    if (!under || under.startsWith('..') || !f.split('/').every((_, i, all) => copied(all.slice(0, i + 1).join('/')))) continue;
+    const from = path.join(root, f);
+    const to = path.join(at, under);
+    const st = await fs.promises.lstat(from).catch(() => null);
+    if (!st) await fs.promises.rm(to, { force: true });
+    else if (st.isFile()) {
+      await fs.promises.mkdir(path.dirname(to), { recursive: true });
+      await fs.promises.copyFile(from, to);
+    }
+  }
+}
+
 /**
  * Loaded into the app's server before its own code. Its `fetch` asks illuminate instead of the network; a connection is
  * refused if it leaves this machine, or goes to something that was already running on it (a database, another server):

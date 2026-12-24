@@ -5,6 +5,8 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseMap, slugify, type CodeMap } from '@illuminate/core';
 import type { Answer } from './explainer';
+import type { FlowStep } from './flow';
+import type { UxEdit } from './ux';
 
 export type MapMeta = {
   id: string;
@@ -28,10 +30,14 @@ export type MapMeta = {
   builtFrom?: { mapId: string; question: string; afterAnswers: number; at: string } | null;
   /** A journey's screens: real ones were tried (`tried`), or the person chose wireframes; so neither is offered again. */
   pictured?: 'tried' | 'sketches';
+  /** Made for working on the app's design: it opens as its flow of screens, to change there (ux.ts), not as a map. */
+  ux?: true;
 };
 /** Where a proposed fix stands. Undo isn't saved: it needs the files as they were, which only the running server has. */
 export type SavedFix = { status: 'proposed' | 'applied' | 'rejected'; edgeId?: string | null; closed?: string[] };
-export type StoredMap = { meta: MapMeta; map: CodeMap; answers?: Answer[]; fixes?: Record<string, SavedFix> };
+/** What is planned and what was done on a map made for design work (`meta.ux`). */
+export type SavedUx = { steps: FlowStep[]; edits: UxEdit[] };
+export type StoredMap = { meta: MapMeta; map: CodeMap; answers?: Answer[]; fixes?: Record<string, SavedFix>; ux?: SavedUx };
 
 const ID = /^[a-z0-9-]{1,80}$/;
 
@@ -56,7 +62,7 @@ export function createStore(root: string) {
   return {
     dir,
     get(id: string): StoredMap | null {
-      let raw: { meta?: MapMeta; map?: unknown; answers?: unknown; fixes?: unknown };
+      let raw: { meta?: MapMeta; map?: unknown; answers?: unknown; fixes?: unknown; ux?: Partial<SavedUx> };
       try {
         raw = JSON.parse(fs.readFileSync(file(id), 'utf8'));
       } catch {
@@ -69,7 +75,8 @@ export function createStore(root: string) {
         ? (raw.answers as Answer[]).filter((a) => a && typeof a.id === 'string' && typeof a.question === 'string' && Array.isArray(a.added))
         : [];
       const fixes = raw.fixes && typeof raw.fixes === 'object' && !Array.isArray(raw.fixes) ? (raw.fixes as Record<string, SavedFix>) : {};
-      return { meta: raw.meta, map: parsed.map, answers, fixes };
+      const list = <T extends { id: string }>(x: T[] | undefined): T[] => (Array.isArray(x) ? x.filter((i) => i && typeof i.id === 'string') : []);
+      return { meta: raw.meta, map: parsed.map, answers, fixes, ...(raw.meta.ux ? { ux: { steps: list(raw.ux?.steps), edits: list(raw.ux?.edits) } } : {}) };
     },
     save(stored: StoredMap): void {
       ensure();

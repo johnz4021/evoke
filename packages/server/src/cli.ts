@@ -1,5 +1,6 @@
 // The illuminate command.
 //   illume "<question>"        map a question about the repo, then open the map
+//   illume ux "<part of the app>"  work on its design: its real screens as a flow, changed on the page
 //   illume open [<map-id>]     open saved maps
 //   illume check <map-id|file> re-check a saved map against the code (exit 1 if anything is unconfirmed)
 //   illume list                list saved maps
@@ -13,7 +14,7 @@ import { startServer } from './server';
 import { createStore } from './store';
 import { checkForUpdate, updateMessage } from './updates';
 
-type Args = { command: 'map' | 'open' | 'check' | 'list' | 'channel' | 'help'; rest: string[]; repo: string; repoGiven: boolean; port: number; open: boolean; model?: string; via?: 'plugin' };
+type Args = { command: 'map' | 'ux' | 'open' | 'check' | 'list' | 'channel' | 'help'; rest: string[]; repo: string; repoGiven: boolean; port: number; open: boolean; model?: string; via?: 'plugin' };
 
 function parseArgs(argv: string[]): Args {
   const flags: Record<string, string | boolean> = {};
@@ -26,10 +27,10 @@ function parseArgs(argv: string[]): Args {
     else positional.push(a);
   }
   const first = positional[0];
-  const command = flags.help || !first ? 'help' : (['open', 'check', 'list', 'channel', 'help'].includes(first) ? first : 'map') as Args['command'];
+  const command = flags.help || !first ? 'help' : (['ux', 'open', 'check', 'list', 'channel', 'help'].includes(first) ? first : 'map') as Args['command'];
   return {
     command,
-    rest: command === 'map' ? [positional.join(' ')] : positional.slice(1),
+    rest: command === 'map' ? [positional.join(' ')] : command === 'ux' ? [positional.slice(1).join(' ')] : positional.slice(1),
     repo: path.resolve(String(flags.repo ?? process.cwd())),
     repoGiven: typeof flags.repo === 'string',
     port: Number(flags.port ?? 4317),
@@ -43,6 +44,7 @@ function parseArgs(argv: string[]): Args {
 const HELP = `illume: ask how your code works, get a map you can point at.
 
   illume "<question>"          map a question about this repo and open it
+  illume ux "<part of the app>" work on its design: see its real screens as a flow, and change them there
   illume open [<map-id>]       open saved maps
   illume check <map-id|file>   re-check a saved map against the code
   illume list                  list saved maps
@@ -94,6 +96,8 @@ async function main() {
     return;
   }
 
+  if (args.command === 'ux' && !args.rest[0]) throw new Error('Which part of the app? illume ux "booking an appointment"');
+
   // Asked now, said after the link (if npm answers in time): a newer version is out.
   const update = checkForUpdate();
   const server = await startServer({
@@ -108,10 +112,10 @@ async function main() {
     },
   });
   let url: string;
-  if (args.command === 'map') {
-    const id = server.startMap(args.rest[0] ?? '');
+  if (args.command === 'map' || args.command === 'ux') {
+    const id = server.startMap(args.rest[0] ?? '', { ux: args.command === 'ux' });
     url = server.pageUrl(id);
-    console.log(`Mapping "${args.rest[0]}" in ${args.repo}`);
+    console.log(`${args.command === 'ux' ? 'Finding the screens of' : 'Mapping'} "${args.rest[0]}" in ${args.repo}`);
   } else {
     url = server.pageUrl(args.rest[0]);
   }

@@ -1,0 +1,258 @@
+// The page for working on an app's design (`/ux/<id>`): its real screens in the order people go through them. Two
+// levels: the flow, where screens are moved, added and taken out (a plan until it is built), and one screen, opened,
+// where anything on it can be clicked and changed (built straight away). The pictures follow the code by themselves, so
+// nobody has to switch to the app to look. What was changed is listed at the side, each with its Undo.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, connect, pageUrl, type JobInfo } from './api';
+import { asksInChat, DEFAULT_AGENT, updatedAgent } from './asking';
+import { Markdown } from './markdown';
+import { NowLine } from './panel';
+import { PermissionBar } from './permission';
+import { PicturesBar, waitingFor } from './pictures';
+import { screenOf } from './screen';
+import { StopButton } from './stop';
+import { Drawing, FlowCanvas, type CardState } from './ux-flow';
+import type { Spot } from './ux-layout';
+import { kindOf, OpenScreen } from './ux-screen';
+import type { CheckReport, FlowStep, MapMeta, PageAgent, Pictures, ServerEvent, UxEdit, UxState } from './types';
+import { workingOn } from './working';
+
+type Page = { phase: 'loading' | 'making' | 'ready' | 'failed' | 'missing'; meta: MapMeta | null; question: string; report: CheckReport | null; job: JobInfo | null; error: string | null; ux: UxState | null; pictures: Pictures | null; agent: PageAgent };
+const START: Page = { phase: 'loading', meta: null, question: '', report: null, job: null, error: null, ux: null, pictures: null, agent: DEFAULT_AGENT };
+
+/** The page after something happened on the server. */
+export function onEvent(p: Page, e: ServerEvent, mapId: string): Page {
+  if (e.type === 'agent') return { ...p, agent: e.agent };
+  if (e.mapId !== mapId) return p;
+  switch (e.type) {
+    case 'ux': return { ...p, ux: e.ux };
+    case 'map': return { ...p, phase: 'ready', meta: e.meta, question: e.map.question, report: e.report };
+    case 'pictures': return { ...p, pictures: e.pictures };
+    case 'job':
+      if (e.status === 'started') return { ...p, job: { kind: e.job, question: e.question, progress: [], startedAt: e.at ?? Date.now() }, error: null, phase: e.job === 'make' ? 'making' : p.phase, question: p.question || e.question };
+      return { ...p, job: null, ...(e.job === 'make' && e.status === 'failed' ? { phase: 'failed' as const, error: e.error ?? 'Something went wrong.' } : {}) };
+    case 'progress': return p.job ? { ...p, job: { ...p.job, progress: [...p.job.progress, e.text].slice(-100) } } : p;
+    case 'building': return p.job ? { ...p, job: { ...p.job, building: e.building } } : p;
+    case 'jobUpdate': return p.job ? { ...p, job: { ...p.job, ...e.change } } : p;
+    case 'asking': return p.job ? { ...p, job: { ...p.job, asking: e.asking } } : p;
+    default: return p;
+  }
+}
+
+/** What the live screens are doing, in the top bar. */
+function LiveStatus({ ux }: { ux: UxState }) {
+  const { state, text, refreshing } = ux.live;
+  if (state === 'failed') return <span className="map-status off" title={text}>The app doesn’t start right now</span>;
+  if (state === 'starting') return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Starting a private copy of the app</span>;
+  if (state === 'off') return null;
+  if (refreshing.length) return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Updating {refreshing.length === 1 ? 'a screen' : `${refreshing.length} screens`}</span>;
+  return <span className="map-status ok" title="A private copy of the app runs with sample data. When its code changes, here or in your editor, the screens are pictured again. What its servers do isn't tried.">Up to date with the code</span>;
+}
+
+const STATUS: Record<UxEdit['status'], string> = { waiting: 'Next', working: 'Changing it', done: '', failed: 'Didn’t work', undone: 'Undone' };
+
+function Changes({ mapId, ux, job, agent, onOpen, onError }: { mapId: string; ux: UxState; job: JobInfo | null; agent: string; onOpen: (box: string) => void; onError: (m: string) => void }) {
+  const act = (what: 'undo' | 'drop', edit: string) => void api.ux(mapId, what, { edit }).catch((e: Error) => onError(e.message));
+  return (
+    <aside className="ux-changes" aria-label="Changes">
+      <h2>Changes</h2>
+      <ol>
+        {[...ux.edits].reverse().map((e) => (
+          <li key={e.id} className={`ux-edit ux-edit-${e.status}`}>
+            <p className="ux-edit-where">
+              {e.box && ux.planned.screens.some((s) => s.id === e.box) ? <button className="linklike" onClick={() => onOpen(e.box!)}>{e.name}</button> : e.name}
+              {e.on && <span className="muted"> · the {kindOf(e.on.tag)} “{e.on.text.length > 28 ? `${e.on.text.slice(0, 28)}…` : e.on.text}”</span>}
+            </p>
+            {e.kind === 'build' ? <ul className="ux-lines">{e.said.split('\n').map((l, i) => <li key={i}>{l}</li>)}</ul> : <p className="ux-said">{e.said}</p>}
+            {e.status === 'working' ? (
+              <div className="ux-now" role="status">
+                <p><i className="building-dot" aria-hidden="true" />{job ? workingOn(job, agent) : STATUS.working}</p>
+                {job?.now && <NowLine now={job.now} />}
+                {job?.quiet && <p className="muted small">{job.quiet}</p>}
+                {job && !job.stopping && <button className="link-btn small" onClick={() => void api.stopWork(mapId).catch((x: Error) => onError(x.message))}>Stop</button>}
+              </div>
+            ) : (
+              <>
+                {STATUS[e.status] && <p className={`small ${e.status === 'failed' ? 'warn' : 'muted'}`}>{STATUS[e.status]}</p>}
+                {e.reply && e.status !== 'undone' && <div className="ux-reply"><Markdown text={e.reply} /></div>}
+                {e.status === 'waiting' && <button className="link-btn small" onClick={() => act('drop', e.id)}>Don’t do it</button>}
+                {e.undoable && <button className="link-btn small" title="Puts the files it changed back as they were" onClick={() => act('undo', e.id)}>Undo</button>}
+              </>
+            )}
+          </li>
+        ))}
+      </ol>
+    </aside>
+  );
+}
+
+/** The planned changes to the flow: what they are, what they'd break, and Build. */
+function PlanBar({ mapId, ux, building, still, onStill, onError }: { mapId: string; ux: UxState; building: boolean; still: boolean; onStill: (v: boolean) => void; onError: (m: string) => void }) {
+  const go = (what: 'unstep' | 'look' | 'build', body?: Record<string, unknown>) => void api.ux(mapId, what, body).catch((e: Error) => onError(e.message));
+  const look = ux.look;
+  return (
+    <section className="ux-plan" aria-label="Planned changes to the flow">
+      <div className="ux-plan-head">
+        <h2>{ux.steps.length === 1 ? '1 planned change' : `${ux.steps.length} planned changes`}</h2>
+        <button className="link-btn small" aria-pressed={still} onClick={() => onStill(!still)}>{still ? 'Show with the changes' : 'Show as it is now'}</button>
+      </div>
+      <ol className="ux-lines">
+        {ux.steps.map((s, i) => <li key={s.id}>{ux.lines[i]}{!building && <button className="link-btn small" onClick={() => go('unstep', { step: s.id })} aria-label={`Forget: ${ux.lines[i]}`}>Forget it</button>}</li>)}
+      </ol>
+      {look && (look.state === 'working'
+        ? <p className="muted small" role="status"><i className="building-dot" aria-hidden="true" /> Reading the code around these screens</p>
+        : <div className="ux-look"><p>{look.state === 'failed' ? `That couldn’t be checked: ${look.text}` : look.text}</p>{look.notes.filter((n) => !n.screen).map((n, i) => <p key={i}>{n.text}</p>)}</div>)}
+      <div className="btns">
+        <button className="btn primary" disabled={building} onClick={() => go('build')}>{building ? 'Building…' : 'Build'}</button>
+        {!look && !building && <button className="btn" onClick={() => go('look')}>What would this break?</button>}
+        {!building && <button className="link-btn small" onClick={() => go('unstep')}>Forget all of it</button>}
+      </div>
+    </section>
+  );
+}
+
+/** Name a new screen and say what is on it; or, later, say it differently. */
+function ScreenForm({ title, name: was = '', about: said = '', done, onSave, onCancel }: { title: string; name?: string; about?: string; done: string; onSave: (name: string, about: string) => Promise<unknown>; onCancel: () => void }) {
+  const [name, setName] = useState(was);
+  const [about, setAbout] = useState(said);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <form className="ux-form" onSubmit={(e) => { e.preventDefault(); if (name.trim()) onSave(name.trim(), about.trim()).then(onCancel, (x: Error) => setError(x.message)); }}>
+      <h2>{title}</h2>
+      <label>What is it called?<input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} placeholder="Confirm your booking" /></label>
+      <label>What is on it?<textarea rows={3} value={about} maxLength={1000} onChange={(e) => setAbout(e.target.value)} placeholder="The date and time they picked, what it costs, and a button to confirm" /></label>
+      {error && <p className="warn small" role="alert">{error}</p>}
+      <div className="btns"><button className="btn primary" disabled={!name.trim()}>{done}</button><button type="button" className="btn" onClick={onCancel}>Cancel</button></div>
+    </form>
+  );
+}
+
+export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () => void }) {
+  const [p, setP] = useState<Page>(START);
+  const [open, setOpen] = useState<string | null>(null);
+  const [adding, setAdding] = useState<Spot | null>(null);
+  const [still, setStill] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const load = useCallback(() => {
+    api.get(mapId).then(
+      (r) => setP((was) => ({
+        ...was, meta: r.meta, question: r.map?.question ?? r.job?.question ?? r.failure?.question ?? '', report: r.report, job: r.job, ux: r.ux ?? null, pictures: r.pictures ?? null, agent: updatedAgent(was.agent, r.agent),
+        phase: r.map ? 'ready' : r.job ? 'making' : r.failure ? 'failed' : 'missing', error: r.failure?.error ?? null,
+      })),
+      () => setP((was) => ({ ...was, phase: 'missing' })),
+    );
+  }, [mapId]);
+  useEffect(() => connect((e) => setP((was) => onEvent(was, e, mapId)), (on) => { if (on) load(); }, onStopped, mapId, true), [mapId, load, onStopped]);
+  useEffect(() => { document.title = p.question ? `${p.question} · design` : 'illuminate'; }, [p.question]);
+  // What went wrong goes away by itself.
+  useEffect(() => {
+    if (!error) return;
+    const t = setTimeout(() => setError(null), 9000);
+    return () => clearTimeout(t);
+  }, [error]);
+  // The screen being looked at is pictured first when the code changes.
+  useEffect(() => { if (p.phase === 'ready') void api.ux(mapId, 'focus', { box: open }).catch(() => {}); }, [mapId, open, p.phase]);
+  const back = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (adding) setAdding(null); else setOpen(null); } };
+    window.addEventListener('keydown', key);
+    return () => window.removeEventListener('keydown', key);
+  }, [adding]);
+
+  const ux = p.ux;
+  const planning = !!ux?.steps.length;
+  useEffect(() => { if (!planning) setStill(false); }, [planning]);
+  const flow = ux ? (still ? ux.flow : ux.planned) : null;
+  const added = useMemo(() => new Map((ux?.steps ?? []).flatMap((s) => (s.kind === 'add' ? [[s.screen, s] as const] : []))), [ux?.steps]);
+  const coming = waitingFor(p.pictures);
+  const cards = useMemo(() => {
+    const out: Record<string, CardState> = {};
+    if (!ux || !flow) return out;
+    const active = ux.edits.find((e) => e.status === 'working');
+    for (const s of flow.screens) {
+      const drawing: Extract<FlowStep, { kind: 'add' }> | null = added.get(s.id) ?? null;
+      const busy = active?.box === s.id ? 'Changing it' : ux.edits.some((e) => e.box === s.id && e.status === 'waiting') ? 'Next' : coming.includes(s.id) ? 'Picturing it' : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
+      out[s.id] = { show: screenOf(p.report, s.id), drawing, busy, broken: ux.live.broken[s.id] ?? null, note: still ? null : ux.look?.notes.find((n) => n.screen === s.id)?.text ?? null };
+    }
+    return out;
+  }, [ux, flow, added, coming, p.report, still]);
+
+  const fail = (e: Error) => setError(e.message);
+  const onOpen = useCallback((id: string) => setOpen(id), []);
+  const onMove = useCallback((screen: string, s: Spot) => void api.ux(mapId, 'step', { kind: 'move', screen, after: s.after, before: s.before }).catch(fail), [mapId]);
+  const onRemove = useCallback((screen: string) => void api.ux(mapId, 'step', { kind: 'remove', screen }).catch(fail), [mapId]);
+
+  const chat = asksInChat(p.agent);
+  const screen = open && ux ? ux.planned.screens.find((s) => s.id === open) ?? null : null;
+  const plannedStep = screen ? added.get(screen.id) ?? null : null;
+  const working = !!ux?.edits.some((e) => e.status === 'working' || e.status === 'waiting');
+  const building = !!ux?.edits.some((e) => e.kind === 'build' && (e.status === 'working' || e.status === 'waiting'));
+  const lastEdit = screen ? [...(ux?.edits ?? [])].reverse().find((e) => e.box === screen.id && e.status === 'done' && e.before) : undefined;
+  const shot = screen ? cards[screen.id]?.show : null;
+  const before = lastEdit?.before && !(shot?.kind === 'capture' && shot.capture === lastEdit.before) ? lastEdit.before : null;
+
+  return (
+    <div className="app ux" ref={back}>
+      <header className="topbar">
+        <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
+        <div className="topbar-map">
+          {screen ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{screen.name}</strong></> : <strong className="ux-title">{p.question}</strong>}
+          {ux && <LiveStatus ux={ux} />}
+        </div>
+        {p.phase === 'ready' && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
+        <StopButton busy={!!p.job || working} agentName={p.agent.name} onStopped={onStopped} onError={setError} />
+      </header>
+      <div className={`ux-body${ux?.edits.length ? ' ux-with-changes' : ''}`}>
+        <main className="ux-main">
+          {p.job?.asking?.[0] && <PermissionBar key={p.job.asking[0].id} mapId={mapId} ask={p.job.asking[0]} more={p.job.asking.length - 1} agent={p.agent.name} />}
+          {p.phase === 'loading' && <div className="empty"><p className="muted">Loading…</p></div>}
+          {p.phase === 'missing' && <div className="empty"><p>There is no design page here. <a href={pageUrl()}>See all of them</a></p></div>}
+          {p.phase === 'making' && (
+            <div className="empty">
+              <div className="ux-making" role="status">
+                <h1>Finding the screens</h1>
+                <p className="muted">{p.agent.name} is reading the code to see which screens people go through here. A minute or two, then the app’s own screens appear.</p>
+                <p className="small ux-progress"><i className="building-dot" aria-hidden="true" />{p.job?.progress.at(-1) ?? 'Starting'}</p>
+                {p.job?.now && <NowLine now={p.job.now} />}
+              </div>
+            </div>
+          )}
+          {p.phase === 'failed' && (
+            <div className="empty"><div className="ux-making"><h1>The screens couldn’t be found</h1><p>{p.error}</p><button className="btn primary" onClick={() => void api.again(mapId).catch(fail)}>Try again</button></div></div>
+          )}
+          {p.phase === 'ready' && ux && flow && (
+            <>
+              <div className="ux-flow" hidden={!!screen}>
+                <FlowCanvas flow={flow} cards={cards} still={still || building || chat} onOpen={onOpen} onMove={onMove} onAdd={setAdding} onRemove={onRemove} />
+                {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} />}
+                {chat && <div className="ux-plan"><p>Changes can’t be asked for on this page yet: it isn’t connected to a {p.agent.name} chat.{p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}</p></div>}
+                {adding && !chat && <ScreenForm title="Add a screen" done="Add it" onCancel={() => setAdding(null)} onSave={(name, about) => api.ux(mapId, 'step', { kind: 'add', name, about, after: adding.after, before: adding.before })} />}
+                {!adding && planning && !chat && <PlanBar mapId={mapId} ux={ux} building={building} still={still} onStill={setStill} onError={setError} />}
+              </div>
+              {screen && (plannedStep ? (
+                <div className="ux-screen">
+                  <div className="ux-screen-scroll">
+                    <div className="ux-planned">
+                      <Drawing elements={plannedStep.drawing} waiting={plannedStep.drawn === 'working'} empty="It couldn’t be drawn. It can still be built from what you say." />
+                      <ScreenForm key={plannedStep.id} title="Not built yet" name={plannedStep.name} about={plannedStep.about} done="Draw it again" onCancel={() => setOpen(null)} onSave={(name, about) => api.ux(mapId, 'describe', { step: plannedStep.id, name, about })} />
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <OpenScreen
+                  key={screen.id} screen={screen} show={shot ?? null} before={before} busy={cards[screen.id]?.busy ?? null} working={working} broken={cards[screen.id]?.broken ?? null}
+                  next={ux.planned.arrows.filter((a) => a.from === screen.id).flatMap((arrow) => { const to = ux.planned.screens.find((s) => s.id === arrow.to); return to ? [{ arrow, to }] : []; })}
+                  onGo={setOpen}
+                  onSend={(on, said) => (chat ? Promise.reject(new Error(`This page isn’t connected to a ${p.agent.name} chat.`)) : api.ux(mapId, 'edit', { box: screen.id, on, said }))}
+                />
+              ))}
+            </>
+          )}
+          {error && <div className="banner banner-dead ux-error" role="alert">{error}<button className="link-btn small" onClick={() => setError(null)}>Dismiss</button></div>}
+        </main>
+        {!!ux?.edits.length && <Changes mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} onOpen={setOpen} onError={setError} />}
+      </div>
+    </div>
+  );
+}

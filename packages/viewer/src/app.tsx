@@ -14,6 +14,7 @@ import { hintSeen, useHint } from './hint';
 import { stored } from './code';
 import { parseToured, startsTour, TOURED_KEY } from './toured';
 import { MapGraph } from './graph';
+import { DesignPage } from './ux';
 import { Home } from './home';
 import { navigate, usePath } from './nav';
 import { StopButton, Stopped } from './stop';
@@ -53,6 +54,8 @@ function Screens() {
   }, []);
   const path = usePath();
   if (stopped) return <Stopped />;
+  const design = /^\/ux\/([a-z0-9-]{1,80})\/?$/.exec(path);
+  if (design) return <DesignPage key={design[1]} mapId={design[1]!} onStopped={onStopped} />;
   const m = /^\/m\/([a-z0-9-]{1,80})\/?$/.exec(path);
   return m ? <MapScreen key={m[1]} mapId={m[1]!} onStopped={onStopped} /> : <Home onStopped={onStopped} />;
 }

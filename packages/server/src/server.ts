@@ -21,6 +21,10 @@ import { askAboutStep } from './step';
 import { familyOf, showsWritten, updateToBuilt } from './built';
 import { makeMap, type Status } from './maker';
 import { createPictures, keepScreens, type Pictures } from './pictures';
+import { createLive } from './live';
+import { createUx, UxError, type UxState } from './ux';
+import { UX_SECTION } from './ux-prompts';
+import { dropCapture } from './screens';
 import type { RealScreensOptions } from './real-screens';
 import { MAP_KINDS, type MapKind } from './kinds';
 import { areaInsideQuestion, areaInsideSection, changePrompt, insideQuestion, insideSection } from './prompts';
@@ -114,7 +118,7 @@ const drewOnMap = (a: Answer): boolean => !!(a.added.length || a.screens?.length
 export type ServerEvent =
   | { type: 'agent'; agent: PageAgent }
   /** `error` and `answerId` on `failed`, as in `Failure`; it can be tried again. `answerId` on `started`: carrying on with the change that answer is about. */
-  | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; answerId?: string; fromChat?: boolean; /** The map is shown, and pictures of its screens are on their way. */ picturing?: boolean; /** When it started (epoch ms), on `started`. */ at?: number }
+  | { type: 'job'; mapId: string; job: JobKind; status: 'started' | 'done' | 'failed'; question: string; error?: string; answerId?: string; fromChat?: boolean; /** The map is shown, and pictures of its screens are on their way. */ picturing?: boolean; /** A design page's work (ux.ts): `more` for the agent follows straight away. */ ux?: { more: boolean }; /** When it started (epoch ms), on `started`. */ at?: number }
   | { type: 'progress'; mapId: string; job: JobKind; kind: string; text: string }
   | { type: 'building'; mapId: string; building: Building }
   /** Something about the running job changed. */
@@ -124,6 +128,8 @@ export type ServerEvent =
   | { type: 'map'; mapId: string; meta: MapMeta; map: CodeMap; report: CheckReport; insides?: Insides }
   /** How the pictures of a journey's screens are going (null: nothing to say). */
   | { type: 'pictures'; mapId: string; pictures: Pictures | null }
+  /** A design page's flow, plan, changes or live screens changed (ux.ts): all of it. */
+  | { type: 'ux'; mapId: string; ux: UxState }
   /** Which of a map's boxes have an inside drawn, or being drawn, changed. */
   | { type: 'insides'; mapId: string; insides: Insides }
   | { type: 'answer'; mapId: string; answer: Answer }
@@ -160,6 +166,8 @@ export type ServerOptions = {
   onPermission?: (id: string, reply: AskReply) => boolean;
   /** Stand-ins for running the repo's app to picture its screens (tests, the preview). */
   screenTools?: RealScreensOptions['tools'];
+  /** How often a design page's live screens look for new code, and how long the app gets to notice it (tests use less). */
+  live?: { every?: number; notice?: number };
   /** Who does the model work, for the page (default: Claude, asked on the page). */
   page?: PageAgent;
 };
@@ -169,7 +177,8 @@ export type IlluminateServer = {
   token: string;
   pageUrl(mapId?: string): string;
   setPageAgent(agent: PageAgent): void;
-  startMap(question: string): string;
+  /** `ux`: for working on the app's design; it opens as its flow of real screens (ux.ts). */
+  startMap(question: string, o?: { ux?: boolean }): string;
   /**
    * A question asked in the agent's chat about a map open in the browser: the map named, else the one whose page was
    * used last. It is asked about what is selected on that page, as if typed into the map's question box.
@@ -258,10 +267,10 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   const armIdle = () => {
     if (idleTimer) clearTimeout(idleTimer);
     idleTimer = null;
-    if (!o.autoStop || closing || clients.size || jobs.size || pictures.busy()) return;
+    if (!o.autoStop || closing || clients.size || jobs.size || pictures.busy() || ux.busy()) return;
     const ms = visited ? (o.autoStop.afterLastTabMs ?? 30_000) : (o.autoStop.beforeFirstTabMs ?? 600_000);
     idleTimer = setTimeout(() => {
-      if (!clients.size && !jobs.size && !pictures.busy()) void stopSelf('idle');
+      if (!clients.size && !jobs.size && !pictures.busy() && !ux.busy()) void stopSelf('idle');
     }, ms);
   };
   /** A job begins: whatever ended early here before is behind us. Returns the signal that stops it. */
@@ -352,8 +361,52 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     broadcast({ type: 'map', mapId: stored.meta.id, meta: stored.meta, map: stored.map, report, insides: insidesOf(stored) });
     return report;
   };
+  const publishUx = (stored: StoredMap) => {
+    const report = publishMap(stored);
+    ux.tell(stored.meta.id);
+    return report;
+  };
+  const live = createLive({
+    root, agent, model: o.model, agentName: () => page.name, store, publish: publishUx, tools: o.screenTools, ...o.live,
+    tell: (mapId) => ux.tell(mapId),
+    changing: () => ux.working() || [...jobs.values()].some((j) => j.kind === 'ask'),
+    dropped(capture) {
+      // Another map, or a change kept to compare with or undo, may still show it.
+      const shown = fs.readdirSync(store.dir).some((f) => f.endsWith('.json') && fs.readFileSync(path.join(store.dir, f), 'utf8').includes(capture));
+      if (!shown && !ux.uses(capture)) dropCapture(root, capture);
+    },
+  });
+  const ux = createUx({
+    root, agent, model: o.model, edits: !!o.agentEdits, store, live, publish: publishMap,
+    tell: (mapId, state) => broadcast({ type: 'ux', mapId, ux: state }),
+    taken: (mapId) => jobs.has(mapId),
+    begin(mapId, question, then) {
+      const signal = beginJob(mapId, { kind: 'ask', question, progress: [], startedAt: Date.now() });
+      const map = store.get(mapId)?.map;
+      const asked = { tree: then?.tree ?? null, prints: then && map ? fingerprints(map, root) : {} };
+      const ticking = setInterval(() => noteWritten(mapId, asked), recheckEvery);
+      ticking.unref?.();
+      uxTicks.set(mapId, ticking);
+      const say = progress(mapId, 'ask');
+      return { signal, onProgress: say, said: takeSaid(mapId), status: (text) => say({ kind: 'status', text }) };
+    },
+    end(mapId, question, r) {
+      clearInterval(uxTicks.get(mapId));
+      uxTicks.delete(mapId);
+      endJob(mapId);
+      broadcast({ type: 'job', mapId, job: 'ask', status: r.error ? 'failed' : 'done', question, ...(r.error ? { error: r.error } : {}), ux: { more: r.more } });
+    },
+    picture(mapId, session) {
+      const stored = store.get(mapId);
+      if (!stored || !pictures.wanted(stored)) return false;
+      void pictures.run(mapId, session, true);
+      return true;
+    },
+    errorText: (err, signal) => endedBy(err, signal),
+  });
+  const uxTicks = new Map<string, ReturnType<typeof setInterval>>();
   const pictures = createPictures({
-    root, agent, model: o.model, agentName: () => page.name, store, publish: publishMap, tools: o.screenTools,
+    root, agent, model: o.model, agentName: () => page.name, store, publish: (m) => (m.meta.ux ? publishUx(m) : publishMap(m)), tools: o.screenTools, live,
     tell(mapId, p) {
       broadcast({ type: 'pictures', mapId, pictures: p });
       armIdle();
@@ -379,7 +432,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   /** Why a job ended early. However an agent words being stopped, it is the person who did it. */
   const endedBy = (err: unknown, signal: AbortSignal) => (signal.aborted && !(err instanceof AgentStopped) ? YOU_STOPPED : errorText(err));
 
-  function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null, again?: string): string {
+  /** Design pages being made: they aren't saved yet, but their page is another one. */
+  const designs = new Set<string>();
+  function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null, again?: string, design = false): string {
     const q = question.trim();
     if (!q) throw new HttpError(400, 'Ask a question to map.');
     // A map holds a question of up to QUESTION_MAX characters; a longer one would only fail once the map is drawn.
@@ -393,25 +448,26 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (outer) tellInsides(outer);
     void (async () => {
       try {
-        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(inside?.length ? { inside } : {}), kind, signal, realScreens: pictures.expected() });
+        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(design ? { inside: UX_SECTION } : inside?.length ? { inside } : {}), kind: design ? 'journey' : kind, signal, realScreens: pictures.expected() });
         const now = new Date().toISOString();
         const stored: StoredMap = {
-          meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent },
+          meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent, ...(design ? { ux: true as const } : {}) },
           map: r.map,
         };
         store.save(stored);
         endJob(id);
-        publishMap(stored);
+        if (design) publishUx(stored);
+        else publishMap(stored);
         // Started before the map is said to be done, so an agent waiting for what comes next gets this and not "done".
         const picturing = pictures.allowed(stored);
         if (picturing) void pictures.run(id, r.sessionId, true);
-        broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}) });
+        broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}), ...(design ? { ux: { more: false } } : {}) });
         if (!picturing) broadcast({ type: 'pictures', mapId: id, pictures: pictures.of(stored) });
         if (outer) tellInsides(outer);
       } catch (err) {
         endJob(id);
         const error = endedBy(err, signal);
-        failures.set(id, { question: q, error, again: () => void startMap(q, parent, inside, kind, id) });
+        failures.set(id, { question: q, error, again: () => void startMap(q, parent, inside, kind, id, design) });
         broadcast({ type: 'job', mapId: id, job: 'make', status: 'failed', question: q, error });
         if (outer) tellInsides(outer);
       }
@@ -798,14 +854,15 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
     const m = req.method ?? 'GET';
     if (parts[0] === 'stop' && parts.length === 1 && m === 'POST') {
-      if (jobs.size) throw new HttpError(409, `${page.name} is still working on a map. Stop illuminate once it finishes, so the map gets saved.`);
+      if (jobs.size || ux.busy()) throw new HttpError(409, `${page.name} is still working on a map. Stop illuminate once it finishes, so the map gets saved.`);
       res.on('finish', () => void stopSelf('requested'));
       return json(res, 200, { ok: true });
     }
     if (parts[0] === 'screens' && parts.length === 2 && m === 'GET') {
-      const id = (parts[1] ?? '').replace(/\.png$/, '');
+      const id = (parts[1] ?? '').replace(/\.(png|json)$/, '');
       const got = readCapture(root, id);
       if (!got.ok) throw new HttpError(404, 'No such capture.');
+      if (parts[1]!.endsWith('.json')) return json(res, 200, { id, width: got.capture.width, height: got.capture.height, title: got.capture.title, elements: got.capture.elements });
       return sendFile(res, capturePaths(root, id).image, 'image/png');
     }
     if (parts[0] === 'repo-image' && parts.length === 1 && m === 'GET') {
@@ -823,6 +880,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (m === 'POST') {
         const body = await readBody(req);
         const from = typeof body.parent === 'string' && /^[a-z0-9-]{1,80}$/.test(body.parent) ? store.get(body.parent) : null;
+        if (body.ux === true) return json(res, 202, { id: startMap(String(body.question ?? ''), null, undefined, null, undefined, true) });
         return json(res, 202, { id: startMap(String(body.question ?? ''), from ? { mapId: from.meta.id, question: from.map.question } : null) });
       }
     }
@@ -837,7 +895,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       }
       const report = check(stored.map, root);
       sent.set(mapId, JSON.stringify([stored.map, report]));
-      return json(res, 200, { ...stored, report, insides: insidesOf(stored), pictures: pictures.of(stored), job, failure: job ? null : failureOf(mapId), answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
+      return json(res, 200, { ...stored, report, insides: insidesOf(stored), pictures: pictures.of(stored), ...(stored.meta.ux ? { ux: ux.state(stored) } : {}), job, failure: job ? null : failureOf(mapId), answers: stored.answers ?? [], fixes: fixStates(stored), agent: page });
     }
     // Go inside a box or an area: the map of its inside, made now unless it's drawn or being drawn already (then it is
     // that one, whatever was asked). Only what the code finds has enough inside it opens (`openable` in core). The
@@ -950,6 +1008,26 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       pictures.choose(stored, body.real);
       return json(res, 202, { ok: true });
     }
+    // A design page (ux.ts): change something on a screen, plan a change to the flow, build it, undo what was built.
+    if (mapId && parts[2] === 'ux' && parts.length === 4 && m === 'POST') {
+      const body = await readBody(req);
+      const text = (v: unknown) => (typeof v === 'string' ? v : '');
+      const what: Record<string, () => void> = {
+        edit: () => ux.edit(mapId, body),
+        undo: () => ux.undo(mapId, text(body.edit)),
+        drop: () => ux.drop(mapId, text(body.edit)),
+        step: () => ux.step(mapId, body),
+        describe: () => ux.describe(mapId, text(body.step), body),
+        unstep: () => ux.unstep(mapId, text(body.step) || null),
+        look: () => ux.look(mapId),
+        build: () => ux.build(mapId),
+        focus: () => live.focus(mapId, text(body.box) || null),
+      };
+      const run = what[parts[3] ?? ''];
+      if (!run) throw new HttpError(404, 'Not found.');
+      run();
+      return json(res, 202, { ok: true });
+    }
     if (mapId && parts[2] === 'recheck' && m === 'POST') {
       // The page that asked gets the result whatever was sent before (another tab may have seen it first); the other
       // pages hear only if it changed.
@@ -1014,6 +1092,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         return serveStatic(res, url.pathname);
       } catch (err) {
         if (err instanceof HttpError) return json(res, err.status, { error: err.message, ...err.extra });
+        if (err instanceof UxError) return json(res, err.status, { error: err.message });
         return json(res, 500, { error: errorText(err) });
       }
     })();
@@ -1033,6 +1112,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (closing) return ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');
       if (onMap && /^[a-z0-9-]{1,80}$/.test(onMap) && store.get(onMap)) sawPage(onMap);
       clients.add(ws);
+      // A design page's screens are kept up to date while it is open.
+      const design = onMap && /^[a-z0-9-]{1,80}$/.test(onMap) && url.searchParams.get('ux') === '1' ? onMap : null;
+      if (design) live.open(design);
       if (onMap) {
         const at = { map: onMap, inViewAt: 0 };
         onPage.set(ws, at);
@@ -1048,6 +1130,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       ws.on('close', () => {
         clients.delete(ws);
         onPage.delete(ws);
+        if (design) live.leave(design);
         armIdle();
       });
     });
@@ -1080,6 +1163,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (idleTimer) clearTimeout(idleTimer);
       // The app being pictured stops with illuminate.
       pictures.stop();
+      live.stop();
       const goodbyes = [...clients].map((ws) => new Promise<void>((r) => {
         ws.once('close', () => r());
         ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');
@@ -1100,12 +1184,17 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     url,
     port,
     token,
-    pageUrl: (mapId?: string) => `${url}/${mapId ? `m/${mapId}` : ''}?t=${token}`,
+    pageUrl: (mapId?: string) => `${url}/${mapId ? `${designs.has(mapId) || store.get(mapId)?.meta.ux ? 'ux' : 'm'}/${mapId}` : ''}?t=${token}`,
     setPageAgent(agent) {
       page = agent;
       broadcast({ type: 'agent', agent });
     },
-    startMap: (question: string) => {
+    startMap: (question: string, how = {}) => {
+      if (how.ux) {
+        const id = startMap(question, null, undefined, null, undefined, true);
+        designs.add(id);
+        return id;
+      }
       // From the agent's chat: a map for a suggestion still waiting under an answer (Codex asks the person in the chat,
       // then starts it) is that suggestion taken up, so it is linked back like one taken on the page.
       const q = question.trim().toLowerCase();
@@ -1121,7 +1210,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       const pages = [...onPage.values()].filter((p) => jobs.get(p.map)?.asking?.some((a) => a.id === ask));
       return pages.some((p) => Date.now() - p.inViewAt < IN_VIEW_FOR_MS) ? 'in view' : pages.length ? 'open' : null;
     },
-    working: () => jobs.size > 0,
+    working: () => jobs.size > 0 || ux.busy(),
     close,
   };
 }

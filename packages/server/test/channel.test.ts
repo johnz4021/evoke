@@ -150,7 +150,7 @@ describe('the channel', () => {
     expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
     expect(client.getInstructions()).toContain('illuminate_submit');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_listen', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
+    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_listen', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
   });
 
   let mapUrl = '';
@@ -371,7 +371,7 @@ describe('the channel in Codex', () => {
     expect(client.getInstructions()).toContain('In Codex');
     expect(client.getInstructions()).toContain('illuminate_ask');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_question', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
+    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_question', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
     for (const t of tools) expect(t.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['illuminate_next', 'illuminate_more', 'illuminate_screens']);
     // Every call returns well inside Codex's tool timeout.

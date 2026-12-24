@@ -79,6 +79,7 @@ export const CHANNEL_INSTRUCTIONS = [
   '- When the person asks how something works across files ("what happens when…", "how does X reach Y", "what did this change do"), what someone sees or goes through in the app (a user journey), or how a change would look before it\'s made ("how would we add…", "plan…"), or asks for a map, diagram or walkthrough, call illuminate_map with their question in their own words.',
   '- A map can hold proposals: boxes and arrows that aren\'t in the code yet, or that would change or go, drawn on top of the code as it is. The request explains how. illuminate works out from the code which proposals are done, and an open map keeps up as the code changes, so the person sees what you build.',
   '- A map can show a change that was made: "what did you just change?", "what did the last commit do?". The request explains how. You draw the code as it is now and name the commit to compare with; illuminate works out from the two versions what is new, different or gone. Use it when the person wants to see what a task changed.',
+  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), or asks for the design page, call illuminate_ux with the part of the app they mean. It opens a page with the app\'s real screens in the order people go through them, where they click things to change them and drag, add or take out screens. What they ask for there comes to you as requests; the page shows the result, so don\'t start the app to look at it.',
   '- illuminate gives you work as requests in tool results. Each request says what to do and the JSON to return. Explore the code with Read, Grep and Glob, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
   '- A picture of the screen can ground a map for people who don\'t read code. Use your judgement: when a flow starts from something the person sees (a button, a form, a page) a screen on that box helps; for backend-only questions leave screens out. illuminate_screens lists what this repo can show; illuminate_capture screenshots a page already running on this machine, or an HTML file in the repo, and shows you the result. Look at it before using it: if it shows a login page, an error or the wrong state, don\'t use it. Never start the app yourself to get a screenshot. When nothing is running, a map can still show a wireframe of the page drawn from the code; the request explains how.',
   '- Never read secret files (.env, keys).',
@@ -172,6 +173,9 @@ export function createChannel(o: ChannelOptions) {
     const h = host();
     const ready = async (mapId: string, question: string, screens = '') => {
       const s = await servers.get(root);
+      if (s && createStore(root).get(mapId)?.meta.ux) {
+        return [`The design page for "${question}" is ready: ${s.pageUrl(mapId)}`, screens, 'Tell the person in a sentence: they can click a screen to change what is on it, and drag, add or take out screens in the flow.', h.followUp].filter(Boolean).join('\n');
+      }
       const r = lastReport.get(mapId);
       return [
         `The map for "${question}" is ready${r ? `: ${r.confirmed} of ${r.claims} claims confirmed against the code` : ''}.`,
@@ -194,6 +198,13 @@ export function createChannel(o: ChannelOptions) {
       return;
     }
     if (e.type !== 'job' || e.status === 'started') return;
+    if (e.ux && e.job === 'ask') {
+      // Asked on a design page: the page shows it, and what they asked for next may already be on its way.
+      if (e.ux.more) return;
+      const said = e.status === 'failed' ? `That stopped before it was done: ${e.error ?? 'unknown error'}. The page says so.` : 'It is done, and the page shows it. Say nothing about it here unless something needs them.';
+      for (const f of [...finished]) f([said, h.followUp].filter(Boolean).join('\n'));
+      return;
+    }
     if (e.picturing) return void awaitingScreens.set(e.mapId, e.question);
     let message: string;
     if (e.status === 'failed') message = [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n');
@@ -283,11 +294,13 @@ export function createChannel(o: ChannelOptions) {
       const own = await h.call(req.params.name, args, extra);
       if (own) return own;
       switch (req.params.name) {
+        case 'illuminate_ux':
         case 'illuminate_map': {
-          const question = String(args.question ?? '').trim();
-          if (!question) return text('Pass the person\'s question.', true);
+          const design = req.params.name === 'illuminate_ux';
+          const question = String((design ? args.what : args.question) ?? '').trim();
+          if (!question) return text(design ? 'Say which part of the app they want to work on.' : 'Pass the person\'s question.', true);
           const server = await serverFor(rootOf(args.repo));
-          const id = server.startMap(question);
+          const id = server.startMap(question, { ux: design });
           // The job runs asynchronously, so listening now misses neither the first request nor an early failure.
           const next = whatNext(extra);
           const url = server.pageUrl(id);

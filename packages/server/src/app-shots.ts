@@ -15,6 +15,11 @@ export type ScreenResult = {
   shot: Shot | null;
   /** The right screen, as far as can be seen, with some of its sample data missing: used when a fix doesn't help. */
   nearly: Shot | null;
+  /**
+   * The right address, with no error and everything asked for answered, but not the words that should be there. On its
+   * own that isn't enough to use it; when the code has just changed, the words may have too (live.ts).
+   */
+  reworded?: Shot | null;
   /** Why not, for Claude to fix. */
   problems: string[];
   /** Requests the app made that had no sample reply ("GET /api/runs"); they were answered 404. */
@@ -111,7 +116,7 @@ export type Shots = {
   /** What the app's server asks for goes to the replies of the screen being pictured (`startApp`'s `answer`). */
   answer(asked: Asked): Reply;
   /** One screen at a time, since the app's server can't tell which screen it is asking for. */
-  take(app: RunningApp, screen: ScreenPlan, shared: AppPlan['replies']): Promise<ScreenResult>;
+  take(app: RunningApp, screen: ScreenPlan, shared: AppPlan['replies'], whole?: boolean): Promise<ScreenResult>;
   /** Opens the browser ahead of the first screen. */
   ready(): Promise<void>;
   close(): void;
@@ -147,7 +152,7 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
       void chrome?.then((c) => c.close(), () => {});
       chrome = null;
     },
-    async take(app, screen, shared) {
+    async take(app, screen, shared, whole = false) {
       const result: ScreenResult = { box: screen.box, shot: null, nearly: null, problems: [], missing: [], at: '', text: '' };
       const missing = new Set<string>();
       now = { own: screen.replies ?? [], shared, missing };
@@ -266,9 +271,9 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
         const error = String((await evaluate(ERROR_SHOWN)) ?? '');
         await evaluate(HIDE_DEV);
         // What the box is about may be further down the page.
-        for (const words of [screen.highlight, ...screen.shows]) if (words && (await evaluate(bringIntoView(words)))) break;
+        if (!whole) for (const words of [screen.highlight, ...screen.shows]) if (words && (await evaluate(bringIntoView(words)))) break;
         await new Promise((r) => setTimeout(r, 80));
-        const shot = await readTab(c, tab);
+        const shot = await readTab(c, tab, whole);
         const at = new URL(String(await evaluate('location.href')));
         result.at = at.pathname + at.search;
         result.text = shot.text.slice(0, 600);
@@ -280,6 +285,7 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
         const absent = screen.shows.filter((w) => missed.includes(squash(w)));
         if (absent.length) result.problems.push(`it doesn't show ${absent.map((s) => `"${s}"`).join(' or ')}`);
         const only = result.problems.length === (absent.length ? 1 : 0);
+        if (only && absent.length && !missing.size) result.reworded = shot;
         if (only && absent.length && absent.length <= screen.shows.length / 2) result.nearly = shot;
         const said = [...new Set([...logged, ...warned.filter((w) => !/React Router Future Flag|externalized for browser/.test(w))])].slice(0, 4);
         if (result.problems.length && said.length) result.problems.push(`the page logged: ${said.join('; ')}`);
