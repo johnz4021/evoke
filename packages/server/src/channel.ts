@@ -20,6 +20,7 @@ import { hostIdOf, type AgentHost, type HostId } from './host';
 import { CLAUDE_CODE_INSTRUCTIONS, CLAUDE_CODE_TOOLS, createClaudeCode } from './hosts/claude-code';
 import { CODEX_INSTRUCTIONS, CODEX_TOOLS, createCodex, type QueueClient } from './hosts/codex';
 import { text, type ChannelKit, type Extra, type HostAdapter, type Text, type ToolDef } from './hosts/common';
+import type { RealScreensOptions } from './real-screens';
 import { capture, listScreens, type Shooter } from './screens';
 import { startServer, type IlluminateServer, type ServerEvent } from './server';
 import { createStore } from './store';
@@ -41,6 +42,8 @@ export type ChannelOptions = {
   partChars?: number;
   /** How a page is screenshotted (tests pass a stand-in for the browser). */
   shoot?: Shooter;
+  /** Stand-ins for running the repo's app to picture its screens (tests). */
+  screenTools?: RealScreensOptions['tools'];
   /** How often a waiting call sends progress (default 30 s). */
   heartbeatMs?: number;
   /** How long one `illuminate_listen` call waits before returning so Claude can start another (default 25 min). */
@@ -103,6 +106,9 @@ export function createChannel(o: ChannelOptions) {
   const lastReport = new Map<string, { confirmed: number; claims: number; hidden: string[] }>();
   /** The latest answer on each map, for what the agent is told once it's checked. */
   const lastAnswer = new Map<string, Answer>();
+  /** Maps whose screens are being put on them, and the question of those just made, which are announced once that's done. */
+  const picturing = new Set<string>();
+  const awaitingScreens = new Map<string, string>();
 
   const mcp = new Server(
     { name: 'illuminate', version: VERSION ?? '0.0.0-dev' },
@@ -136,6 +142,7 @@ export function createChannel(o: ChannelOptions) {
         root,
         port: o.port ?? PORT,
         agent: bridge.agent,
+        screenTools: o.screenTools,
         // The person's own agent session does the work, and it can edit: a change asked for on the map is made there.
         agentEdits: true,
         page: host().settings().page,
@@ -162,20 +169,36 @@ export function createChannel(o: ChannelOptions) {
       hidden: Object.entries(e.report.screens ?? {}).filter(([, c]) => c.status !== 'confirmed').map(([id, c]) => `${id} (${c.reasons.join('; ')})`),
     });
     if (e.type === 'answer' || e.type === 'answerUpdate') lastAnswer.set(e.mapId, e.answer);
-    if (e.type !== 'job' || e.status === 'started') return;
     const h = host();
-    let message: string;
-    if (e.status === 'failed') message = [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n');
-    else if (e.job === 'make') {
+    const ready = async (mapId: string, question: string, screens = '') => {
       const s = await servers.get(root);
-      const r = lastReport.get(e.mapId);
-      message = [
-        `The map for "${e.question}" is ready${r ? `: ${r.confirmed} of ${r.claims} claims confirmed against the code` : ''}.`,
+      const r = lastReport.get(mapId);
+      return [
+        `The map for "${question}" is ready${r ? `: ${r.confirmed} of ${r.claims} claims confirmed against the code` : ''}.`,
+        screens,
         r?.hidden.length ? `Screens left out because they didn't check out: ${r.hidden.join(', ')}.` : '',
-        ...h.mapReady(s ? s.pageUrl(e.mapId) : null),
+        ...h.mapReady(s ? s.pageUrl(mapId) : null),
         h.followUp,
       ].filter(Boolean).join('\n');
-    } else message = h.answered(e, root, lastAnswer.get(e.mapId));
+    };
+    // The app's own screens go on after the map is shown, and need the agent for sample data: what is said about a map
+    // waits for them, so the agent keeps its turn until then. Pictures asked for later on the page end with a line too.
+    if (e.type === 'pictures') {
+      if (e.pictures?.state === 'working') return void picturing.add(e.mapId);
+      if (!picturing.delete(e.mapId)) return;
+      const made = awaitingScreens.get(e.mapId);
+      awaitingScreens.delete(e.mapId);
+      const how = e.pictures?.state === 'failed' ? `The app's own screens couldn't be shown: ${e.pictures.text}.` : 'The screens are on its boxes.';
+      const message = made !== undefined ? await ready(e.mapId, made, how) : [how, h.followUp].filter(Boolean).join('\n');
+      for (const f of [...finished]) f(message);
+      return;
+    }
+    if (e.type !== 'job' || e.status === 'started') return;
+    if (e.picturing) return void awaitingScreens.set(e.mapId, e.question);
+    let message: string;
+    if (e.status === 'failed') message = [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n');
+    else if (e.job === 'make') message = await ready(e.mapId, e.question);
+    else message = h.answered(e, root, lastAnswer.get(e.mapId));
     for (const f of [...finished]) f(message);
   }
 

@@ -1,5 +1,5 @@
 // Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
-import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, Now, PageAgent, Said, Selection, ServerEvent } from './types';
+import type { Answer, Asking, CheckReport, CodeMap, CodeView, Failure, Insides, MapKind, MapMeta, Now, PageAgent, Pictures, Said, Selection, ServerEvent } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -66,6 +66,8 @@ export type MapPayload = {
   agent?: PageAgent;
   /** Which boxes open into a map of their inside, and which insides are drawn or being drawn (missing from an older server). */
   insides?: Insides;
+  /** How the pictures of a journey's screens are going, or whether to ask about them (missing from an older server). */
+  pictures?: Pictures | null;
 };
 
 export const api = {
@@ -81,7 +83,8 @@ export const api = {
     call<{ id?: string; ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/answers/${encodeURIComponent(answerId)}/offer`, { choice }),
   /** What is selected on this page and the walkthrough stop on screen, for questions asked in the agent's chat. */
   selection: (id: string, selection: Selection, step: string | null) => call<{ ok: true }>('PUT', `/api/maps/${encodeURIComponent(id)}/selection`, { selection, step }),
-  /** Put away the changes proposed on related maps that are waiting on this one, without drawing them. */
+  /** Real screens on this map's boxes (`real`), or wireframes; kept as the answer for this project. Or put the note away. */
+  pictures: (id: string, choice: { real: boolean } | { dismiss: true }) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/pictures`, choice),
   /** Allow or refuse something the agent is asking permission for (null: have the agent ask in its own window). */
   permission: (id: string, ask: string, allow: boolean | null) => call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/permission`, { ask, allow }),
   /** Their answers to what the agent asks them, by question. */

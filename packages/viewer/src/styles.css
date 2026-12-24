@@ -411,6 +411,10 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
 .screen-shot { position: relative; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--paper); }
 .screen-zoom { position: relative; width: 100%; height: 100%; transition: transform 0.25s ease; }
 .screen-shot img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.screen-shot img { cursor: zoom-in; }
+.screen-full { border: 0; padding: 0; background: transparent; max-width: 94vw; max-height: 92vh; cursor: zoom-out; }
+.screen-full img { display: block; max-width: 94vw; max-height: 92vh; border-radius: 10px; }
+.screen-full::backdrop { background: rgba(0, 0, 0, 0.6); }
 .linklike { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .screen-zoom { transition: none; } }
 .screen-mark { position: absolute; border: 2px solid var(--lamp); border-radius: 5px; box-shadow: 0 0 0 3px var(--lamp-glow), 0 0 0 9999px rgba(0, 0, 0, 0.16); pointer-events: none; }
@@ -699,6 +703,16 @@ body.resizing-bubble { cursor: nwse-resize; user-select: none; }
   .building-dot, .step.building, .step.just-built { animation: none; }
 }
 .reply-changed.failed { border-color: color-mix(in srgb, var(--dead) 45%, transparent); }
+/* The app's own screens: asking to run the app, and how the pictures are going (pictures.tsx). */
+.pictures-bar { position: absolute; top: 12px; right: 16px; z-index: 7; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--shadow); padding: 12px 14px; font-size: 13px; display: grid; gap: 8px; width: min(420px, calc(100% - 32px)); }
+.pictures-bar p { margin: 0; line-height: 1.45; }
+.pictures-bar.going { width: max-content; max-width: calc(100% - 32px); display: flex; align-items: center; gap: 8px; padding: 6px 13px; border-radius: 999px; }
+.pictures-what { font-size: 14px; font-weight: 600; }
+.pictures-row { display: flex; align-items: center; gap: 14px; }
+.pictures-why { overflow-wrap: anywhere; max-height: 90px; overflow-y: auto; }
+.thumb-loading { display: grid; place-items: center; font-size: 12px; color: var(--muted); border-style: dashed; animation: thumb-wait 1.6s ease-in-out infinite; }
+@keyframes thumb-wait { 50% { background: var(--surface); } }
+@media (prefers-reduced-motion: reduce) { .thumb-loading { animation: none; } }
 .permission-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 8; display: grid; gap: 8px; width: min(560px, calc(100% - 32px)); background: var(--surface); border: 1px solid var(--lamp); border-radius: 12px; box-shadow: 0 0 0 3px var(--lamp-glow), var(--shadow); padding: 12px 14px; font-size: 13px; }
 .permission-bar p { margin: 0; }
 .permission-what { font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }

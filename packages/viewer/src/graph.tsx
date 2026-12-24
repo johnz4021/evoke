@@ -23,7 +23,7 @@ import { placeLabels, type LabelInput, type LabelPlace, type Rect } from './labe
 import { cornered, linkPath, linkShapes, type Link } from './paths';
 import { JOURNEY_ROW_GAP, layoutKey, layoutMap, loopCycle, loopsBack, NODE_H, NODE_W, rowOf, sides, type ExtraEdge, type Layout, type Route } from './layout';
 import type { Sel, View } from './state';
-import { ScreenThumb } from './screen';
+import { ScreenLoading, ScreenThumb } from './screen';
 import { planGhost, planLabel, type Plan } from './plan';
 import { marksIn, plansOf, switchOf, versionFor, type Change, type Ghost, type Proposed, type Switch, type Version, type When } from './views';
 import { Hint, useHint } from './hint';
@@ -65,7 +65,7 @@ type StepData = {
   /** The way through this box is on, in its colour (see `branchFor`); none for what the ways share. */
   branch?: Branch | null;
   /** Set on a journey map: the box is drawn as part of a user flow, with no code on it. */
-  journey?: { w: number; h: number; shape: 'screen' | 'action' | 'choice'; outside: boolean; stage: string | null; show: ScreenShow | null; branch: Branch | null };
+  journey?: { w: number; h: number; shape: 'screen' | 'action' | 'choice'; outside: boolean; stage: string | null; show: ScreenShow | null; /** Its picture is on its way. */ loading: boolean; branch: Branch | null };
   onClick: (additive: boolean) => void;
   /** The map of this box's inside is drawn (go in with a double-click), or being drawn. */
   inside?: 'made' | 'making';
@@ -352,7 +352,7 @@ function JourneyNode({ data }: { data: StepData }) {
   const p = data.proposal;
   return (
     <div
-      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, j.show && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
+      className={cls('step', 'jstep', 'nopan', `j-${j.shape}`, (j.show || j.loading) && 'j-pictured', j.outside && 'j-outside', !data.confirmed && 'unconfirmed', proposalClass(p), changeClass(data.change), data.stub && 'stub', data.quiet && 'quiet', data.ghost && 'ghost', branchClass(j.branch), data.selected && 'selected', data.hl && 'hl', data.dim && 'dim', data.building && 'building', data.justBuilt && 'just-built')}
       style={{ width: j.w, height: j.h }}
       onClick={(e) => {
         e.stopPropagation();
@@ -377,7 +377,7 @@ function JourneyNode({ data }: { data: StepData }) {
         {!data.confirmed && <span className="j-q" title="The checker couldn't confirm this against the code">?</span>}
         {data.fresh && <span className="badge-new">New</span>}
       </div>
-      {j.show && <ScreenThumb show={j.show} name={data.name} />}
+      {j.show ? <ScreenThumb show={j.show} name={data.name} /> : j.loading && <ScreenLoading />}
       <div className="j-name" title={data.name}>{data.name}</div>
       {j.outside && j.shape !== 'choice' && <div className="j-note">Outside the app</div>}
     </div>
@@ -488,6 +488,8 @@ export type GraphProps = {
   onShown?: () => void;
   /** Room kept free at the sides of the whole-map view (a sub-map's arrows in and out sit there). */
   room?: { left: number; right: number };
+  /** Boxes whose screen is being pictured now: they keep its room, so nothing moves when it arrives. */
+  loading?: readonly string[];
   /**
    * What the agent is changing during the question it is working on now: the files it wrote (found from the working
    * tree), the boxes whose own code it changed, and its name for the badge.
@@ -549,8 +551,8 @@ export function MapGraph(p: GraphProps) {
   const extra: ExtraEdge[] = useMemo(() => (ghost?.connects ? [{ id: ghost.id, from: ghost.connects.from, to: ghost.connects.to }] : []), [ghost]);
   // On a journey, a screen box with a confirmed picture shows it on the map, so it needs the room.
   const pictured = useMemo(
-    () => (p.map.view === 'journey' ? p.map.nodes.filter((n) => n.kind !== 'action' && n.kind !== 'choice' && p.report?.screens?.[n.id]?.status === 'confirmed').map((n) => n.id) : []),
-    [p.map, p.report],
+    () => (p.map.view === 'journey' ? p.map.nodes.filter((n) => n.kind !== 'action' && n.kind !== 'choice' && (p.report?.screens?.[n.id]?.status === 'confirmed' || p.loading?.includes(n.id))).map((n) => n.id) : []),
+    [p.map, p.report, p.loading],
   );
   const key = layoutKey(p.map, extra, p.added, pictured, p.splits ?? null);
   const [layout, setLayout] = useState<{ key: string; layout: Layout } | null>(null);
@@ -786,7 +788,7 @@ export function MapGraph(p: GraphProps) {
           building: writing?.has(n) ? writing.by : null,
           justBuilt: justBuilt.has(n.id),
           branch,
-          ...(l.flat && { journey: { w: box.w, h: box.h, shape: n.kind === 'choice' ? 'choice' as const : n.kind === 'action' ? 'action' as const : 'screen' as const, outside: n.kind === 'external', stage: stageAt.get(n.id) ?? null, show: pictured.includes(n.id) ? p.report?.screens?.[n.id]?.show ?? null : null, branch } }),
+          ...(l.flat && { journey: { w: box.w, h: box.h, shape: n.kind === 'choice' ? 'choice' as const : n.kind === 'action' ? 'action' as const : 'screen' as const, outside: n.kind === 'external', stage: stageAt.get(n.id) ?? null, show: pictured.includes(n.id) ? p.report?.screens?.[n.id]?.show ?? null : null, loading: !!p.loading?.includes(n.id), branch } }),
           onClick: (additive) => p.onSelect('nodes', n.id, additive),
           onHover: (on) => pointAt('node', n.id, on),
           ...(p.insides?.get(n.id) === 'made' ? { inside: 'made' as const, onOpen: () => p.onOpen?.(n.id) } : p.insides?.get(n.id) === 'making' ? { inside: 'making' as const } : {}),
@@ -799,7 +801,7 @@ export function MapGraph(p: GraphProps) {
       }];
     });
     return [...areaNodes, ...stepNodes];
-  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen, p.splits, writing, justBuilt]);
+  }, [layout, p.map, p.report, sel, lit, p.fresh, p.onSelect, pictured, view, plan, off, branches, p.insides, p.areaInsides, p.onOpen, p.splits, writing, justBuilt, p.loading]);
 
   const edges = useMemo((): LinkEdgeT[] => {
     if (!layout) return [];

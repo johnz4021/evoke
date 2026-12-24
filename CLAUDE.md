@@ -536,8 +536,30 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   (one component's visible things as a list, every element's text in its markup file; now only asked for on proposals,
   where it can show elements that aren't there yet). `check()` reports them under `report.screens`, not as
   claims: a screen that fails is not shown, and the box stays. The channel offers `illuminate_screens` (what the repo
-  can show) and `illuminate_capture` (returns the image for Claude to look at). illuminate never starts the app. The
-  CLI's Agent SDK session has no capture tool yet, so there it can only use `image` and `sketch`.
+  can show) and `illuminate_capture` (returns the image for Claude to look at). On a
+  journey of a Next.js or Vite app, the app's own screens come first and wireframes are the fallback (Real screens).
+  Other than that illuminate never starts the app. The CLI's Agent SDK session has no capture tool yet, so there it can
+  only use `image` and `sketch`.
+- **Real screens** (`server/src/pictures.ts`, `real-screens.ts`, `app-plan.ts`, `app-run.ts`, `app-shots.ts`,
+  `app-consent.ts`, `viewer/src/pictures.tsx`): a journey is drawn without wireframes and shown at once (`REAL_SCREENS_RULE`
+  in `prompts.ts`), its screen boxes saying "Loading screen". Then, in the same session, Claude writes sample replies
+  for the requests the app makes and how to reach each screen (`AppPlan`); it draws nothing. illuminate runs the app's
+  own dev server on a private copy and takes the pictures with headless Chrome, one browser profile per screen, and puts
+  each on its box as a `capture` (source `app`, so the caption says "sample data"), checked like any other. A picture is
+  used only if the app ended up at the right address, shows the words Claude said mark that screen (`shows`), and reports
+  no error. One round to fix what failed, told what the page showed, logged and asked for without a reply; a right
+  screen with some data missing is then used; boxes still without one get a wireframe (`sketchScreens`).
+  It runs the project's code, so the page asks once for each project, and the answer is kept in illuminate's folder
+  (`~/.cache/illuminate/apps/allowed.json`), never in the project, which could otherwise come with it filled in. The
+  copy leaves out secrets, databases and git history; the app gets none of the person's environment, its server's
+  `fetch` is answered by illuminate, and it can't connect to anything outside or already running here (`PRELOAD`). On
+  a Mac `sandbox-exec` also blocks the network, reading the home folder and writing outside the copy (Turbopack's Rust
+  half doesn't go through Node); on Linux and Windows there is only the Node part. Pages that read a database directly
+  can't be pictured. Questions can be asked meanwhile: a map changed by an answer keeps the pictures taken since
+  (`keepScreens`). In an agent's session the turn lasts until the screens are in (`awaitingScreens` in `channel.ts`).
+  Tried on three real apps with a live Claude (2026-12-11): 16 of 19 screens, all 16 the right ones, done 43 to 69 s
+  after the map; the 3 missing read their data off a blockchain. React Cosmos was tried instead and dropped: 146
+  packages, a fixture per screen, and no help with data. Expo apps get wireframes for now.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

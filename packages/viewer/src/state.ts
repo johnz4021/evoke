@@ -1,7 +1,7 @@
 // Everything the map screen shows, as a pure reducer over server payloads, live events and clicks.
 import type { JobInfo, MapPayload } from './api';
 import { updatedAgent, DEFAULT_AGENT } from './asking';
-import type { Answer, CheckReport, CodeMap, Failure, FixProposal, Insides, MapEdge, MapMeta, PageAgent, Selection, ServerEvent } from './types';
+import type { Answer, CheckReport, CodeMap, Failure, FixProposal, Insides, MapEdge, MapMeta, PageAgent, Pictures, Selection, ServerEvent } from './types';
 import type { Splits } from './layout';
 
 /** What is selected on the map: boxes, arrows, missing connections, and whole areas. */
@@ -52,6 +52,8 @@ export type State = {
   agent: PageAgent;
   /** Which boxes open into a map of their inside, and which insides are drawn or being drawn. */
   insides: Insides | null;
+  /** How the pictures of a journey's screens are going (pictures.tsx). */
+  pictures: Pictures | null;
 };
 
 export type Action =
@@ -99,6 +101,7 @@ export const initialState = (mapId: string): State => ({
   connected: false,
   agent: DEFAULT_AGENT,
   insides: null,
+  pictures: null,
 });
 
 export const currentView = (s: State): View | null => s.views[s.viewIndex] ?? null;
@@ -274,6 +277,7 @@ export function reducer(s: State, a: Action): State {
         fixes: fixesFrom(p.answers, s.fixes, p.fixes ?? {}),
         agent: updatedAgent(s.agent, p.agent),
         insides: p.insides ?? null,
+        pictures: p.pictures ?? null,
       };
     }
     case 'missing':
@@ -299,6 +303,7 @@ export function reducer(s: State, a: Action): State {
         return { ...s, phase: 'ready', meta: e.meta, map: e.map, report: e.report, selection, insides: e.insides ?? s.insides };
       }
       if (e.type === 'insides') return { ...s, insides: e.insides };
+      if (e.type === 'pictures') return { ...s, pictures: e.pictures };
       if (e.type === 'answer') {
         const answers = [...s.answers, e.answer];
         const hidden = [...new Set([...s.hidden, ...supersededKinds(answers)])];

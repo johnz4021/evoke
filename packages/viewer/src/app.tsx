@@ -26,6 +26,7 @@ import { addedIds, currentView, initialState, layersOf, reducer, selSize, splits
 import { KindsCard, kindsQuestion, type KindsShown } from './variants';
 import { arrivalAt, goInto, goOut, leftMap, noArrival, settle, type SubLink } from './submap';
 import { EdgeContext, InsideCard, RelatedEdges, sideRoom } from './submap-view';
+import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
 import { PermissionBar } from './permission';
 import type { CodeMap } from './types';
 import type { CheckReport } from './types';
@@ -179,6 +180,10 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
   const drawnOrDrawing = (set: { made: Record<string, string>; making: Record<string, string> } | undefined) =>
     new Map<string, 'made' | 'making'>([...Object.keys(set?.making ?? {}).map((id) => [id, 'making'] as const), ...Object.keys(set?.made ?? {}).map((id) => [id, 'made'] as const)]);
   const insides = useMemo(() => drawnOrDrawing(s.insides ?? undefined), [s.insides]);
+  // The app's own screens: boxes still waiting for theirs, whether its bar is up, and asking for them from a wireframe.
+  const loading = useMemo(() => waitingFor(s.pictures), [s.pictures]);
+  const barUp = !!s.pictures && s.pictures.state !== 'available';
+  const askReal = useMemo(() => (s.pictures?.state === 'available' ? () => api.pictures(mapId, { real: true }) : null), [s.pictures?.state, mapId]);
   const areaInsides = useMemo(() => drawnOrDrawing(s.insides?.areas), [s.insides]);
   const parentOf = s.meta?.parent ?? null;
   const into = useMemo((): SubLink | null => (
@@ -434,6 +439,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
   return (
     // The map's camera (useReactFlow) needs the provider around it.
     <ReactFlowProvider>
+    <RealScreensContext.Provider value={askReal}>
     <div className="app">
       <header className="topbar">
         <a className="brand" href={pageUrl()} title="All maps in this repo"><i className="brand-mark" aria-hidden="true" />illuminate</a>
@@ -458,8 +464,9 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
           {s.job?.asking?.[0] && <PermissionBar key={s.job.asking[0].id} mapId={mapId} ask={s.job.asking[0]} more={s.job.asking.length - 1} agent={s.agent.name} />}
           {s.map && drawn ? (
             <>
-              <MapGraph map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} splits={splits} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} last={last} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? { files: s.job.building.files, ...(s.job.building.boxes ? { boxes: s.job.building.boxes } : {}), by: s.agent.name } : null} />
+              <MapGraph loading={loading} map={drawn} report={s.report} selection={s.selection} view={view} fresh={s.fresh} added={added} splits={splits} ghost={pendingFix ?? null} touring={touring} onSelect={onSelect} onClear={onClear} onVersion={setVersion} last={last} hintable={!walkFirst && s.tour === null} insides={insides} areaInsides={areaInsides} onOpen={onOpen} onShown={onShown} room={room} building={s.job?.building && !s.job.building.updating ? { files: s.job.building.files, ...(s.job.building.boxes ? { boxes: s.job.building.boxes } : {}), by: s.agent.name } : null} />
               {into && outer && <EdgeContext outer={outer} into={into} onOut={out} />}
+              {!s.job?.asking?.length && <PicturesBar mapId={mapId} pictures={s.pictures} agent={s.agent} />}
               {(cameFrom || grown.length > 0) && <RelatedEdges from={into ? null : cameFrom} grown={grown} low={!!into} onGo={goBeside} />}
               {!panel && <ConversationButton state={onPage} dispatch={dispatch} />}
               {selSize(s.selection) > 0 && (
@@ -489,6 +496,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
         {panel && <Panel state={onPage} dispatch={dispatch} onFix={onFix} onFocus={(id) => dispatch({ type: 'focus', id })} onOffer={onOffer} onInside={onOpen} composer={askInPanel ? composer : null} />}
       </div>
     </div>
+    </RealScreensContext.Provider>
     </ReactFlowProvider>
   );
 }

@@ -26,6 +26,8 @@ export type MapMeta = {
    * them (Before / After, until a later answer here proposes something).
    */
   builtFrom?: { mapId: string; question: string; afterAnswers: number; at: string } | null;
+  /** A journey's screens: real ones were tried (`tried`), or the person chose wireframes; so neither is offered again. */
+  pictured?: 'tried' | 'sketches';
 };
 /** Where a proposed fix stands. Undo isn't saved: it needs the files as they were, which only the running server has. */
 export type SavedFix = { status: 'proposed' | 'applied' | 'rejected'; edgeId?: string | null; closed?: string[] };

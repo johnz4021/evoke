@@ -1,7 +1,8 @@
 // What the model must return, as JSON Schema for structured output. Derived from the map format's zod schemas, so the
 // two can't drift. Output is still validated with zod (and the map with `parseMap`) after it comes back.
 import { z } from 'zod';
-import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Proposal, Screen } from '@illuminate/core';
+import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Page, Proposal, Screen } from '@illuminate/core';
+import { AppPlan } from './app-plan';
 
 /** Keywords some structured-output validators reject; zod and `parseMap` enforce them after the fact anyway. */
 const STRIP = new Set(['$schema', '$id', 'pattern', 'default', 'format']);
@@ -116,10 +117,18 @@ export const RawChangeReport = z.object({
   notes: z.array(RawNote).max(8).optional(),
 });
 
+/** Wireframes for boxes whose real screen couldn't be shown. */
+export const RawSketches = z.object({
+  pages: z.array(Page).max(14).default([]),
+  screens: z.array(z.object({ node: z.string(), screen: Screen })).max(14).default([]),
+});
+
 export const MAP_SCHEMA = toSchema(WrittenMap);
 export const MAP_PATCH_SCHEMA = toSchema(RawMapPatch);
 export const ANSWER_SCHEMA = toSchema(RawAnswer);
 export const CHANGE_REPORT_SCHEMA = toSchema(RawChangeReport);
+export const APP_PLAN_SCHEMA = toSchema(AppPlan);
+export const SKETCHES_SCHEMA = toSchema(RawSketches);
 
 /** The zod schema behind each output schema, to validate output that didn't come through structured output (the channel). */
 const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
@@ -127,5 +136,7 @@ const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
   [MAP_PATCH_SCHEMA, RawMapPatch],
   [ANSWER_SCHEMA, RawAnswer],
   [CHANGE_REPORT_SCHEMA, RawChangeReport],
+  [APP_PLAN_SCHEMA, AppPlan],
+  [SKETCHES_SCHEMA, RawSketches],
 ]);
 export const validatorFor = (schema: Record<string, unknown>): z.ZodType | null => VALIDATORS.get(schema) ?? null;

@@ -3,6 +3,7 @@
 // visible parts. Only screens the checker confirmed get here.
 import { useLayoutEffect, useRef, useState } from 'react';
 import { screenUrl } from './api';
+import { RealScreenLink } from './pictures';
 import type { CheckReport, ScreenShow } from './types';
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
@@ -54,8 +55,10 @@ function Wireframe({ show, small = false }: { show: WireframeShow; small?: boole
 }
 
 export function ScreenView({ show, name }: { show: ScreenShow; name: string }) {
-  // A whole screen in a narrow card makes the marked thing tiny, so it starts zoomed in on the mark.
-  const [whole, setWhole] = useState(false);
+  // A whole screen in a narrow card makes the marked thing tiny, so it starts zoomed in on the mark. One of the app's own
+  // screens starts whole: which screen this is comes first.
+  const [whole, setWhole] = useState(show.kind === 'capture' && !!show.sample);
+  const full = useRef<HTMLDialogElement>(null);
   if (show.kind === 'capture') {
     const box = show.box;
     const zoomed = !!box && !whole;
@@ -64,12 +67,17 @@ export function ScreenView({ show, name }: { show: ScreenShow; name: string }) {
       <figure className="screen">
         <div className="screen-shot" style={{ aspectRatio: `${show.width} / ${show.height}` }}>
           <div className="screen-zoom" style={zoomed ? { transform: 'scale(2.2)', transformOrigin: origin } : undefined}>
-            <img src={screenUrl(show)} alt={`The screen at “${name}”${show.title ? `: ${show.title}` : ''}`} loading="lazy" />
+            <img src={screenUrl(show)} alt={`The screen at “${name}”${show.title ? `: ${show.title}` : ''}`} loading="lazy" title="See it full size" onClick={() => full.current?.showModal()} />
             {box && <i className="screen-mark" aria-hidden="true" style={{ left: pct(box.x), top: pct(box.y), width: pct(box.w), height: pct(box.h) }} />}
           </div>
         </div>
+        {/* Esc, or a click anywhere, puts it away; the box stays selected. */}
+        <dialog ref={full} className="screen-full" aria-label={`The screen at “${name}”, full size`} onClick={() => full.current?.close()} onKeyDown={(e) => e.stopPropagation()}>
+          <img src={screenUrl(show)} alt="" loading="lazy" />
+        </dialog>
         <figcaption className="muted small">
-          Screenshot of {show.from}
+          {show.sample ? <>The app’s own screen at <code>{show.from}</code>, with sample data</> : <>Screenshot of {show.from}</>}
+          {' · '}<button className="linklike" onClick={() => full.current?.showModal()}>Full size</button>
           {box && <> · <button className="linklike" onClick={() => setWhole(!whole)}>{whole ? 'Zoom in' : 'Show the whole screen'}</button></>}
         </figcaption>
       </figure>
@@ -79,7 +87,7 @@ export function ScreenView({ show, name }: { show: ScreenShow; name: string }) {
     return (
       <figure className="screen">
         <div role="img" aria-label={`Wireframe of ${show.page.name}, the page at “${name}”`}><FitWireframe show={show} /></div>
-        <figcaption className="muted small">Wireframe of {show.page.name}, from {show.page.file}. Where things sit is approximate; it isn’t a screenshot.</figcaption>
+        <figcaption className="muted small">Wireframe of {show.page.name}, from {show.page.file}. Where things sit is approximate; it isn’t a screenshot.<RealScreenLink /></figcaption>
       </figure>
     );
   }
@@ -132,7 +140,7 @@ export function ScreenThumb({ show, name }: { show: ScreenShow; name: string }) 
   if (show.kind === 'image') {
     return <div className="thumb thumb-image"><img src={screenUrl(show)} alt={`Image used at “${name}”`} loading="lazy" /></div>;
   }
-  const box = show.box;
+  const box = show.sample ? null : show.box;
   return (
     <div className="thumb thumb-shot">
       <img
@@ -143,6 +151,11 @@ export function ScreenThumb({ show, name }: { show: ScreenShow; name: string }) 
       />
     </div>
   );
+}
+
+/** In a journey box's picture space while its screen is on its way. */
+export function ScreenLoading() {
+  return <div className="thumb thumb-loading"><span>Loading screen</span></div>;
 }
 
 /** The width a wireframe is laid out at, the shape of a page; it's then scaled to fit where it's shown. */

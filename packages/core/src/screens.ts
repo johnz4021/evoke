@@ -26,8 +26,11 @@ export const CapturedElement = z.object({ tag: z.string(), text: z.string(), x: 
 /** The record saved beside a capture's image. `sha256` is of the image file. */
 export const Capture = z.object({
   id: z.string().regex(CAPTURE_ID),
-  /** A page on this machine, or an HTML file in the repo. */
-  source: z.union([z.object({ kind: z.literal('page'), url: z.string() }), z.object({ kind: z.literal('file'), file: z.string() })]),
+  /**
+   * A page on this machine, an HTML file in the repo, or a screen of the app itself, run privately by illuminate with
+   * sample data (`path`: the address in the app; `dir`: the app's folder in the repo).
+   */
+  source: z.union([z.object({ kind: z.literal('page'), url: z.string() }), z.object({ kind: z.literal('file'), file: z.string() }), z.object({ kind: z.literal('app'), path: z.string(), dir: z.string() })]),
   title: z.string(),
   width: z.number().positive(),
   height: z.number().positive(),
@@ -41,7 +44,7 @@ export type CapturedElement = z.output<typeof CapturedElement>;
 /** A box on the capture, as fractions of its width and height. */
 export type ScreenBox = { x: number; y: number; w: number; h: number };
 export type ScreenShow =
-  | { kind: 'capture'; capture: string; title: string; width: number; height: number; from: string; box: ScreenBox | null }
+  | { kind: 'capture'; capture: string; title: string; width: number; height: number; from: string; /** The app's own screen, shown with sample data. */ sample?: true; box: ScreenBox | null }
   | { kind: 'image'; file: string }
   | { kind: 'sketch'; file: string; elements: NonNullable<Screen['elements']>; highlight: string | null }
   | { kind: 'wireframe'; page: PageShow; region: string | null; highlight: string | null };
@@ -173,8 +176,8 @@ export function checkScreen(n: MapNode, repo: RepoReader, pageOf: (id: string) =
       if (!inCitedCode(sc.highlight)) return fail(`"${sc.highlight}" isn't in the code this box cites (${cited.join(', ')})`);
       box = { x: el.x / c.width, y: el.y / c.height, w: el.w / c.width, h: el.h / c.height };
     }
-    const from = c.source.kind === 'page' ? c.source.url : c.source.file;
-    return { status: 'confirmed', reasons: [], show: { kind: 'capture', capture: c.id, title: c.title, width: c.width, height: c.height, from, box } };
+    const from = c.source.kind === 'page' ? c.source.url : c.source.kind === 'app' ? c.source.path : c.source.file;
+    return { status: 'confirmed', reasons: [], show: { kind: 'capture', capture: c.id, title: c.title, width: c.width, height: c.height, from, ...(c.source.kind === 'app' ? { sample: true as const } : {}), box } };
   }
 
   const file = sc.file ?? '';

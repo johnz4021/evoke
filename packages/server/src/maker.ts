@@ -24,6 +24,8 @@ export type MakeOptions = {
   inside?: readonly string[];
   /** The kind of map the person chose (a flow, a journey or a timeline); Claude's own call when not given. */
   kind?: MapKind | null;
+  /** illuminate will picture the app's own screens afterwards (real-screens.ts), so a journey is drawn without wireframes. */
+  realScreens?: boolean;
 };
 export type MakeResult = { map: CodeMap; report: CheckReport; sessionId: string | null; cost: number; rounds: number };
 
@@ -59,7 +61,7 @@ export async function makeMap(o: MakeOptions): Promise<MakeResult> {
   const run = (prompt: string, resume: string | null, schema: Record<string, unknown>) =>
     o.agent({ prompt, label: `Making the map for "${o.question}"`, schema, cwd: o.root, resume, model: o.model, onProgress: o.onProgress, signal: o.signal });
 
-  let res = await run(makerPrompt(o.question, hints.text, o.inside, o.kind ?? null), null, MAP_SCHEMA);
+  let res = await run(makerPrompt(o.question, hints.text, o.inside, o.kind ?? null, o.realScreens), null, MAP_SCHEMA);
   let cost = res.cost ?? 0;
   let rounds = 1;
   /** What the check sends back: claims it couldn't confirm, and proposals the code shows were misread. */

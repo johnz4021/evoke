@@ -78,6 +78,13 @@ const JOURNEY_RULES = [
   '- The walkthrough is told as the person\'s experience too: down the main path first, one stop per screen, then one stop for each branch.',
 ];
 
+/**
+ * In place of the wireframe rule when illuminate can picture the app's own screens (real-screens.ts): drawing pages by
+ * hand would be most of a journey's writing, for pictures that are then replaced.
+ */
+const REAL_SCREENS_RULE = '- Leave out `pages`, and leave `screen` off every box that isn\'t `proposed`: once the map is drawn, illuminate pictures the app\'s own screens and puts them on the boxes. So make each `screen` box one thing the person sees at one moment (a page, or a page in one state), and cite the component that draws it.';
+const journeyRules = (real: boolean) => (real ? JOURNEY_RULES.map((r) => (r.startsWith('- Show where each step happens') ? REAL_SCREENS_RULE : r)) : JOURNEY_RULES);
+
 /** Proposals: what the map suggests changing, drawn on top of the code as it is. */
 export const PROPOSAL_RULES = [
   '## Proposals (`proposed` on a box or arrow; only when a change is asked for)',
@@ -214,7 +221,7 @@ export function areaInsideSection(map: CodeMap, areaId: string, functions: reado
   ];
 }
 
-export function makerPrompt(question: string, headStart: string, inside: readonly string[] = [], kind: MapKind | null = null): string {
+export function makerPrompt(question: string, headStart: string, inside: readonly string[] = [], kind: MapKind | null = null, real = false): string {
   return [
     'You make a map that answers a question about this codebase, for someone semi-technical. Explore with Read, Grep and Glob, then return the map as JSON. You cannot edit anything.',
     '',
@@ -228,7 +235,7 @@ export function makerPrompt(question: string, headStart: string, inside: readonl
     '',
     ...TIMELINE_RULES,
     '',
-    ...JOURNEY_RULES,
+    ...journeyRules(real),
     '',
     ...EVIDENCE_RULES,
     '',
