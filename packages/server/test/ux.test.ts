@@ -87,7 +87,9 @@ const quiet = (m: any) => m.ux.live.state === 'on' && !m.ux.live.refreshing.leng
 /** The words on a screen's picture, as the page shows it now. */
 const words = async (m: any, box: string) => {
   const show = m.report.screens[box]?.show;
-  return show ? (await call('GET', `/api/screens/${show.capture}.json`)).body.elements.map((e: any) => e.text) : null;
+  // Replaced since `m` was read: its picture is gone, and the page would be told of the new one.
+  const got = show ? await call('GET', `/api/screens/${show.capture}.json`) : null;
+  return got?.status === 200 ? got.body.elements.map((e: any) => e.text) : null;
 };
 
 /** A design page with its real screens on, open in a browser. */
