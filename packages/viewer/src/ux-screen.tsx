@@ -20,7 +20,7 @@ export function Ask({ on, name, busy, onSend, onCancel }: { on: Pointed | null; 
   const send = () => {
     if (!text.trim()) return;
     setError(null);
-    onSend(text.trim()).then(() => setText(''), (e: Error) => setError(e.message));
+    onSend(text.trim()).then(() => { setText(''); if (box.current) box.current.style.height = 'auto'; }, (e: Error) => setError(e.message));
   };
   return (
     <form className="ux-ask" onSubmit={(e) => { e.preventDefault(); send(); }}>

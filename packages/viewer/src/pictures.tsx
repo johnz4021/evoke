@@ -44,7 +44,7 @@ export function PicturesBar({ mapId, pictures, agent, design = false }: { mapId:
       <p className="pictures-what">{design ? 'Run a private copy of your app to show its real screens?' : 'Show your app’s real screens on this map?'}</p>
       <p className="muted small">illuminate runs this project’s code in a private copy on your computer, with made-up data and the network blocked, and takes a picture of each screen{design && ', again whenever the code changes while this page is open'}. Your project isn’t changed, and its <code>.env</code> files aren’t copied. It asks once for this project.</p>
       <div className="pictures-row">
-        <button className="suggest-btn" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: true }))} title={`${agent.name} writes the made-up data; the screens are drawn by your app’s own code`}>Show real screens<span className="muted"> · ~1 min</span></button>
+        <button className="suggest-btn" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: true }))} title={`${agent.name} writes the made-up data; the screens are drawn by your app’s own code`}>Show real screens<span className="muted"> · 1–2 min</span></button>
         <button className="link-btn small" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: false }))}>Use sketches</button>
       </div>
       {error && <div className="warn small">{error}</div>}

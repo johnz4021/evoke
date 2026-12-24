@@ -26,7 +26,8 @@ artifact (link in both).
 - **The map format is the one-way door.** Change `packages/core/src/format.ts` deliberately, with tests. Everything
   else (generator, viewer, explainer) is replaceable behind it.
 - **Read-only unless approved.** Illuminate writes to a target repo only under `.illuminate/`, and edits product code only
-  after the user approves a fix previewed on the map. Claude never edits: it proposes, and `applyFix` writes exactly
+  after the user approves a fix previewed on the map. (On the design page, asking for a change
+  on a screen, or pressing Build, is the approval; each has an Undo.) Claude never edits: it proposes, and `applyFix` writes exactly
   the approved change, refusing if the files changed since. Only one agent edits at a time.
 - **All model calls go through one `Agent`** (`packages/server/src/agent.ts`): read-only tools, the secret guard,
   structured output. Tests inject a scripted `Agent`; `npm test` never calls a model.
@@ -49,6 +50,8 @@ npm test             # every package, no model calls
 npm run typecheck
 npm run build        # viewer bundle (the server serves packages/viewer/dist)
 npm run preview      # whole app with a scripted Claude, on a copy of the care-app fixture
+npm run preview:ux   # the design page with a scripted Claude, on a copy of a small booking app that really runs
+npm run dev-plugin   # the Claude Code plugin running this checkout, for `claude --plugin-dir`
 npm run illume -- "<question>" --repo <dir>   # the real thing (uses Claude)
 npm run illume -- check <map-id> --repo <dir> # re-check a saved map (exit 1 if a claim fails)
 
@@ -560,6 +563,30 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   Tried on three real apps with a live Claude (2026-12-11): 16 of 19 screens, all 16 the right ones, done 43 to 69 s
   after the map; the 3 missing read their data off a blockchain. React Cosmos was tried instead and dropped: 146
   packages, a fixture per screen, and no help with data. Expo apps get wireframes for now.
+- **The design page** (`illuminate_ux`, `/illuminate:ux`, `illume ux "<part>"`; on branch `ux`, an experiment for people
+  who do their own UX with agents): a page of its own (`/ux/<id>`, `ux.tsx` and `ux-*` in the viewer) where the app's
+  flow is made of its real screens, changed there, and the pictures follow the code. The map behind it is an ordinary
+  journey of screens only, marked `meta.ux` and checked like any other (Open as a map shows it).
+  - *Two paces* (`server/src/ux.ts`): a change on a screen ("make this say Reserve") is built straight away, one at a
+    time across the project, in the order asked, with an Undo; changes to the flow (add, move or take out a screen,
+    `flow.ts`) are a plan laid over the flow until Build, since moving one screen can break its neighbours. What would
+    this break? asks the agent about the plan and changes nothing. A planned screen gets a rough drawing.
+  - *Live screens* (`live.ts`): while a page is open the private copy of the app (Real screens) stays running. The
+    project's files are looked over about every second, what was written is brought in, and every screen is pictured
+    again, with no model: the way to each screen and its sample data are kept in `.illuminate/plans/<id>.json`. Only a
+    screen that can't be reached any more is asked about, once for each state of the code. Whatever borrows the running
+    copy (`hold`) brings in what was just written first, or a screen just built "doesn't exist" yet.
+  - *The flow follows too* (`follow` in `ux.ts`): citations that only moved or got new words are fixed by code
+    (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a Build, or when its names or labels
+    quote the words that were clicked. No proposals or Before / After here: it shows the app as it is now.
+  - *Undo* (`takeback.ts`) puts back exactly the files a change wrote, refusing when they changed since. Newest first
+    where changes share a file. In memory only, and it needs a git repo with a commit.
+  - Tests: `test/ux.test.ts` on a small booking app (`test/booking.ts`), with a stand-in agent that really edits its
+    files. `npm run preview:ux` opens it with that agent and the real app and browser. `npm run dev-plugin` builds the
+    plugin running this checkout, for `claude --plugin-dir`, to try it in a real project.
+  - Tried with real Claude Code on the booking app and on a copy of a Next.js chat app with a WebGL graph: 10 screens
+    found on one page, 8 pictured (the other two open only from a dot inside the graph, so they stay wireframes). A
+    change to a screen took 11 to 17 s, a small Build 24 to 72 s. Not tried: Codex, Windows, Linux.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

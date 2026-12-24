@@ -173,6 +173,24 @@ running on localhost, or the repo has an HTML file, illuminate can screenshot it
 have, in a clean profile (pages behind a login show their login page, and Claude then falls back). illuminate never starts your app, and a screen is only shown if the checker
 can tie it to the code. Screenshots are saved under `.illuminate/screens/`.
 
+## The design page (an experiment)
+
+A page for working on how an app looks and flows. It shows the part you name as a flow of the app's own screens, really
+run with made-up data. Click a screen, then anything on it, and say what should change: it is built straight away and
+the picture updates. Drag screens to reorder them, press + to add one or × to take one out: those stay a plan until you
+press Build, and "What would this break?" looks at the plan first. Every change has an Undo.
+
+```
+npm run preview:ux                                           # a sample app and a scripted Claude; costs nothing
+npm run dev-plugin                                           # then, in your project, the command it prints, and /illuminate:ux
+npm run illume -- ux "booking a class" --repo <dir>          # from the command line
+```
+
+It needs a Next.js or Vite app with its packages installed, and Chrome, Edge, Brave or Chromium. Undo needs a git repo
+with at least one commit, and is forgotten when illuminate stops. The first time, it asks before running a private copy
+of your app; your `.env` files aren't copied. Screens show made-up data, so this shows how the app looks, not whether
+its servers work. A screen illuminate can't reach (behind a click inside a drawing, say) is shown as a sketch.
+
 ## How it works
 
 What happens behind every map:
