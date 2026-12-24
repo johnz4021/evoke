@@ -71,12 +71,15 @@ const bringIntoView = (words: string) => `(() => {
 })()`;
 
 /** Runs in the page: does one step, on the visible thing with these words; returns what went wrong, or ''. */
-const doStep = (step: { do: string; on: string; value?: string }) => `(() => {
+export const doStep = (step: { do: string; on: string; value?: string }) => `(() => {
   const want = ${JSON.stringify(squash(step.on))}, value = ${JSON.stringify(step.value ?? '')}, kind = ${JSON.stringify(step.do)};
   const squash = (s) => (s || '').replace(/\\s+/g, ' ').trim().toLowerCase();
   const seen = (el) => { const r = el.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(el).visibility !== 'hidden'; };
   const words = (el) => [el.innerText, el.getAttribute('aria-label'), el.getAttribute('placeholder'), el.getAttribute('title'), el.getAttribute('name'), el.id, ...(el.labels ? [...el.labels].map((l) => l.innerText) : []), el.type === 'submit' || el.type === 'button' ? el.value : ''].map(squash).filter(Boolean);
-  const pick = (list) => list.find((el) => words(el).includes(want)) || list.filter((el) => words(el).some((w) => w.includes(want))).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length)[0];
+  // The page's own thing before the menu's: a "Book" button, not the "Book" link in the header every page has.
+  const menu = (el) => !!el.closest('nav, header, footer, [role=navigation], [role=banner]');
+  const first = (list) => list.find((el) => !menu(el)) || list[0];
+  const pick = (list) => first(list.filter((el) => words(el).includes(want))) || list.filter((el) => words(el).some((w) => w.includes(want))).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length || menu(a) - menu(b))[0];
   if (kind === 'wait') return words(document.body).some((w) => w.includes(want)) ? '' : '"' + want + '" never appeared';
   if (kind === 'upload') {
     const inputs = [...document.querySelectorAll('input[type=file]')];
@@ -244,7 +247,7 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
         await c.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, tab);
         await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, tab);
         const storage = (screen.storage ?? []).map((s) => [s.name, s.value]);
-        await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `${QUIET_SOCKETS};if(location.origin===${JSON.stringify(app.origin)}&&!sessionStorage.getItem('__illuminate')){sessionStorage.setItem('__illuminate','1');for(const[k,v]of ${JSON.stringify(storage)})localStorage.setItem(k,v)}` }, tab);
+        await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `${QUIET_SOCKETS};if(location.origin===${JSON.stringify(app.origin)}&&!sessionStorage.getItem('__illuminate')){sessionStorage.setItem('__illuminate','1');for(const[k,v]of ${JSON.stringify(storage)}){localStorage.setItem(k,v);sessionStorage.setItem(k,v)}}` }, tab);
         for (const ck of screen.cookies ?? []) await c.send('Network.setCookie', { name: ck.name, value: ck.value, url: app.origin }, tab);
         const nav = await c.send('Page.navigate', { url: app.origin + screen.go }, tab);
         if (typeof nav.errorText === 'string' && nav.errorText) result.problems.push(`${screen.go} couldn't be opened (${nav.errorText})`);

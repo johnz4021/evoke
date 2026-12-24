@@ -32,9 +32,9 @@ export function PicturesBar({ mapId, pictures, agent, design = false }: { mapId:
   if (pictures.state === 'failed') {
     return (
       <div className="pictures-bar" role="status">
-        <p>The app’s real screens couldn’t be shown.</p>
+        <p>{design ? 'Not every screen could be shown as it really is.' : 'The app’s real screens couldn’t be shown.'}</p>
         <p className="muted small pictures-why">{pictures.text}</p>
-        <div className="pictures-row"><button className="link-btn small" disabled={busy} onClick={() => act(() => api.pictures(mapId, { dismiss: true }))}>Dismiss</button></div>
+        <div className="pictures-row">{design && <button className="suggest-btn" disabled={busy} onClick={() => act(() => api.pictures(mapId, { real: true }))}>Try again</button>}<button className="link-btn small" disabled={busy} onClick={() => act(() => api.pictures(mapId, { dismiss: true }))}>Dismiss</button></div>
         {error && <div className="warn small">{error}</div>}
       </div>
     );

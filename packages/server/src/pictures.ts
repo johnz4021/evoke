@@ -48,7 +48,8 @@ export function createPictures(o: {
   const of = (stored: StoredMap): Pictures | null => {
     const going = now.get(stored.meta.id);
     if (going) return going;
-    if (stored.meta.pictured === 'tried' || stored.map.view !== 'journey') return null;
+    // Tried once is enough for a map; on a design page a screen that couldn't be shown can always be tried again.
+    if ((stored.meta.pictured === 'tried' && !stored.meta.ux) || stored.map.view !== 'journey') return null;
     const bare = screenBoxes(stored.map).length > 0;
     if ((!bare && !screenBoxes(stored.map, true).length) || !runnable(stored.map)) return null;
     return { state: bare && !stored.meta.pictured ? 'offered' : 'available' };

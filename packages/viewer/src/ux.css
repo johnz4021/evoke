@@ -32,6 +32,7 @@
 .react-flow__node-screen:hover .ux-remove, .react-flow__node-screen:focus-within .ux-remove { opacity: 1; }
 .ux-remove:hover { border-color: var(--dead); color: var(--dead); }
 .ux-note { position: absolute; top: calc(100% + 10px); left: 0; right: 0; margin: 0; padding: 9px 12px; font-size: 13px; line-height: 1.4; background: var(--changed-soft); border: 1px solid color-mix(in srgb, var(--changed) 45%, transparent); border-radius: 10px; }
+.ux-note.ux-above { top: auto; bottom: calc(100% + 10px); }
 .ux-chip { position: absolute; left: 8px; bottom: 8px; display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12.5px; font-weight: 500; background: var(--surface); border: 1px solid var(--line-strong); }
 .ux-chip-busy { border-color: var(--ai); color: var(--ai); }
 .ux-chip-off { border-color: var(--dead); color: var(--dead); }

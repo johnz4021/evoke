@@ -40,7 +40,7 @@ const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>)
         {screen.planned && <em className="ux-badge">{screen.planned === 'new' ? 'New' : 'Moved'}</em>}
       </div>
       <button className="ux-remove nodrag" title={`Take “${screen.name}” out of the flow`} aria-label={`Take “${screen.name}” out of the flow`} onClick={(e) => { e.stopPropagation(); data.onRemove(screen.id); }}>×</button>
-      {card.note && <p className="ux-note">{card.note}</p>}
+      {card.note && <p className={cls('ux-note', !colour && 'ux-above')}>{card.note}</p>}
     </div>
   );
 });

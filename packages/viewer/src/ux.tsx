@@ -2,13 +2,13 @@
 // levels: the flow, where screens are moved, added and taken out (a plan until it is built), and one screen, opened,
 // where anything on it can be clicked and changed (built straight away). The pictures follow the code by themselves, so
 // nobody has to switch to the app to look. What was changed is listed at the side, each with its Undo.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, connect, pageUrl, type JobInfo } from './api';
 import { asksInChat, updatedAgent } from './asking';
 import { Markdown } from './markdown';
 import { NowLine } from './panel';
 import { PermissionBar } from './permission';
-import { PicturesBar, waitingFor } from './pictures';
+import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
 import { screenOf } from './screen';
 import { StopButton } from './stop';
 import { Drawing, FlowCanvas, type CardState } from './ux-flow';
@@ -132,7 +132,6 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   }, [error]);
   // The screen being looked at is pictured first when the code changes.
   useEffect(() => { if (p.phase === 'ready') void api.ux(mapId, 'focus', { box: open }).catch(() => {}); }, [mapId, open, p.phase]);
-  const back = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (adding) setAdding(null); else setOpen(null); } };
     window.addEventListener('keydown', key);
@@ -158,6 +157,9 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     return out;
   }, [ux, flow, added, coming, p.report, still]);
 
+  // Under a drawing of a screen: the real one instead, where the app can be run.
+  const drawn = p.pictures?.state === 'available' || p.pictures?.state === 'failed';
+  const real = useMemo(() => (drawn ? () => api.pictures(mapId, { real: true }) : null), [drawn, mapId]);
   const fail = (e: Error) => setError(e.message);
   const onOpen = useCallback((id: string) => setOpen(id), []);
   const onMove = useCallback((screen: string, s: Spot) => void api.ux(mapId, 'step', { kind: 'move', screen, after: s.after, before: s.before }).catch(fail), [mapId]);
@@ -173,7 +175,8 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const before = lastEdit?.before && !(shot?.kind === 'capture' && shot.capture === lastEdit.before) ? lastEdit.before : null;
 
   return (
-    <div className="app ux" ref={back}>
+    <RealScreensContext.Provider value={real}>
+    <div className="app ux">
       <header className="topbar">
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
         <div className="topbar-map">
@@ -238,5 +241,6 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
         )}
       </div>
     </div>
+    </RealScreensContext.Provider>
   );
 }
