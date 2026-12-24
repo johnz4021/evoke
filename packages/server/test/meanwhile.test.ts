@@ -405,6 +405,7 @@ describe('what it is on, on the map', () => {
     expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toEqual({ words: 'Reading the judge.', running: [] });
     expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toBeNull(); // nothing new to tell
     expect(t.step('s', step({}), 'r2')).toEqual({ running: [] });
+    expect(t.step('s', step({ words: 'The page is open: http://127.0.0.1:4317/ux/booking?t=abc' }), 'r2')).toBeNull(); // they are on it
     expect(t.step('s', step({ event: 'PreToolUse', tool: 'mcp__plugin_illuminate_illuminate__illuminate_submit', toolId: 'x', what: 'submit' }), 'r2')).toBeNull();
   });
 });

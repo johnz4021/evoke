@@ -93,6 +93,8 @@ export function createUx(d: UxDeps) {
   /** One change at a time in the whole project: the agent is one, and Undo has to know whose files are whose. */
   let working: string | null = null;
   let aside = 0;
+  /** The planned screens being drawn right now, by step: the latest drawing asked for, the only one that is kept. */
+  const drawing = new Map<string, object>();
 
   const saved = (stored: StoredMap) => stored.ux ?? { steps: [], edits: [] };
   const need = (mapId: string): StoredMap => {
@@ -112,7 +114,8 @@ export function createUx(d: UxDeps) {
 
   function state(stored: StoredMap): UxState {
     const flow = flowOf(stored.map);
-    const { flow: planned, steps } = withPlan(flow, saved(stored).steps);
+    // A drawing left over from an earlier run isn't being made any more.
+    const { flow: planned, steps } = withPlan(flow, saved(stored).steps.map((s) => (s.kind === 'add' && s.drawn === 'working' && !drawing.has(s.id) ? { ...s, drawn: 'failed' as const } : s)));
     return {
       flow, planned, steps, lines: planLines(flow, steps),
       edits: saved(stored).edits.map((e) => {
@@ -379,6 +382,8 @@ export function createUx(d: UxDeps) {
       d.store.save(next);
       d.publish(next);
       tell(mapId);
+      // Built before its drawing was done, a planned screen comes back without one.
+      for (const s of next.ux!.steps) if (s.kind === 'add' && !s.drawing && !drawing.has(s.id)) void draw(mapId, s.id);
     },
 
     /** Add a step to the plan for the flow. */
@@ -443,12 +448,14 @@ export function createUx(d: UxDeps) {
 
   /** A rough drawing of a planned screen, from what was said about it and the screens beside it. */
   async function draw(mapId: string, id: string) {
+    const mark = {};
     const set = (what: { drawing?: DrawnElement[]; drawn?: 'working' | 'failed' }) => {
-      if (d.store.get(mapId)?.ux?.steps.some((s) => s.id === id)) change(mapId, (s) => ({ steps: s.steps.map((x) => (x.id === id && x.kind === 'add' ? { ...x, drawn: undefined, ...what } : x)) }));
+      if (drawing.get(id) === mark && d.store.get(mapId)?.ux?.steps.some((s) => s.id === id)) change(mapId, (s) => ({ steps: s.steps.map((x) => (x.id === id && x.kind === 'add' ? { ...x, drawn: undefined, ...what } : x)) }));
     };
     const stored = need(mapId);
     const step = saved(stored).steps.find((s) => s.id === id);
     if (step?.kind !== 'add') return;
+    drawing.set(id, mark);
     set({ drawn: 'working' });
     aside++;
     try {
@@ -464,6 +471,7 @@ export function createUx(d: UxDeps) {
       set({ drawn: 'failed' });
     } finally {
       aside--;
+      if (drawing.get(id) === mark) drawing.delete(id);
     }
   }
 }

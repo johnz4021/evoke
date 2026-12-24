@@ -8,6 +8,8 @@ import type { Step } from './steps';
 
 /** Tool calls that aren't work to show: illuminate's own (they wait on purpose), and questions the map already shows. */
 const NOT_WORK = /illuminate|^AskUserQuestion$|^request_user_input$/;
+/** A link to one of illuminate's pages. */
+const OWN_ADDRESS = /http:\/\/127\.0\.0\.1:\d+\/\S*\?t=/;
 /** Tools that start a helper; the helper itself is followed by its own start and stop. */
 const HELPER = /^(Agent|Task|spawn_agent)$/;
 
@@ -44,7 +46,8 @@ function tracker() {
     now: (): Now => ({ ...(words ? { words } : {}), running: [...running.values(), ...helpers.values(), ...left] }),
     step(s: Step, at: number) {
       // Its latest words as of this step: none when that line was about illuminate, or was there before the work came.
-      if (!s.agent) words = s.words === stale ? '' : s.words;
+      // Nor when it hands over the page's address: whoever reads this is on that page.
+      if (!s.agent) words = s.words === stale || OWN_ADDRESS.test(s.words) ? '' : s.words;
       switch (s.event) {
         case 'PreToolUse':
           if (s.agent || NOT_WORK.test(s.tool)) return;

@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, FIX_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, DRAWING_SCHEMA, FIX_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
 import type { RealScreensOptions } from '../src/real-screens';
 import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from './booking';
@@ -279,6 +279,24 @@ describe('changing the flow', () => {
     expect(existsSync(join(root, `src/screens/${added}.jsx`))).toBe(false);
     expect(m.ux.steps).toHaveLength(2);
     expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
+  });
+
+  it('draws a planned screen again when Undo brings it back without its drawing', async () => {
+    const base = bookingAgent(root, { asked });
+    let late: (() => void) | null = null;
+    const id = await design(async (req) => {
+      if (req.schema === DRAWING_SCHEMA && !late) await new Promise<void>((r) => { late = r; });
+      return base(req);
+    });
+    await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
+    await ux(id, 'build');
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.ux.steps.length && quiet(x));
+    // The first drawing arrives with its step already built: there is nothing to put it on.
+    late!();
+    await new Promise((r) => setTimeout(r, 100));
+    await ux(id, 'undo', { edit: m.ux.edits[0].id });
+    m = await until(id, (x) => x.ux.steps[0]?.drawing);
+    expect(m.ux.steps[0].drawn).toBeUndefined();
   });
 
   it('pictures a new screen from the code just built, without waiting for the next look at the files', async () => {
