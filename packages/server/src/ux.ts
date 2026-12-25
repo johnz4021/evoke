@@ -1,25 +1,28 @@
-// A map made for design work (`meta.ux`): its page shows the app as its flow of real screens, and the person changes
-// it there. Two kinds of change, at two paces:
-// - on a screen ("make this say Reserve"): built straight away, in the order asked, each with an undo;
+// A map made for design work (`meta.ux`): its page shows the app as its flow of screens, drawn from its code
+// (drawings.ts), and the person changes it there. Two kinds of change, at two paces:
+// - on a screen ("make this say Reserve"): drawn first, so they see it within seconds, then built straight away, in the
+//   order asked, each with an undo;
 // - to the flow (add a screen, move one, take one out): a plan laid over the flow (flow.ts) until they press Build,
 //   since moving one screen can break the ones around it.
-// The pictures follow the code by themselves (live.ts). The flow follows it too: after a change, citations that only
+// Drawings are brought up to the code with every change made here, and say so when the code changed elsewhere. Where the
+// person chose to see the running app, its pictures follow the code by themselves (live.ts). The flow follows it too: after a change, citations that only
 // got new words are moved by code (reanchor.ts), and the agent redraws the flow only when that isn't enough or a
 // planned change was built. The map always shows the app as it is now: no proposals, no before and after.
 import * as crypto from 'node:crypto';
 import { check, createRepoReader, parseMap, readCapture, type CodeMap } from '@illuminate/core';
+import { drawChangePrompt, drawPlannedPrompt } from './drawing-prompts';
+import type { Drawings, DrawingSet, DrawingsState, Sketch } from './drawings';
 import { AgentStopped, type Agent } from './agent';
 import { applyFix, proposeFix } from './fixes';
-import { addStep, flowOf, planLines, withPlan, type DrawnElement, type Flow, type FlowStep } from './flow';
+import { addStep, flowOf, planLines, withPlan, type Flow, type FlowStep } from './flow';
 import type { Live, LiveState } from './live';
 import { applyPatch } from './maker';
 import { patchRepairPrompt } from './prompts';
 import { reanchor } from './reanchor';
-import { screenBoxes } from './real-screens';
-import { CHANGE_REPORT_SCHEMA, DRAWING_SCHEMA, FIX_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, RawChangeReport, RawDrawing, RawFix, RawLook } from './schemas';
+import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawLook } from './schemas';
 import type { StoredMap } from './store';
 import { heldThen, rememberTree, takeBack, writtenSince, type Stood, type Written } from './takeback';
-import { buildPrompt, drawPrompt, editPrompt, lookPrompt, pointedAt, redrawPrompt, type PointedAt } from './ux-prompts';
+import { buildPrompt, editPrompt, lookPrompt, pointedAt, redrawPrompt, type PointedAt } from './ux-prompts';
 
 /** Something the person had changed on this page, oldest first. */
 export type UxEdit = {
@@ -39,6 +42,8 @@ export type UxEdit = {
   ms?: number;
   /** The screen's picture before, to compare with. */
   before?: string;
+  /** The same, where it is a drawing: its name (drawings.ts), known until illuminate stops. */
+  drawnBefore?: string;
 };
 export type FlowLook = { state: 'working' | 'done' | 'failed'; text: string; notes: { screen: string; text: string }[] };
 export type UxState = {
@@ -52,6 +57,10 @@ export type UxState = {
   /** What the plan would break, once asked. Forgotten when the plan changes. */
   look: FlowLook | null;
   live: LiveState;
+  /** The screens as they are drawn; null before the first one is. */
+  drawings: DrawingsState | null;
+  /** The planned screens' drawings, by their step. */
+  sketches: Record<string, string>;
 };
 
 /** A request that can't be done, and the HTTP status that says so. */
@@ -72,6 +81,7 @@ export type UxDeps = {
   edits: boolean;
   store: { get(id: string): StoredMap | null; save(m: StoredMap): void };
   live: Live;
+  drawings: Drawings;
   publish: (m: StoredMap) => void;
   tell: (mapId: string, state: UxState) => void;
   /** Whether other work is under way on this map (a question, its first drawing). */
@@ -79,14 +89,14 @@ export type UxDeps = {
   /** Starts and ends the job the page shows, with its Stop, its permission prompts and what the agent is on. */
   begin: (mapId: string, question: string, then: Stood | null) => { signal: AbortSignal; onProgress: NonNullable<Parameters<Agent>[0]['onProgress']>; said: () => string[]; status: (text: string) => void };
   end: (mapId: string, question: string, r: { error?: string; /** More work for the agent follows straight away. */ more: boolean }) => void;
-  /** Pictures the screens that have none (new ones). */
-  picture: (mapId: string, session: string | null) => boolean;
+  /** Draws or pictures the screens that have nothing to show (new ones). */
+  picture: (mapId: string, session: string | null, /** Drawn before, but not as they are now. */ again: readonly string[]) => boolean;
   errorText: (err: unknown, signal: AbortSignal) => string;
 };
 
 export function createUx(d: UxDeps) {
   /** What undoing each change needs. Memory only, like a fix's: after a restart, git is the way back. */
-  const memory = new Map<string, { written: Written[]; map: CodeMap; steps: FlowStep[] }>();
+  const memory = new Map<string, { written: Written[]; map: CodeMap; steps: FlowStep[]; drawings: DrawingSet | null }>();
   /** The changes this server knows it has to make or is making; one left over from an earlier run was never finished. */
   const mine = new Set<string>();
   const looks = new Map<string, FlowLook>();
@@ -124,6 +134,11 @@ export function createUx(d: UxDeps) {
       }),
       look: looks.get(stored.meta.id) ?? null,
       live: d.live.of(stored.meta.id),
+      drawings: d.drawings.state(stored.meta.id),
+      sketches: Object.fromEntries(steps.flatMap((s) => {
+        const v = s.kind === 'add' && s.drawing ? d.drawings.name(stored.meta.id, s.drawing) : null;
+        return v ? [[s.id, v]] : [];
+      })),
     };
   }
   const tell = (mapId: string) => {
@@ -148,28 +163,31 @@ export function createUx(d: UxDeps) {
     if (stored) d.store.save({ ...stored, meta: { ...stored.meta, cost: stored.meta.cost + (cost ?? 0), explainerSession: session ?? stored.meta.explainerSession, updatedAt: new Date().toISOString() } });
   };
 
+  /** Whether the page shows the running app rather than drawings. */
+  const shown = (stored: StoredMap) => stored.map.nodes.some((n) => n.screen?.kind === 'capture');
+
   type Job = ReturnType<UxDeps['begin']>;
   /** Asks for the change and has it made: by the agent itself, or from what it wrote down. Returns what it says it did. */
-  async function make(mapId: string, prompt: string, label: string, session: string | null, job: Job): Promise<{ reply: string; session: string | null }> {
+  async function make(mapId: string, prompt: string, label: string, session: string | null, job: Job): Promise<{ reply: string; session: string | null; drawings?: RawDrawings }> {
     const ask = async (text: string, resume: string | null) => {
-      const r = await d.agent({ prompt: text, label, schema: d.edits ? CHANGE_REPORT_SCHEMA : FIX_SCHEMA, cwd: d.root, resume, model: d.model, edits: d.edits, onProgress: job.onProgress, said: job.said, signal: job.signal });
+      const r = await d.agent({ prompt: text, label, schema: d.edits ? DESIGN_REPORT_SCHEMA : DESIGN_FIX_SCHEMA, cwd: d.root, resume, model: d.model, edits: d.edits, onProgress: job.onProgress, said: job.said, signal: job.signal });
       spend(mapId, r.cost, r.sessionId);
       return r;
     };
     let res = await ask(prompt, session);
     if (d.edits) {
-      const raw = RawChangeReport.safeParse(res.output);
-      return { reply: raw.success ? raw.data.concept : 'Done.', session: res.sessionId };
+      const raw = RawDesignReport.safeParse(res.output);
+      return { reply: raw.success ? raw.data.concept : 'Done.', session: res.sessionId, drawings: raw.data?.drawings };
     }
     for (let attempt = 0; ; attempt++) {
-      const raw = RawFix.safeParse(res.output);
+      const raw = RawDesignFix.safeParse(res.output);
       let problems: string[];
       if (raw.success) {
         // It answered a question, or says why it didn't: nothing to make.
         if (!raw.data.edits.length && !raw.data.creates.length) return { reply: raw.data.summary, session: res.sessionId };
         const fix = proposeFix(d.root, need(mapId).map, { ...raw.data, connects: undefined });
         const made = fix.ok ? applyFix(d.root, fix.proposal) : fix;
-        if (made.ok) return { reply: raw.data.summary, session: res.sessionId };
+        if (made.ok) return { reply: raw.data.summary, session: res.sessionId, drawings: raw.data.drawings };
         problems = made.problems;
       } else problems = raw.error.issues.slice(0, 6).map((i) => `${i.path.join('.')}: ${i.message}`);
       if (attempt) throw new Error(`The change couldn't be made: ${problems.join('; ')}`);
@@ -247,16 +265,22 @@ export function createUx(d: UxDeps) {
     const steps = edit.kind === 'build' ? withPlan(flowOf(stored.map), saved(stored).steps).steps : [];
     const node = stored.map.nodes.find((n) => n.id === edit.box);
     const shot = node?.screen?.kind === 'capture' ? node.screen.capture : undefined;
-    setEdit(mapId, edit.id, { status: 'working', ...(shot ? { before: shot } : {}) });
+    /** Shown as a drawing: the change is drawn first. */
+    const drawn = node && !shot && d.drawings.has(mapId, node.id) ? node : null;
+    const had = d.drawings.keep(mapId);
+    const fresh = Object.entries(d.drawings.state(mapId)?.screens ?? {}).filter(([, s]) => !s.stale).map(([id]) => id);
+    const drawnBefore = drawn ? d.drawings.state(mapId)?.screens[drawn.id]?.v : undefined;
+    setEdit(mapId, edit.id, { status: 'working', ...(shot ? { before: shot } : {}), ...(drawnBefore ? { drawnBefore } : {}) });
     const label = edit.kind === 'build' ? 'Building the change to the flow' : `${edit.name}: ${edit.said}`;
     const job = d.begin(mapId, label, then);
     const began = Date.now();
     let error: string | undefined;
     let session = sessionOf(stored);
+    let again: string[] = [];
     /** Keeps what Undo needs, and says which files were written. */
     const wrote = (): Written[] => {
       const written = then ? writtenSince(d.root, then) : [];
-      if (written.length) memory.set(edit.id, { written, map: stored.map, steps: saved(stored).steps });
+      if (written.length) memory.set(edit.id, { written, map: stored.map, steps: saved(stored).steps, drawings: had });
       return written;
     };
     try {
@@ -264,13 +288,28 @@ export function createUx(d: UxDeps) {
       if (edit.kind === 'build') {
         const flow = flowOf(stored.map);
         const look = looks.get(mapId);
-        prompt = buildPrompt({ map: stored.map, flow, planned: withPlan(flow, steps).flow, steps, edits: d.edits, found: look?.state === 'done' ? [look.text, ...look.notes.map((n) => n.text)].join(' ') : null });
+        prompt = buildPrompt({ map: stored.map, flow, planned: withPlan(flow, steps).flow, steps, edits: d.edits, found: look?.state === 'done' ? [look.text, ...look.notes.map((n) => n.text)].join(' ') : null, drawn: !!had && !shown(stored) });
       } else {
         if (!node) throw new Error('That screen isn\'t in the flow any more.');
         const got = shot ? readCapture(d.root, shot) : null;
         const address = got?.ok && got.capture.source.kind === 'app' ? got.capture.source.path : null;
         const earlier = saved(stored).edits.filter((e) => e.status === 'done').slice(-6).map((e) => `on "${e.name}"${e.on ? `, ${pointedAt(e.on)}` : ''}: "${e.said}"`);
-        prompt = editPrompt({ screen: node, address, on: edit.on ?? null, said: edit.said, edits: d.edits, earlier });
+        let drew = false;
+        if (drawn && had) {
+          job.status('Drawing the change');
+          try {
+            const r = await d.agent({ prompt: drawChangePrompt({ screen: drawn, on: edit.on ? pointedAt(edit.on) : null, said: edit.said, set: had }), label: `Drawing the change first: ${label}`, schema: DRAWINGS_SCHEMA, cwd: d.root, resume: session, model: d.model, onProgress: job.onProgress, signal: job.signal });
+            spend(mapId, r.cost, r.sessionId);
+            session = r.sessionId ?? session;
+            const raw = RawDrawings.safeParse(r.output);
+            drew = raw.success && d.drawings.draft(mapId, drawn.id, raw.data);
+          } catch (err) {
+            // Seeing it first is a help, not a condition: it is built either way, unless they stopped it.
+            if (job.signal.aborted || err instanceof AgentStopped || (err as { unheard?: boolean })?.unheard) throw err;
+          }
+          job.status(drew ? 'Building it as drawn' : 'Building it');
+        }
+        prompt = editPrompt({ screen: node, address, on: edit.on ?? null, said: edit.said, edits: d.edits, earlier, drawn: drawn ? (drew ? 'change' : 'screen') : null });
       }
       const made = await make(mapId, prompt, label, session, job);
       session = made.session;
@@ -283,22 +322,25 @@ export function createUx(d: UxDeps) {
           return false;
         });
         wrote();
+        again = d.drawings.settle(mapId, { fresh, raw: made.drawings, changed: drawn?.id, built: Object.fromEntries(steps.flatMap((s) => (s.kind === 'add' && s.drawing ? [[s.screen, s.drawing]] : []))) });
         if (steps.length && followed) setSteps(mapId, []);
         else if (!followed) reply += '\n\nThe flow here couldn\'t be brought up to date with it.';
       }
+      // Outside git nothing says what was written; the drawing is then all there is to go by.
+      else if (!then && made.drawings) d.drawings.settle(mapId, { fresh, raw: made.drawings, built: {} });
+      if (drawn) d.drawings.undraft(mapId, drawn.id);
       setEdit(mapId, edit.id, { status: 'done', reply, ms: Date.now() - began });
     } catch (err) {
       const written = wrote();
+      if (drawn) d.drawings.undraft(mapId, drawn.id);
       error = d.errorText(err, job.signal);
       setEdit(mapId, edit.id, { status: 'failed', reply: `${error}${written.length ? ' What was already changed is still in your code; Undo takes it back.' : ''}`, files: written.map((w) => w.file), ms: Date.now() - began });
     }
     mine.delete(edit.id);
     working = null;
     const next = queue.some((q) => q.mapId === mapId || !d.taken(q.mapId));
-    const latest = d.store.get(mapId);
-    const bare = !!latest && screenBoxes(latest.map).length > 0;
     // New screens are pictured before the job is said to be done, so an agent waiting for what comes next gets that.
-    const picturing = !error && !next && bare && d.picture(mapId, session);
+    const picturing = !error && !next && d.picture(mapId, session, again);
     d.end(mapId, label, { ...(error ? { error } : {}), more: next || picturing });
     tell(mapId);
     pump();
@@ -375,6 +417,7 @@ export function createUx(d: UxDeps) {
       if (!back.ok) throw new UxError(409, `It couldn't be undone: ${back.problems.join('; ')}.`);
       memory.delete(id);
       looks.delete(mapId);
+      d.drawings.restore(mapId, m.drawings);
       // The screens keep the pictures they have (live.ts takes them again), and one that comes back gets its last one.
       const had = new Map(stored.map.nodes.map((n) => [n.id, n.screen]));
       const map: CodeMap = { ...m.map, nodes: m.map.nodes.map((n) => (had.get(n.id) ? { ...n, screen: had.get(n.id) } : n)) };
@@ -410,7 +453,7 @@ export function createUx(d: UxDeps) {
       const step = saved(need(mapId)).steps.find((s) => s.id === id);
       if (step?.kind !== 'add') throw new UxError(404, 'That screen isn\'t planned any more.');
       setSteps(mapId, saved(need(mapId)).steps.map((s) => (s.id === id && s.kind === 'add' ? { ...s, name: short(body.name, 60) || s.name, about: short(body.about, 1000), drawing: undefined } : s)));
-      void draw(mapId, id);
+      void draw(mapId, id, step.drawing);
     },
     /** Take a step out of the plan (and what only made sense with it), or all of it. */
     unstep(mapId: string, id: string | null) {
@@ -446,10 +489,10 @@ export function createUx(d: UxDeps) {
     },
   };
 
-  /** A rough drawing of a planned screen, from what was said about it and the screens beside it. */
-  async function draw(mapId: string, id: string) {
+  /** Draws a planned screen as it would look in the app, from what was said about it and the screens beside it. */
+  async function draw(mapId: string, id: string, now?: Sketch) {
     const mark = {};
-    const set = (what: { drawing?: DrawnElement[]; drawn?: 'working' | 'failed' }) => {
+    const set = (what: { drawing?: Sketch; drawn?: 'working' | 'failed' }) => {
       if (drawing.get(id) === mark && d.store.get(mapId)?.ux?.steps.some((s) => s.id === id)) change(mapId, (s) => ({ steps: s.steps.map((x) => (x.id === id && x.kind === 'add' ? { ...x, drawn: undefined, ...what } : x)) }));
     };
     const stored = need(mapId);
@@ -461,12 +504,13 @@ export function createUx(d: UxDeps) {
     try {
       const beside = [step.after, step.before].flatMap((b) => {
         const n = stored.map.nodes.find((x) => x.id === b);
-        const got = n?.screen?.capture ? readCapture(d.root, n.screen.capture) : null;
-        return n ? [{ name: n.name, shows: got?.ok ? got.capture.elements.map((e) => e.text) : [] }] : [];
+        return n ? [{ id: n.id, name: n.name }] : [];
       });
-      const r = await d.agent({ prompt: drawPrompt(step, beside), label: `A rough drawing of "${step.name}"`, schema: DRAWING_SCHEMA, cwd: d.root, resume: null, model: d.model, tools: [] });
+      const look = d.drawings.keep(mapId);
+      const r = await d.agent({ prompt: drawPlannedPrompt({ id: step.screen, name: step.name, about: step.about, set: look, beside, now }), label: `Drawing "${step.name}"`, schema: DRAWINGS_SCHEMA, cwd: d.root, resume: null, model: d.model, ...(look ? { tools: [] } : {}) });
       spend(mapId, r.cost, null);
-      set({ drawing: RawDrawing.parse(r.output).elements });
+      const sketch = d.drawings.planned(mapId, step.screen, RawDrawings.parse(r.output));
+      set(sketch ? { drawing: sketch } : { drawn: 'failed' });
     } catch {
       set({ drawn: 'failed' });
     } finally {

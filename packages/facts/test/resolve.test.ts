@@ -1,6 +1,6 @@
 // Module resolution with oxc-resolver over a monorepo fixture: tsconfig paths (with `extends`), workspace packages and
 // their exports/imports maps, `.js` → `.ts`, vendor ids, planned files, and a full scan through workspace barrels.
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,6 +45,23 @@ describe('resolveSpecifier (oxc-resolver over the alias fixture)', () => {
     expect(r('apps/api/src/server.ts', '~/billing', planned)).toBe('apps/api/src/billing/index.ts');
     expect(r('apps/api/src/server.ts', './billing', planned)).toBe('apps/api/src/billing/index.ts');
     expect(r('apps/web/src/main.ts', '@shared/slugify')).toBeNull();
+  });
+
+  it('goes by a tsconfig\'s own paths when what it extends isn\'t installed', () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'illuminate-extends-')));
+    try {
+      mkdirSync(join(dir, 'src/lib'), { recursive: true });
+      writeFileSync(join(dir, 'tsconfig.json'), '{\n  // Expo\'s\n  "extends": "expo/tsconfig.base",\n  "compilerOptions": { "paths": { "@/*": ["./src/*"], }, },\n}\n');
+      writeFileSync(join(dir, 'src/lib/theme.ts'), 'export const theme = () => 1;\n');
+      writeFileSync(join(dir, 'src/app.ts'), 'import { theme } from \'@/lib/theme\';\nexport function app() { return theme(); }\n');
+      const there = fileExistsIn(dir);
+      expect(r('src/app.ts', '@/lib/theme', there)).toBe('src/lib/theme.ts');
+      expect(r('src/app.ts', './lib/theme', there)).toBe('src/lib/theme.ts');
+      expect(r('src/app.ts', 'expo-router', there)).toBe('vendor:expo-router');
+      expect(scanRepoFacts(dir)).toBeTruthy();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('scans the repo: imports, calls through workspace barrels, entries and Hono routes', () => {

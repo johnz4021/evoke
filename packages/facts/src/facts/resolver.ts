@@ -2,7 +2,7 @@
 // `extends`, package `exports`/`imports`, workspaces, `.js`→`.ts`, directory index), get-tsconfig for planned files.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createPathsMatcher, getTsconfig } from 'get-tsconfig';
+import { createPathsMatcher, getTsconfig, type TsConfigResult } from 'get-tsconfig';
 import { ResolverFactory } from 'oxc-resolver';
 import picomatch from 'picomatch';
 import YAML from 'yaml';
@@ -18,6 +18,24 @@ export function packageName(spec: string): string | null {
 
 const toPosix = (p: string) => p.split(path.sep).join('/');
 
+/** The nearest tsconfig.json by itself, without what it extends; null when it can't be read either. */
+function ownTsconfig(from: string, root: string): TsConfigResult | null {
+  for (let dir = from; dir === root || dir.startsWith(root + path.sep); dir = path.dirname(dir)) {
+    const file = path.join(dir, 'tsconfig.json');
+    if (!fs.existsSync(file)) continue;
+    try {
+      const text = fs.readFileSync(file, 'utf8')
+        .replace(/("(?:\\.|[^"\\])*")|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, '$1')
+        .replace(/("(?:\\.|[^"\\])*")|,(?=\s*[}\]])/g, '$1');
+      const { extends: _, ...config } = JSON.parse(text) as Record<string, unknown>;
+      return { path: file, config } as TsConfigResult;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
 export type RepoResolver = RepoResolverLike & { root: string };
 
 /**
@@ -29,8 +47,7 @@ export function createRepoResolver(rootIn: string): RepoResolver {
   const modules = ['node_modules'];
   const shim = linkWorkspaces(root);
   if (shim) modules.push(shim);
-  const factory = new ResolverFactory({
-    tsconfig: 'auto',
+  const options = {
     extensions: ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs', '.json', '.d.ts'],
     extensionAlias: { '.js': ['.ts', '.tsx', '.js', '.jsx'], '.jsx': ['.tsx', '.jsx'], '.mjs': ['.mts', '.mjs'], '.cjs': ['.cts', '.cjs'] },
     conditionNames: ['source', 'types', 'import', 'require', 'module', 'node', 'default'],
@@ -38,7 +55,10 @@ export function createRepoResolver(rootIn: string): RepoResolver {
     builtinModules: true,
     nodePath: false,
     modules,
-  });
+  };
+  const factory = new ResolverFactory({ tsconfig: 'auto', ...options });
+  // For files under a tsconfig that can't be read whole, usually because it extends a package that isn't installed.
+  const plain = new ResolverFactory(options);
 
   type Matcher = { match: (spec: string) => string[]; patterns: string[] };
   const matchers = new Map<string, Matcher | null>();
@@ -46,7 +66,12 @@ export function createRepoResolver(rootIn: string): RepoResolver {
   const matcherFor = (dir: string) => {
     let m = matchers.get(dir);
     if (m === undefined) {
-      const ts = getTsconfig(dir, 'tsconfig.json', tsconfigCache as never);
+      let ts;
+      try {
+        ts = getTsconfig(dir, 'tsconfig.json', tsconfigCache as never);
+      } catch {
+        ts = ownTsconfig(dir, root);
+      }
       const match = ts && ts.path.startsWith(root + path.sep) ? createPathsMatcher(ts) : null;
       m = match ? { match, patterns: Object.keys(ts?.config.compilerOptions?.paths ?? {}) } : null;
       matchers.set(dir, m);
@@ -70,6 +95,7 @@ export function createRepoResolver(rootIn: string): RepoResolver {
       let r;
       try {
         r = factory.resolveFileSync(path.join(root, fromFile), spec);
+        if (r.error) r = plain.resolveFileSync(path.join(root, fromFile), spec);
       } catch {
         return null;
       }

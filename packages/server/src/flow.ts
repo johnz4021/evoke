@@ -2,7 +2,8 @@
 // to change in it. A plan is a list of steps (add a screen, move one, take one out), kept apart from the map: the map
 // always shows the app as its code is, and the steps are laid over it here, by code, each time. They stay a plan until
 // the person presses Build.
-import type { CodeMap, Screen } from '@illuminate/core';
+import type { CodeMap } from '@illuminate/core';
+import type { Sketch } from './drawings';
 
 export type FlowScreen = {
   id: string;
@@ -19,9 +20,8 @@ export type Flow = { screens: FlowScreen[]; arrows: FlowArrow[] };
 
 /** Between which two screens something goes: after one, before the other; at the start or the end one is missing. */
 export type Place = { after: string | null; before: string | null };
-export type DrawnElement = NonNullable<Screen['elements']>[number];
 export type FlowStep =
-  | ({ id: string; kind: 'add'; /** The new screen's id, which it keeps once it's built. */ screen: string; name: string; about: string; /** A rough drawing of it, once there is one. */ drawing?: DrawnElement[]; drawn?: 'working' | 'failed' } & Place)
+  | ({ id: string; kind: 'add'; /** The new screen's id, which it keeps once it's built. */ screen: string; name: string; about: string; /** How it would look, once it is drawn. */ drawing?: Sketch; drawn?: 'working' | 'failed' } & Place)
   | ({ id: string; kind: 'move'; screen: string } & Place)
   | { id: string; kind: 'remove'; screen: string };
 

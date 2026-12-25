@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, DRAWING_SCHEMA, FIX_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
 import type { RealScreensOptions } from '../src/real-screens';
 import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from './booking';
@@ -97,7 +97,8 @@ async function design(agent: Agent = bookingAgent(root, { asked }), agentEdits =
   server = await startServer({ root, agent, agentEdits, screenTools: tools(taken), live: { every, notice: 0 } });
   const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
   await connect(`&m=${body.id}&ux=1`);
-  await until(body.id, (m) => m.map);
+  // Its screens are drawn first; then they ask for the running app.
+  await until(body.id, (m) => m.map && m.pictures?.state === 'available');
   await call('POST', `/api/maps/${body.id}/pictures`, { real: true });
   await until(body.id, (m) => m.ux.flow.screens.every((s: any) => m.report.screens[s.id]) && quiet(m));
   return body.id;
@@ -162,7 +163,7 @@ describe('changing something on a screen', () => {
     let m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && (await words(x, 'time'))?.includes('Choose a slot'));
     expect(m.ux.edits[0]).toMatchObject({ name: 'Pick a time', files: ['src/screens/time.jsx'], undoable: true });
     expect(m.ux.edits[0].before).toBeTruthy();
-    const prompt = asked.find((r) => r.schema === CHANGE_REPORT_SCHEMA)!.prompt;
+    const prompt = asked.find((r) => r.schema === DESIGN_REPORT_SCHEMA)!.prompt;
     expect(prompt).toContain('They clicked the heading “Pick a time”');
     expect(prompt).toContain('at /time in the app');
     expect(m.report.summary.unconfirmed).toBe(0);
@@ -220,7 +221,7 @@ describe('changing something on a screen', () => {
     let tries = 0;
     const base = bookingAgent(root, { asked });
     const agent: Agent = async (req) => {
-      if (req.schema !== FIX_SCHEMA) return base(req);
+      if (req.schema !== DESIGN_FIX_SCHEMA) return base(req);
       asked.push(req);
       const find = ++tries === 1 ? 'not in the file' : 'Finish booking';
       return { output: { summary: 'The button says Reserve.', edits: [{ file: 'src/screens/details.jsx', find, replace: 'Reserve' }], creates: [] }, sessionId: 's', cost: 0 };
@@ -236,7 +237,7 @@ describe('changing something on a screen', () => {
   it('that stops half way says so, and what was written can still be undone', async () => {
     const base = bookingAgent(root, { asked });
     const agent: Agent = async (req) => {
-      if (req.schema !== CHANGE_REPORT_SCHEMA) return base(req);
+      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
       writeFileSync(join(root, 'src/half.js'), 'half');
       throw new Error('Claude ran out of room');
     };
@@ -256,7 +257,7 @@ describe('changing the flow', () => {
     await ux(id, 'step', { kind: 'move', screen: 'details', after: 'services', before: 'time' });
     let m = await until(id, (x) => x.ux.steps[0]?.drawing);
     const added = m.ux.steps[0].screen;
-    expect(m.ux.steps[0].drawing[0]).toEqual({ kind: 'heading', text: 'Bring a friend' });
+    expect(m.ux.steps[0].drawing.html).toContain('<h1>Bring a friend</h1>');
     expect(m.ux.lines).toEqual(['Add "Bring a friend" between "Pick a time" and "Your details"', 'Move "Your details" between "Choose a service" and "Pick a time"']);
     expect(code('src/flow.js')).not.toContain(added);
     expect(m.ux.flow.screens.map((s: any) => s.id)).not.toContain(added);
@@ -285,7 +286,7 @@ describe('changing the flow', () => {
     const base = bookingAgent(root, { asked });
     let late: (() => void) | null = null;
     const id = await design(async (req) => {
-      if (req.schema === DRAWING_SCHEMA && !late) await new Promise<void>((r) => { late = r; });
+      if (req.schema === DRAWINGS_SCHEMA && req.prompt.includes('It isn\'t built') && !late) await new Promise<void>((r) => { late = r; });
       return base(req);
     });
     await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
@@ -325,5 +326,124 @@ describe('changing the flow', () => {
     expect((await ux(id, 'step', { kind: 'add', name: '', after: 'time' })).status).toBe(400);
     expect((await ux(id, 'step', { kind: 'add', name: 'X', after: 'booked', before: 'services' })).status).toBe(409);
     expect((await get(id)).ux.steps).toEqual([]);
+  });
+});
+
+describe('screens drawn from the code', () => {
+  /** A design page as it opens: nothing is run. */
+  async function drawn(agent: Agent = bookingAgent(root, { asked }), agentEdits = true): Promise<string> {
+    server = await startServer({ root, agent, agentEdits, screenTools: { ...tools(taken), find: () => ({ ok: false, reason: 'not a web app' }) } as Tools, live: { every: 20, notice: 0 } });
+    const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
+    await connect(`&m=${body.id}&ux=1`);
+    await until(body.id, (m) => still(m) && Object.keys(m.ux.drawings?.screens ?? {}).length === 5);
+    return body.id;
+  }
+  const still = (m: any) => m.map && !m.job && !m.pictures;
+  const page = async (v: string) => {
+    const r = await fetch(`${server!.url}/api/drawings/${v}?t=${server!.token}`);
+    return { status: r.status, rules: r.headers.get('content-security-policy') ?? '', html: await r.text() };
+  };
+  const shown = async (m: any, box: string) => (await page(m.ux.drawings.screens[box].v)).html;
+
+  it('works for an app that can\'t be run here, a few screens at a time', async () => {
+    const id = await drawn();
+    const m = await get(id);
+    expect(did(DRAWINGS_SCHEMA)).toBe(2);
+    expect(taken).toEqual([]);
+    expect(m.ux.drawings).toMatchObject({ frame: 'browser', width: 1280, height: 800 });
+    expect(await shown(m, 'details')).toContain('Finish booking');
+    for (const s of Object.values<any>(m.ux.drawings.screens)) expect(s).toMatchObject({ stale: false, notFound: [] });
+    // Kept beside the map, so opening it again draws nothing.
+    expect(existsSync(join(root, `.illuminate/drawings/${id}.json`))).toBe(true);
+  });
+
+  it('are served so nothing in them can run, and only with the token', async () => {
+    const id = await drawn();
+    const { v } = (await get(id)).ux.drawings.screens.details;
+    const { rules } = await page(v);
+    expect(rules).toContain('default-src \'none\'');
+    expect(rules).toContain('sandbox allow-same-origin');
+    expect(rules).not.toContain('script');
+    expect((await fetch(`${server!.url}/api/drawings/${v}`)).status).toBe(401);
+    expect((await fetch(`${server!.url}/api/repo-asset?file=src/main.jsx&t=${server!.token}`)).status).toBe(404);
+  });
+
+  it('show a change before it is built, then what was built, and go back with Undo', async () => {
+    const base = bookingAgent(root, { asked });
+    let build: (() => void) | null = null;
+    const id = await drawn(async (req) => {
+      if (req.schema === DESIGN_REPORT_SCHEMA) await new Promise<void>((r) => { build = r; });
+      return base(req);
+    });
+    const was = (await get(id)).ux.drawings.screens;
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    let m = await until(id, (x) => x.ux.drawings.drafts.details && build);
+    expect((await page(m.ux.drawings.drafts.details)).html).toContain('>Reserve<');
+    expect(code('src/screens/details.jsx')).toContain('Finish booking');
+    build!();
+    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
+    expect(code('src/screens/details.jsx')).toContain('Reserve');
+    expect(m.ux.drawings.drafts).toEqual({});
+    expect(await shown(m, 'details')).toContain('>Reserve<');
+    expect(m.ux.edits[0].drawnBefore).toBe(was.details.v);
+    for (const s of Object.values<any>(m.ux.drawings.screens)) expect(s).toMatchObject({ stale: false, notFound: [] });
+    await ux(id, 'undo', { edit: m.ux.edits[0].id });
+    m = await get(id);
+    expect(m.ux.drawings.screens).toEqual(was);
+  });
+
+  it('take the change back when it couldn\'t be built', async () => {
+    const base = bookingAgent(root, { asked });
+    const id = await drawn(async (req) => {
+      if (req.schema === DESIGN_REPORT_SCHEMA) throw new Error('Claude ran out of room');
+      return base(req);
+    });
+    const was = (await get(id)).ux.drawings;
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'failed' && !x.job);
+    expect(m.ux.drawings).toEqual(was);
+  });
+
+  it('are drawn again when nothing usable was drawn for a change', async () => {
+    const base = bookingAgent(root, { asked });
+    const id = await drawn(async (req) => {
+      const r = await base(req);
+      return req.schema === DRAWINGS_SCHEMA && req.prompt.includes('First draw it') ? { ...r, output: { screens: [] } } : r;
+    });
+    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    const m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && still(x) && (await shown(x, 'details')).includes('>Reserve<'));
+    expect(m.ux.drawings.screens.details.stale).toBe(false);
+  });
+
+  it('say so when their code is changed elsewhere, and are drawn again when asked', async () => {
+    const id = await drawn();
+    writeFileSync(join(root, 'src/screens/details.jsx'), code('src/screens/details.jsx').replace('Finish booking', 'Save my seat'));
+    await waitFor(async () => events.some((e) => e.type === 'ux' && (e as any).ux.drawings?.screens.details.stale));
+    expect((await get(id)).ux.drawings.screens.services.stale).toBe(false);
+    expect((await call('POST', `/api/maps/${id}/pictures`, { real: false })).status).toBe(202);
+    const m = await until(id, (x) => still(x) && !x.ux.drawings.screens.details.stale);
+    expect(await shown(m, 'details')).toContain('Save my seat');
+  });
+
+  it('keep the drawing of a planned screen once it is built', async () => {
+    const id = await drawn();
+    await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
+    let m = await until(id, (x) => Object.keys(x.ux.sketches).length);
+    const added = m.ux.steps[0].screen;
+    expect((await page(Object.values<string>(m.ux.sketches)[0]!)).html).toContain('<h1>Bring a friend</h1>');
+    await ux(id, 'build');
+    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
+    expect(asked.find((r) => r.schema === DESIGN_REPORT_SCHEMA)!.prompt).toContain('<h1>Bring a friend</h1>');
+    expect(await shown(m, added)).toContain('<h1>Bring a friend</h1>');
+  });
+
+  it('name words that aren\'t in the code, after asking once for them to be put right', async () => {
+    const base = bookingAgent(root, { asked });
+    const id = await drawn(async (req) => {
+      const r = await base(req);
+      return req.schema === DRAWINGS_SCHEMA ? { ...r, output: JSON.parse(JSON.stringify(r.output).replace('Finish booking', 'Complete purchase')) } : r;
+    });
+    expect((await get(id)).ux.drawings.screens.details.notFound).toEqual(['Complete purchase']);
+    expect(asked.filter((r) => r.schema === DRAWINGS_SCHEMA && r.prompt.includes('Complete purchase'))).toHaveLength(1);
   });
 });

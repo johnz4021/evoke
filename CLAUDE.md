@@ -565,13 +565,25 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   packages, a fixture per screen, and no help with data. Expo apps get wireframes for now.
 - **The design page** (`illuminate_ux`, `/illuminate:ux`, `illume ux "<part>"`; on branch `ux`, an experiment for people
   who do their own UX with agents): a page of its own (`/ux/<id>`, `ux.tsx` and `ux-*` in the viewer) where the app's
-  flow is made of its real screens, changed there, and the pictures follow the code. The map behind it is an ordinary
+  flow is made of its screens, drawn from the code and changed there. The map behind it is an ordinary
   journey of screens only, marked `meta.ux` and checked like any other (Open as a map shows it).
   - *Two paces* (`server/src/ux.ts`): a change on a screen ("make this say Reserve") is built straight away, one at a
     time across the project, in the order asked, with an Undo; changes to the flow (add, move or take out a screen,
     `flow.ts`) are a plan laid over the flow until Build, since moving one screen can break its neighbours. What would
-    this break? asks the agent about the plan and changes nothing. A planned screen gets a rough drawing.
-  - *Live screens* (`live.ts`): while a page is open the private copy of the app (Real screens) stays running. The
+    this break? asks the agent about the plan and changes nothing. A planned screen is drawn as it would look.
+  - *Drawn screens* (`core/src/drawing.ts`, `server/src/drawings.ts`, `drawing-prompts.ts`, `drawn.tsx` and `drawn-parts.ts`
+    in the viewer): at first only a running Next.js or Vite app could be shown, and anything else (a React Native app, the
+    first one it was tried on) got the yellow wireframes, which said nothing about how it looks. So the agent draws every
+    screen as HTML from the screen's own code, with one stylesheet for the app's look, in the frame people use it in
+    (`FRAMES`), whatever it is written in, with nothing to install or run. Kept in `.illuminate/drawings/<id>.json`, never
+    in the map. Code checks that a drawing is only a drawing (tags, no scripts, no files but the repo's pictures and
+    fonts) and looks its words up in the files it was drawn from: what isn't there goes back to the agent once, then is
+    named on the page; what the app fills in is marked `data-sample`. How it looks can't be checked, so the page says it
+    isn't a screenshot. It is shown in a frame that can't run anything (`sandbox`, and the rules it is served with).
+    A change is drawn first (`drafts`), then built, and the change's report says which other drawings look different
+    now (`settle`); a file changed elsewhere marks the drawings made from it out of date (`stale`).
+  - *Live screens* (`live.ts`): optional, for apps that can be run here (Real screens): real pictures take the drawings'
+    place. While a page is open the private copy of the app (Real screens) stays running. The
     project's files are looked over about every second, what was written is brought in, and every screen is pictured
     again, with no model: the way to each screen and its sample data are kept in `.illuminate/plans/<id>.json`. Only a
     screen that can't be reached any more is asked about, once for each state of the code. Whatever borrows the running
@@ -585,8 +597,13 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     files. `npm run preview:ux` opens it with that agent and the real app and browser. `npm run dev-plugin` builds the
     plugin running this checkout, for `claude --plugin-dir`, to try it in a real project.
   - Tried with real Claude Code on the booking app and on a copy of a Next.js chat app with a WebGL graph: 10 screens
-    found on one page, 8 pictured (the other two open only from a dot inside the graph, so they stay wireframes). A
+    found on one page, 8 pictured (the other two open only from a dot inside the graph). A
     change to a screen took 11 to 17 s, a small Build 24 to 72 s. Not tried: Codex, Windows, Linux.
+    Drawn screens were tried on copies of an Expo app and of its older SwiftUI version, neither installed or running:
+    the first screens after about 2 minutes, all of them after about 4. From the command line, a page of 9 or 10
+    screens with one change or build came to $9 to $11 by the SDK's own count. Beside the SwiftUI app in a simulator, layout, sizes and
+    colours matched; what differs is the made-up content. A change was drawn in 16 to 33 s and built within about a
+    minute; a new screen was built in under 2 and compiled. Not tried: Flutter, Android, desktop.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

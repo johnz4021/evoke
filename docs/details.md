@@ -175,9 +175,9 @@ can tie it to the code. Screenshots are saved under `.illuminate/screens/`.
 
 ## The design page (an experiment)
 
-A page for working on how an app looks and flows. It shows the part you name as a flow of the app's own screens, really
-run with made-up data. Click a screen, then anything on it, and say what should change: it is built straight away and
-the picture updates. Drag screens to reorder them, press + to add one or × to take one out: those stay a plan until you
+A page for working on how an app looks and flows. It shows the part you name as a flow of the app's own screens, drawn
+from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. Click a screen, then anything on
+it, and say what should change: the drawing changes first, then the code. Drag screens to reorder them, press + to add one or × to take one out: those stay a plan until you
 press Build, and "What would this break?" looks at the plan first. Every change has an Undo.
 
 ```
@@ -186,10 +186,14 @@ npm run dev-plugin                                           # then, in your pro
 npm run illume -- ux "booking a class" --repo <dir>          # from the command line
 ```
 
-It needs a Next.js or Vite app with its packages installed, and Chrome, Edge, Brave or Chromium. Undo needs a git repo
-with at least one commit, and is forgotten when illuminate stops. The first time, it asks before running a private copy
-of your app; your `.env` files aren't copied. Screens show made-up data, so this shows how the app looks, not whether
-its servers work. A screen illuminate can't reach (behind a click inside a drawing, say) is shown as a sketch.
+It works for any app whose code you have (React Native, SwiftUI, Flutter, Android, web, desktop), and nothing has to be
+installed or run. The screens are drawings, not screenshots, and say so. illuminate looks up every word on them in the code
+and names the ones it can't find; how a screen looks can't be checked that way. Names, dates and numbers can be made up.
+When the code of a screen is changed somewhere else, its drawing says it is out of date and can be drawn again.
+
+For a Next.js or Vite app with its packages installed (and Chrome, Edge, Brave or Chromium), it can also run a private copy
+and show the real screens instead; it asks first, and your `.env` files aren't copied. Undo needs a git repo with at least
+one commit, and is forgotten when illuminate stops.
 
 ## How it works
 

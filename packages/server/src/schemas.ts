@@ -1,7 +1,7 @@
 // What the model must return, as JSON Schema for structured output. Derived from the map format's zod schemas, so the
 // two can't drift. Output is still validated with zod (and the map with `parseMap`) after it comes back.
 import { z } from 'zod';
-import { Absence, Area, Branch, CodeMap, Edge, Evidence, Node, Page, Proposal, Screen, ScreenElement } from '@illuminate/core';
+import { Absence, Area, Branch, CodeMap, Edge, Evidence, FrameKind, Node, Page, Proposal, Screen } from '@illuminate/core';
 import { AppPlan } from './app-plan';
 
 /** Keywords some structured-output validators reject; zod and `parseMap` enforce them after the fact anyway. */
@@ -128,8 +128,38 @@ export const RawLook = z.object({
   summary: z.string().min(1).max(600),
   notes: z.array(z.object({ screen: z.string(), text: z.string().min(1).max(400) })).max(5).default([]),
 });
-/** A rough drawing of a planned screen. */
-export const RawDrawing = z.object({ elements: z.array(ScreenElement.omit({ proposed: true })).min(1).max(10) });
+/**
+ * Drawings of an app's screens (drawings.ts): the look they share, and each screen as HTML, or changes to the HTML it
+ * has. What may be in them is checked in core (drawing.ts).
+ */
+export const RawDrawings = z.object({
+  look: z
+    .object({
+      frame: FrameKind.optional(),
+      /** The whole stylesheet. */
+      css: z.string().optional(),
+      /** CSS added to the one there is. */
+      add: z.string().optional(),
+    })
+    .optional(),
+  screens: z
+    .array(
+      z.object({
+        screen: z.string().min(1),
+        html: z.string().min(1).optional(),
+        /** `all`: everywhere it is, not only in one place. */
+        edits: z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40).optional(),
+        files: z.array(z.string().min(1)).max(30).optional(),
+        light: z.boolean().optional(),
+      }),
+    )
+    .max(16)
+    .default([]),
+});
+export type RawDrawings = z.output<typeof RawDrawings>;
+/** A change built from the design page: the report or the edits any change comes back as, and what looks different now. */
+export const RawDesignReport = RawChangeReport.extend({ drawings: RawDrawings.optional() });
+export const RawDesignFix = RawFix.extend({ drawings: RawDrawings.optional() });
 
 export const MAP_SCHEMA = toSchema(WrittenMap);
 export const MAP_PATCH_SCHEMA = toSchema(RawMapPatch);
@@ -139,7 +169,9 @@ export const APP_PLAN_SCHEMA = toSchema(AppPlan);
 export const SKETCHES_SCHEMA = toSchema(RawSketches);
 export const FIX_SCHEMA = toSchema(RawFix);
 export const LOOK_SCHEMA = toSchema(RawLook);
-export const DRAWING_SCHEMA = toSchema(RawDrawing);
+export const DRAWINGS_SCHEMA = toSchema(RawDrawings);
+export const DESIGN_REPORT_SCHEMA = toSchema(RawDesignReport);
+export const DESIGN_FIX_SCHEMA = toSchema(RawDesignFix);
 
 /** The zod schema behind each output schema, to validate output that didn't come through structured output (the channel). */
 const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
@@ -151,6 +183,8 @@ const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
   [SKETCHES_SCHEMA, RawSketches],
   [FIX_SCHEMA, RawFix],
   [LOOK_SCHEMA, RawLook],
-  [DRAWING_SCHEMA, RawDrawing],
+  [DRAWINGS_SCHEMA, RawDrawings],
+  [DESIGN_REPORT_SCHEMA, RawDesignReport],
+  [DESIGN_FIX_SCHEMA, RawDesignFix],
 ]);
 export const validatorFor = (schema: Record<string, unknown>): z.ZodType | null => VALIDATORS.get(schema) ?? null;

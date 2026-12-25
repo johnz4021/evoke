@@ -1,0 +1,49 @@
+// What on a drawing can be pointed at (drawn.tsx): each button, link, field and picture whole, each piece of text, and
+// the larger parts around them that can be seen as one thing (a card, a bar: something with a background or an edge).
+export type Part = { tag: string; text: string; x: number; y: number; w: number; h: number; /** Made up: the app fills it in. */ sample?: true };
+
+/** Clicked, these are one thing, whatever they are made of. */
+const WHOLE = 'button, a, label, select, textarea, input, img, svg, [role=button], [role=link], [role=tab], [role=switch], [role=checkbox]';
+const ROLE: Record<string, string> = { button: 'button', link: 'a', tab: 'button', switch: 'button', checkbox: 'button' };
+const tidy = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+const short = (s: string) => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
+
+export function partsOf(doc: Document): Part[] {
+  const out: Part[] = [];
+  const view = doc.defaultView;
+  const page = doc.body.getBoundingClientRect();
+  if (!view) return out;
+  const add = (el: Element, tag: string, text: string) => {
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4 || !text) return;
+    out.push({ tag, text: short(text), x: r.x - page.x, y: r.y - page.y, w: r.width, h: r.height, ...(el.closest('[data-sample]') || el.querySelector('[data-sample]') ? { sample: true as const } : {}) });
+  };
+  const seen = (el: Element) => {
+    const s = view.getComputedStyle(el);
+    return (s.backgroundColor !== 'rgba(0, 0, 0, 0)' && s.backgroundColor !== 'transparent') || s.backgroundImage !== 'none' || s.boxShadow !== 'none' || (parseFloat(s.borderTopWidth) > 0 && parseFloat(s.borderLeftWidth) > 0);
+  };
+  const walk = (el: Element, depth: number) => {
+    if (el.classList.contains('ill-bar')) return;
+    if (el.matches(WHOLE)) {
+      const role = el.getAttribute('role') ?? '';
+      const tag = ROLE[role] ?? (el.tagName.toLowerCase() === 'svg' ? 'img' : el.tagName.toLowerCase());
+      const field = el as HTMLInputElement;
+      const around = tidy(el.parentElement?.textContent);
+      const says = tidy(field.value) || tidy(field.placeholder) || tidy(el.getAttribute('aria-label')) || tidy(el.getAttribute('alt')) || (el.tagName.toLowerCase() === 'svg' ? '' : tidy(el.textContent));
+      // A label holds its field: both can be meant.
+      if (tag === 'label' && el.querySelector('input, textarea, select')) for (const c of el.children) walk(c, depth + 1);
+      return add(el, tag, says || (tag === 'img' ? 'an icon' : '') || (around ? `beside “${around.slice(0, 40)}”` : 'no words'));
+    }
+    const own = [...el.childNodes].some((n) => n.nodeType === 3 && tidy(n.textContent));
+    const text = tidy(el.textContent);
+    if (own) {
+      const tag = el.tagName.toLowerCase();
+      return add(el, /^h[1-4]$/.test(tag) ? tag : 'text', text);
+    }
+    // The outermost one is the screen itself: that is what the box under it is for.
+    if (depth > 1 && text && el.children.length > 0 && seen(el)) add(el, 'part', text.slice(0, 40));
+    for (const c of el.children) walk(c, depth + 1);
+  };
+  for (const c of doc.body.children) walk(c, 1);
+  return out;
+}

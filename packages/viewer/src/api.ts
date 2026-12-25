@@ -21,6 +21,9 @@ export const screenUrl = (show: { kind: 'capture'; capture: string } | { kind: '
     ? `/api/screens/${encodeURIComponent(show.capture)}.png?t=${encodeURIComponent(token)}`
     : `/api/repo-image?file=${encodeURIComponent(show.file)}&t=${encodeURIComponent(token)}`;
 
+/** Where a drawing of a screen is served, for a frame (drawn.tsx). */
+export const drawingUrl = (v: string) => `/api/drawings/${encodeURIComponent(v)}?t=${encodeURIComponent(token)}`;
+
 export class ApiError extends Error {
   constructor(message: string, readonly problems: string[] = []) {
     super(message);

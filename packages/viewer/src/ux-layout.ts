@@ -5,8 +5,18 @@ import { layoutBranches, type Box } from './layout';
 import { cornered } from './paths';
 import type { CodeMap, Flow } from './types';
 
-/** A screen's card: its picture (the shape of a window), then its name. */
-export const CARD = { w: 272, picture: 170, h: 218 };
+/** A screen's card: its picture (the shape of what the app is used in), then its name. */
+export type Card = { w: number; picture: number; h: number };
+const NAME = 48;
+/** How wide a card is for each kind of app: a phone's is narrow and tall, so its words can still be read. */
+const WIDE = { phone: 216, tablet: 270, browser: 320, window: 320, terminal: 320 } as const;
+export function cardFor(d: { frame: keyof typeof WIDE; width: number; height: number } | null): Card {
+  if (!d) return CARD;
+  const w = WIDE[d.frame];
+  const picture = Math.round((w * d.height) / d.width);
+  return { w, picture, h: picture + NAME };
+}
+export const CARD: Card = { w: 272, picture: 170, h: 170 + NAME };
 const GAP = 148;
 /** How far outside the flow the places before the first screen and after the last one are. */
 const OUTSIDE = 64;
@@ -22,17 +32,30 @@ export type FlowLayout = {
   branches: string[];
 };
 
-export async function layoutFlow(flow: Flow): Promise<FlowLayout> {
+/** Two ways from one screen to the next are one arrow that says both: they would lie on top of each other. */
+function joined(arrows: Flow['arrows']): Flow['arrows'] {
+  const out: Flow['arrows'] = [];
+  for (const a of arrows) {
+    const i = out.findIndex((b) => b.from === a.from && b.to === a.to);
+    const had = out[i];
+    if (!had) out.push(a);
+    else out[i] = { ...(had.branch && !a.branch ? a : had), label: [...new Set([had.label, a.label].filter(Boolean))].join(', or '), planned: had.planned && a.planned };
+  }
+  return out;
+}
+
+export async function layoutFlow(flow: Flow, card: Card = CARD): Promise<FlowLayout> {
   if (!flow.screens.length) return { boxes: {}, arrows: [], spots: [], branches: [] };
+  const ways = joined(flow.arrows);
   // With every screen on some way or other there is no main path to hang them from: all of it is.
   const main = flow.screens.some((s) => !s.branch);
   const map = {
     version: 1, question: '', view: 'journey', areas: [{ id: 'a', label: 'a' }], absences: [], tour: [],
     nodes: flow.screens.map((s) => ({ id: s.id, area: 'a', kind: 'screen', name: s.name, evidence: [], ...(main && s.branch ? { branch: s.branch } : {}) })),
-    edges: flow.arrows.map((a) => ({ id: a.id, from: a.from, to: a.to, kind: 'then', label: a.label || ' ', evidence: [], ...(main && a.branch ? { branch: a.branch } : {}) })),
+    edges: ways.map((a) => ({ id: a.id, from: a.from, to: a.to, kind: 'then', label: a.label || ' ', evidence: [], ...(main && a.branch ? { branch: a.branch } : {}) })),
   } as unknown as CodeMap;
-  const l = await layoutBranches(map, [], new Set(), { size: { w: CARD.w, h: CARD.h }, gap: GAP });
-  const arrows = flow.arrows.flatMap((a) => {
+  const l = await layoutBranches(map, [], new Set(), { size: { w: card.w, h: card.h }, gap: GAP });
+  const arrows = ways.flatMap((a) => {
     const route = l.routes?.[`e:${a.id}`];
     if (!route) return [];
     const [d, x, y] = cornered(route.points, 18, route.label, route.at);

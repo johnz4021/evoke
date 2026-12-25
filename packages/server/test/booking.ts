@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, CHANGE_REPORT_SCHEMA, DRAWING_SCHEMA, FIX_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/booking-app', import.meta.url));
 
@@ -88,12 +88,41 @@ export const BOOKING_PLAN = {
   ],
 };
 
+const SAMPLE = {
+  services: BOOKING_PLAN.replies[0]!.json as { name: string; minutes: number; price: number }[],
+  times: (BOOKING_PLAN.replies[1]!.json as { times: string[] }).times,
+};
+const BAR = '<header class="bar"><span class="logo">Fern Street Studio</span><nav><a>Book</a><a>Hours</a></nav></header>';
+/** The app's stylesheet, with its tags as they are drawn: the drawing's reset takes the browser's own look away. */
+const look = (root: string) => ({
+  frame: 'browser' as const,
+  css: `.page { font: 17px/1.5 Georgia, serif; color: #2c2a26; background: #faf6ef; }\n${readFileSync(join(root, 'src/app.css'), 'utf8').split('\n').slice(1).join('\n')}\nbutton { text-align: center; }`,
+});
+/** One of the app's screens as Claude would draw it: its own markup, with sample data where the app fills it in. */
+export function bookingDrawing(root: string, id: string) {
+  const file = `src/screens/${id === 'full' ? 'time' : id}.jsx`;
+  const code = readFileSync(join(root, file), 'utf8');
+  const markup = [...code.matchAll(/return \(\n\s*<>\n([\s\S]*?)\n\s*<\/>/g)].map((m) => m[1]!)[id === 'full' ? 1 : 0] ?? '';
+  const some = (v: unknown) => `<span data-sample>${String(v)}</span>`;
+  const inner = markup
+    .replace(/\{services\.map\([\s\S]*?\n\s*\)\)\}/, SAMPLE.services.map((s) => `<li><div><h2 data-sample>${s.name}</h2><p>${some(s.minutes)} minutes · ${some(`$${s.price}`)}</p></div><button>Book</button></li>`).join('\n'))
+    .replace(/\{day\.times\.map\(.*\)\}/, SAMPLE.times.map((t) => `<button class="time" data-sample>${t}</button>`).join(''))
+    .replace('{day.name}', some('Saturday, March 14')).replace('{booking.service}', some('Wheel throwing, first time')).replace('{booking.when}', some('Saturday at 10:30'))
+    .replace(' onSubmit={(e) => { e.preventDefault(); next(\'details\'); }}', '').replace(/ onClick=\{[^{}]*\}/g, '')
+    .replaceAll('placeholder="', 'data-sample placeholder="').replaceAll('className', 'class');
+  return { screen: id, files: [file, 'src/main.jsx', 'src/app.css'], html: `<div class="page">${BAR}<main>\n${inner}\n</main></div>` };
+}
+
 const sources = (root: string) => readdirSync(join(root, 'src/screens')).map((f) => `src/screens/${f}`);
 
 /** Makes "make this say …" happen: the words clicked on, wherever a screen has them. */
-function reword(root: string, prompt: string): { files: string[]; say: string } {
+function wanted(prompt: string) {
   const words = /They clicked the \w+ “(.+)”/.exec(prompt)?.[1];
   const to = /\bsays?\s+["“']?(.+?)["”']?[.!]?"$/m.exec(/They said: (.*)/.exec(prompt)?.[1] ?? '')?.[1];
+  return { words, to };
+}
+function reword(root: string, prompt: string): { files: string[]; say: string } {
+  const { words, to } = wanted(prompt);
   if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …”, asked about something you clicked on.' };
   const files = sources(root).filter((f) => readFileSync(join(root, f), 'utf8').includes(`>${words}<`));
   for (const f of files) writeFileSync(join(root, f), readFileSync(join(root, f), 'utf8').replaceAll(`>${words}<`, `>${to}<`));
@@ -144,17 +173,26 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
       const wanted = BOOKING_PLAN.screens.filter((s) => req.prompt.includes(`\`${s.box}\``));
       return done({ ...BOOKING_PLAN, screens: wanted });
     }
-    if (req.schema === DRAWING_SCHEMA) {
+    if (req.schema === DRAWINGS_SCHEMA) {
       await wait(2);
-      const name = /flow: "(.+?)"\./.exec(req.prompt)?.[1] ?? 'New screen';
-      const about = /What they said about it: "(.+?)"$/m.exec(req.prompt)?.[1];
-      return done({ elements: [{ kind: 'heading', text: name }, ...(about ? [{ kind: 'text', text: about.slice(0, 80) }] : []), { kind: 'button', text: 'Continue' }] });
+      const one = /`screen`: `([\w-]+)`/.exec(req.prompt)?.[1] ?? '';
+      if (req.prompt.includes('It isn\'t built')) {
+        const name = /design page: "(.+?)"\./.exec(req.prompt)![1]!;
+        const about = /What they said about it: "(.+?)" It isn't/.exec(req.prompt)?.[1];
+        return done({ screens: [{ screen: one, html: `<div class="page">${BAR}<main><h1>${name}</h1>${about ? `<p class="lede">${about}</p>` : ''}<button>Continue</button></main></div>` }] });
+      }
+      if (req.prompt.includes('First draw it')) {
+        const { words, to } = wanted(req.prompt);
+        return done({ screens: words && to && req.prompt.includes(`>${words}<`) ? [{ screen: one, edits: [{ find: `>${words}<`, replace: `>${to}<`, all: true }] }] : [] });
+      }
+      const ids = [...req.prompt.matchAll(/^- `([\w-]+)` "/gm)].map((m) => m[1]!);
+      return done({ ...(req.prompt.includes('`look`, once') && !req.prompt.includes('The look there is already') ? { look: look(root) } : {}), screens: ids.map((id) => bookingDrawing(root, id)) });
     }
     if (req.schema === LOOK_SCHEMA) {
       await wait(3);
       return done({ summary: 'Nothing breaks. One screen would read a little oddly.', notes: [{ screen: 'booked', text: 'It says “Your details” come first. Building it would fix the order.' }] });
     }
-    if (req.schema === CHANGE_REPORT_SCHEMA || req.schema === FIX_SCHEMA) {
+    if (req.schema === DESIGN_REPORT_SCHEMA || req.schema === DESIGN_FIX_SCHEMA) {
       await say('Reading src/screens');
       if (req.prompt.includes('pressed Build')) {
         for (const m of req.prompt.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)) planned.set(m[2]!, { name: m[1]! });

@@ -10,7 +10,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, changedBoxes, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, fingerprints, openable, openableAreas, readCapture, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
+import { QUESTION_MAX, capturePaths, changedBoxes, check, checkNotes, resolveCommit, isSecretPath, codeForNotes, codeOf, fingerprints, openable, openableAreas, readCapture, repoFont, repoImage, variantsOf, type CheckReport, type CodeMap, type Inside, type OpenableOptions, type VariantCandidates } from '@illuminate/core';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
 import { answer, type Answer, type Selection } from './explainer';
@@ -21,6 +21,7 @@ import { askAboutStep } from './step';
 import { familyOf, showsWritten, updateToBuilt } from './built';
 import { makeMap, type Status } from './maker';
 import { createPictures, keepScreens, type Pictures } from './pictures';
+import { createDrawings } from './drawings';
 import { createLive } from './live';
 import { createUx, UxError, type UxState } from './ux';
 import { UX_SECTION } from './ux-prompts';
@@ -376,8 +377,9 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (!shown && !ux.uses(capture)) dropCapture(root, capture);
     },
   });
+  const drawings = createDrawings({ root, agent, model: o.model, agentName: () => page.name, store, tell: (mapId) => ux.tell(mapId), every: o.live?.every });
   const ux = createUx({
-    root, agent, model: o.model, edits: !!o.agentEdits, store, live, publish: publishMap,
+    root, agent, model: o.model, edits: !!o.agentEdits, store, live, drawings, publish: publishMap,
     tell: (mapId, state) => broadcast({ type: 'ux', mapId, ux: state }),
     taken: (mapId) => jobs.has(mapId),
     begin(mapId, question, then) {
@@ -396,19 +398,21 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       endJob(mapId);
       broadcast({ type: 'job', mapId, job: 'ask', status: r.error ? 'failed' : 'done', question, ...(r.error ? { error: r.error } : {}), ux: { more: r.more } });
     },
-    picture(mapId, session) {
+    picture(mapId, session, again) {
       const stored = store.get(mapId);
-      if (!stored || !pictures.wanted(stored)) return false;
-      void pictures.run(mapId, session, true);
+      const what = stored && (pictures.wanted(stored) ?? (again.length ? 'drawn' : null));
+      if (!what) return false;
+      void pictures.run(mapId, session, what === 'real', again);
       return true;
     },
     errorText: (err, signal) => endedBy(err, signal),
   });
   const uxTicks = new Map<string, ReturnType<typeof setInterval>>();
   const pictures = createPictures({
-    root, agent, model: o.model, agentName: () => page.name, store, publish: (m) => (m.meta.ux ? publishUx(m) : publishMap(m)), tools: o.screenTools, live,
+    root, agent, model: o.model, agentName: () => page.name, store, publish: (m) => (m.meta.ux ? publishUx(m) : publishMap(m)), tools: o.screenTools, live, drawings,
     tell(mapId, p) {
       broadcast({ type: 'pictures', mapId, pictures: p });
+      ux.tell(mapId);
       armIdle();
     },
   });
@@ -448,7 +452,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (outer) tellInsides(outer);
     void (async () => {
       try {
-        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(design ? { inside: UX_SECTION } : inside?.length ? { inside } : {}), kind: design ? 'journey' : kind, signal, realScreens: pictures.expected() });
+        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(design ? { inside: UX_SECTION } : inside?.length ? { inside } : {}), kind: design ? 'journey' : kind, signal, realScreens: design || pictures.expected() });
         const now = new Date().toISOString();
         const stored: StoredMap = {
           meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent, ...(design ? { ux: true as const } : {}) },
@@ -460,7 +464,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         else publishMap(stored);
         // Started before the map is said to be done, so an agent waiting for what comes next gets this and not "done".
         const picturing = pictures.allowed(stored);
-        if (picturing) void pictures.run(id, r.sessionId, true);
+        if (picturing) void pictures.run(id, r.sessionId, !design);
         broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}), ...(design ? { ux: { more: false } } : {}) });
         if (!picturing) broadcast({ type: 'pictures', mapId: id, pictures: pictures.of(stored) });
         if (outer) tellInsides(outer);
@@ -870,6 +874,21 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       if (!img.ok) throw new HttpError(404, 'No such image.');
       return sendFile(res, img.path, img.type);
     }
+    // A drawing of one of the app's screens (drawings.ts), as a document for a frame. It was written by the agent, so it
+    // is served with rules under which nothing in it can run, or reach anything but this repo's pictures and fonts.
+    if (parts[0] === 'drawings' && parts.length === 2 && m === 'GET') {
+      const doc = drawings.page(parts[1] ?? '', token);
+      if (!doc) throw new HttpError(404, 'No such drawing.');
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'; sandbox allow-same-origin" });
+      return void res.end(doc);
+    }
+    if (parts[0] === 'repo-asset' && parts.length === 1 && m === 'GET') {
+      const file = url.searchParams.get('file') ?? '';
+      const image = repoImage(root, file);
+      const asset = image.ok ? image : repoFont(root, file);
+      if (!asset.ok) throw new HttpError(404, 'No such picture or font.');
+      return sendFile(res, asset.path, asset.type);
+    }
     if (parts[0] !== 'maps') throw new HttpError(404, 'Not found.');
     const mapId = parts[1];
     if (!mapId) {
@@ -1003,8 +1022,13 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         return json(res, 200, { ok: true });
       }
       if (typeof body.real !== 'boolean') throw new HttpError(400, 'Choose real screens or sketches.');
+      if (stored.meta.ux && !body.real) {
+        if (pictures.of(stored)?.state === 'working') throw new HttpError(409, 'The screens are already being drawn.');
+        pictures.drawAgain(stored);
+        return json(res, 202, { ok: true });
+      }
       const at = pictures.of(stored)?.state;
-      if (at !== 'offered' && at !== 'available') throw new HttpError(409, at === 'working' ? 'The screens are already on their way.' : 'There are no screens to picture on this map.');
+      if (at !== 'offered' && at !== 'available' && !(at === 'failed' && stored.meta.ux)) throw new HttpError(409, at === 'working' ? 'The screens are already on their way.' : 'There are no screens to picture on this map.');
       pictures.choose(stored, body.real);
       return json(res, 202, { ok: true });
     }
@@ -1082,8 +1106,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         const url = new URL(req.url ?? '/', 'http://localhost');
         if (!hostOk(req)) throw new HttpError(403, 'Wrong host.');
         if (url.pathname.startsWith('/api/')) {
-          // Pictures are loaded by <img>, which can't send a header, so these two read-only routes also take the token in the URL.
-          const picture = req.method === 'GET' && /^\/api\/(screens|repo-image)(\/|$)/.test(url.pathname) && tokenOk(url.searchParams.get('t'));
+          // Pictures and drawings are loaded by the browser itself, which can't send a header, so these read-only routes also take the token in the URL.
+          const picture = req.method === 'GET' && /^\/api\/(screens|repo-image|repo-asset|drawings)(\/|$)/.test(url.pathname) && tokenOk(url.searchParams.get('t'));
           if (!picture && !tokenOk(req.headers['x-illuminate-token'])) throw new HttpError(401, 'Missing or wrong token. Open illuminate from the link it printed.');
           if (req.method !== 'GET' && !originOk(req)) throw new HttpError(403, 'Wrong origin.');
           return await api(req, res, url);
@@ -1114,7 +1138,10 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       clients.add(ws);
       // A design page's screens are kept up to date while it is open.
       const design = onMap && /^[a-z0-9-]{1,80}$/.test(onMap) && url.searchParams.get('ux') === '1' ? onMap : null;
-      if (design) live.open(design);
+      if (design) {
+        live.open(design);
+        drawings.open(design);
+      }
       if (onMap) {
         const at = { map: onMap, inViewAt: 0 };
         onPage.set(ws, at);
@@ -1130,7 +1157,10 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       ws.on('close', () => {
         clients.delete(ws);
         onPage.delete(ws);
-        if (design) live.leave(design);
+        if (design) {
+          live.leave(design);
+          drawings.leave(design);
+        }
         armIdle();
       });
     });
@@ -1164,6 +1194,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       // The app being pictured stops with illuminate.
       pictures.stop();
       live.stop();
+      drawings.stop();
       const goodbyes = [...clients].map((ws) => new Promise<void>((r) => {
         ws.once('close', () => r());
         ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');

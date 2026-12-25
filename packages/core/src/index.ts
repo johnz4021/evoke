@@ -50,3 +50,4 @@ export {
 } from './screens';
 export { changedBoxes, fingerprints } from './fingerprint';
 export { openable, openableAreas, variantsOf, type Inside, type OpenableOptions, type VariantCandidates } from './inside';
+export { FRAMES, FrameKind, plainText, readDrawing, readLook, repoFont, sourcesOf, wordsNotIn, type DrawnText } from './drawing';

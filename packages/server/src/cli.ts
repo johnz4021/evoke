@@ -1,6 +1,6 @@
 // The illuminate command.
 //   illume "<question>"        map a question about the repo, then open the map
-//   illume ux "<part of the app>"  work on its design: its real screens as a flow, changed on the page
+//   illume ux "<part of the app>"  work on its design: its screens as a flow, changed on the page
 //   illume open [<map-id>]     open saved maps
 //   illume check <map-id|file> re-check a saved map against the code (exit 1 if anything is unconfirmed)
 //   illume list                list saved maps
@@ -44,7 +44,7 @@ function parseArgs(argv: string[]): Args {
 const HELP = `illume: ask how your code works, get a map you can point at.
 
   illume "<question>"          map a question about this repo and open it
-  illume ux "<part of the app>" work on its design: see its real screens as a flow, and change them there
+  illume ux "<part of the app>" work on its design: see its screens as a flow, and change them there
   illume open [<map-id>]       open saved maps
   illume check <map-id|file>   re-check a saved map against the code
   illume list                  list saved maps

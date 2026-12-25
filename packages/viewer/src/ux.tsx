@@ -1,7 +1,7 @@
-// The page for working on an app's design (`/ux/<id>`): its real screens in the order people go through them. Two
-// levels: the flow, where screens are moved, added and taken out (a plan until it is built), and one screen, opened,
-// where anything on it can be clicked and changed (built straight away). The pictures follow the code by themselves, so
-// nobody has to switch to the app to look. What was changed is listed at the side, each with its Undo.
+// The page for working on an app's design (`/ux/<id>`): its screens, drawn from their code, in the order people go
+// through them. Two levels: the flow, where screens are moved, added and taken out (a plan until it is built), and one screen, opened,
+// where anything on it can be clicked and changed (drawn at once, then built). Nobody has to run the app or switch to it
+// to look; where it can be run, its real screens can take the drawings' place. What was changed is listed at the side, each with its Undo.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, connect, pageUrl, type JobInfo } from './api';
 import { asksInChat, updatedAgent } from './asking';
@@ -11,22 +11,28 @@ import { PermissionBar } from './permission';
 import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
 import { screenOf } from './screen';
 import { StopButton } from './stop';
-import { Drawing, FlowCanvas, type CardState } from './ux-flow';
-import type { Spot } from './ux-layout';
+import { Drawn } from './drawn';
+import { FlowCanvas, NotYet, type CardState } from './ux-flow';
+import { cardFor, type Spot } from './ux-layout';
 import { kindOf, OpenScreen } from './ux-screen';
-import type { FlowStep, UxEdit, UxState } from './types';
+import type { UxEdit, UxState } from './types';
 import { onEvent, START, type Page } from './ux-state';
 import { workingOn } from './working';
 
 /** What the live screens are doing, in the top bar. */
-function LiveStatus({ ux }: { ux: UxState }) {
+function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedraw: () => void }) {
   const { state, text, refreshing } = ux.live;
+  const old = Object.values(ux.drawings?.screens ?? {}).filter((s) => s.stale).length;
+  if (old && !busy) return <span className="map-status off">The code of {old === 1 ? 'a screen' : `${old} screens`} was changed <button className="linklike" onClick={onRedraw}>Draw {old === 1 ? 'it' : 'them'} again</button></span>;
   if (state === 'failed') return <span className="map-status off" title={text}>The app doesn’t start right now</span>;
   if (state === 'starting') return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Starting a private copy of the app</span>;
   if (state === 'off') return null;
   if (refreshing.length) return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Updating {refreshing.length === 1 ? 'a screen' : `${refreshing.length} screens`}</span>;
   return <span className="map-status ok" title="A private copy of the app runs with sample data. When its code changes, here or in your editor, the screens are pictured again. What its servers do isn't tried.">Up to date with the code</span>;
 }
+
+/** What to show of a screen from before its last change. */
+const beforeOf = (e: UxEdit | undefined) => (e?.before ? { capture: e.before } : e?.drawnBefore ? { drawn: e.drawnBefore } : null);
 
 const STATUS: Record<UxEdit['status'], string> = { waiting: 'Next', working: 'Changing it', done: '', failed: 'Didn’t work', undone: 'Undone' };
 
@@ -145,21 +151,33 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const flow = ux ? (still ? ux.flow : ux.planned) : null;
   const added = useMemo(() => new Map((ux?.steps ?? []).flatMap((s) => (s.kind === 'add' ? [[s.screen, s] as const] : []))), [ux?.steps]);
   const coming = waitingFor(p.pictures);
+  const drawings = ux?.drawings ?? null;
+  const drawing = p.pictures?.state === 'working';
+  const size = useMemo(() => cardFor(drawings), [drawings?.frame]);
+  const drawnAt = useMemo(() => drawings && { frame: drawings.frame, width: drawings.width, height: drawings.height }, [drawings?.frame]);
   const cards = useMemo(() => {
     const out: Record<string, CardState> = {};
     if (!ux || !flow) return out;
     const active = ux.edits.find((e) => e.status === 'working');
     for (const s of flow.screens) {
-      const drawing: Extract<FlowStep, { kind: 'add' }> | null = added.get(s.id) ?? null;
-      const busy = active?.box === s.id ? 'Changing it' : ux.edits.some((e) => e.box === s.id && e.status === 'waiting') ? 'Next' : coming.includes(s.id) ? 'Picturing it' : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
-      out[s.id] = { show: screenOf(p.report, s.id), drawing, busy, broken: ux.live.broken[s.id] ?? null, note: still ? null : ux.look?.notes.find((n) => n.screen === s.id)?.text ?? null };
+      const step = added.get(s.id);
+      const shot = screenOf(p.report, s.id);
+      const show = shot?.kind === 'capture' ? shot : null;
+      const busy = active?.box === s.id ? 'Changing it' : ux.edits.some((e) => e.box === s.id && e.status === 'waiting') ? 'Next' : step?.drawn === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
+      const drawn = step ? ux.sketches[step.id] : ux.drawings?.drafts[s.id] ?? ux.drawings?.screens[s.id]?.v;
+      out[s.id] = {
+        show, drawn: drawn ?? null, stale: !step && !show && !ux.edits.some((e) => e.status === 'working') && !!ux.drawings?.screens[s.id]?.stale, busy,
+        empty: step ? (step.drawn === 'failed' ? 'It couldn’t be drawn. It can still be built.' : s.about || 'Not drawn yet') : 'Not drawn yet',
+        broken: ux.live.broken[s.id] ?? null, note: still ? null : ux.look?.notes.find((n) => n.screen === s.id)?.text ?? null,
+      };
     }
     return out;
   }, [ux, flow, added, coming, p.report, still]);
 
   // Under a drawing of a screen: the real one instead, where the app can be run.
-  const drawn = p.pictures?.state === 'available' || p.pictures?.state === 'failed';
-  const real = useMemo(() => (drawn ? () => api.pictures(mapId, { real: true }) : null), [drawn, mapId]);
+  const runnable = p.pictures?.state === 'available' || (p.pictures?.state === 'failed' && !!p.pictures.real);
+  const real = useMemo(() => (runnable ? () => api.pictures(mapId, { real: true }) : null), [runnable, mapId]);
+  const redraw = useCallback(() => void api.pictures(mapId, { real: false }).catch((e: Error) => setError(e.message)), [mapId]);
   const fail = (e: Error) => setError(e.message);
   const onOpen = useCallback((id: string) => setOpen(id), []);
   const onMove = useCallback((screen: string, s: Spot) => void api.ux(mapId, 'step', { kind: 'move', screen, after: s.after, before: s.before }).catch(fail), [mapId]);
@@ -170,9 +188,14 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const plannedStep = screen ? added.get(screen.id) ?? null : null;
   const working = !!ux?.edits.some((e) => e.status === 'working' || e.status === 'waiting');
   const building = !!ux?.edits.some((e) => e.kind === 'build' && (e.status === 'working' || e.status === 'waiting'));
-  const lastEdit = screen ? [...(ux?.edits ?? [])].reverse().find((e) => e.box === screen.id && e.status === 'done' && e.before) : undefined;
+  const lastEdit = screen ? [...(ux?.edits ?? [])].reverse().find((e) => e.box === screen.id && e.status === 'done' && beforeOf(e)) : undefined;
   const shot = screen ? cards[screen.id]?.show : null;
-  const before = lastEdit?.before && !(shot?.kind === 'capture' && shot.capture === lastEdit.before) ? lastEdit.before : null;
+  const now = screen && !plannedStep ? drawings?.screens[screen.id] : undefined;
+  const draft = screen ? drawings?.drafts[screen.id] : undefined;
+  const sketch = plannedStep ? ux?.sketches[plannedStep.id] : undefined;
+  const was = beforeOf(lastEdit);
+  // The same as it is now, or a picture where there are drawings now (or the other way round): nothing to compare.
+  const before = was && ('capture' in was ? (shot?.kind === 'capture' && shot.capture !== was.capture ? was : null) : (!shot && now && now.v !== was.drawn ? was : null));
 
   return (
     <RealScreensContext.Provider value={real}>
@@ -181,7 +204,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
         <div className="topbar-map">
           {screen ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{screen.name}</strong></> : <strong className="ux-title">{p.question}</strong>}
-          {ux && <LiveStatus ux={ux} />}
+          {ux && <LiveStatus ux={ux} busy={drawing || working} onRedraw={redraw} />}
         </div>
         {p.phase === 'ready' && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
         <StopButton busy={!!p.job || working} agentName={p.agent.name} onStopped={onStopped} onError={setError} />
@@ -195,7 +218,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
             <div className="empty">
               <div className="ux-making" role="status">
                 <h1>Finding the screens</h1>
-                <p className="muted">{p.agent.name} is reading the code to see which screens people go through here. A minute or two, then the app’s own screens appear.</p>
+                <p className="muted">{p.agent.name} is reading the code to see which screens people go through here. A minute or two, then they are drawn here one after the other. The app doesn’t have to run.</p>
                 <p className="small ux-progress"><i className="building-dot" aria-hidden="true" />{p.job?.progress.at(-1) ?? 'Starting'}</p>
                 {p.job?.now && <NowLine now={p.job.now} />}
               </div>
@@ -207,7 +230,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
           {p.phase === 'ready' && ux && flow && (
             <>
               <div className="ux-flow" hidden={!!screen}>
-                <FlowCanvas flow={flow} cards={cards} still={still || building || chat} onOpen={onOpen} onMove={onMove} onAdd={setAdding} onRemove={onRemove} />
+                <FlowCanvas flow={flow} cards={cards} size={size} drawnAt={drawnAt} still={still || building || chat} onOpen={onOpen} onMove={onMove} onAdd={setAdding} onRemove={onRemove} />
                 {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} design />}
                 {chat && <div className="ux-form"><p>Changes can’t be asked for on this page yet: it isn’t connected to a {p.agent.name} chat.{p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}</p></div>}
                 {adding && !chat && <ScreenForm title="Add a screen" done="Add it" onCancel={() => setAdding(null)} onSave={(name, about) => api.ux(mapId, 'step', { kind: 'add', name, about, after: adding.after, before: adding.before })} />}
@@ -215,15 +238,18 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
               {screen && (plannedStep ? (
                 <div className="ux-screen">
                   <div className="ux-screen-scroll">
-                    <div className="ux-planned">
-                      <Drawing elements={plannedStep.drawing} waiting={plannedStep.drawn === 'working'} empty="It couldn’t be drawn. It can still be built from what you say." />
+                    <div className={`ux-planned${drawnAt ? ` ux-planned-${drawnAt.frame}` : ''}`}>
+                      {sketch && drawnAt
+                        ? <div className={`ux-shot ux-shot-drawn ux-shot-planned ux-in-${drawnAt.frame}`}><Drawn v={sketch} width={drawnAt.width} height={drawnAt.height} whole label={`“${plannedStep.name}”, as it would look`} />{plannedStep.drawn === 'working' && <span className="ux-chip ux-chip-busy ux-chip-big"><i className="building-dot" aria-hidden="true" />Drawing it again</span>}</div>
+                        : <NotYet waiting={plannedStep.drawn === 'working'}>{plannedStep.drawn === 'working' ? 'Drawing it…' : 'It couldn’t be drawn. It can still be built from what you say.'}</NotYet>}
                       <ScreenForm key={plannedStep.id} title="Not built yet" name={plannedStep.name} about={plannedStep.about} done="Draw it again" onCancel={() => setOpen(null)} onSave={(name, about) => api.ux(mapId, 'describe', { step: plannedStep.id, name, about })} />
                     </div>
                   </div>
                 </div>
               ) : (
                 <OpenScreen
-                  key={screen.id} screen={screen} show={shot ?? null} before={before} busy={cards[screen.id]?.busy ?? null} working={working} broken={cards[screen.id]?.broken ?? null}
+                  key={screen.id} screen={screen} show={shot ?? null} before={before} onRedraw={redraw}
+                  drawing={drawnAt && (draft || now) ? { v: draft ?? now!.v, at: drawnAt, draft: !!draft, stale: !!now?.stale, files: now?.files ?? [], notFound: now?.notFound ?? [] } : null} busy={cards[screen.id]?.busy ?? null} working={working} broken={cards[screen.id]?.broken ?? null}
                   next={ux.planned.arrows.filter((a) => a.from === screen.id).flatMap((arrow) => { const to = ux.planned.screens.find((s) => s.id === arrow.to); return to ? [{ arrow, to }] : []; })}
                   onGo={setOpen}
                   onSend={(on, said) => (chat ? Promise.reject(new Error(`This page isn’t connected to a ${p.agent.name} chat.`)) : api.ux(mapId, 'edit', { box: screen.id, on, said }))}

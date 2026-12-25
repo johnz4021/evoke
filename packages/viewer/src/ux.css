@@ -1,5 +1,5 @@
 /* The design page (ux.tsx): the app's own screens are the only colour on it, so everything around them stays quiet.
-   Yellow is what you are pointing at, violet what is planned or being changed, as on the maps. */
+   Yellow is only what you are pointing at, violet what is planned or being changed, as on the maps. */
 .ux-body { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; }
 .ux-body.ux-with-side { grid-template-columns: minmax(0, 1fr) 320px; }
 .ux-main { position: relative; min-width: 0; min-height: 0; background: var(--bg); }
@@ -41,9 +41,6 @@
 .ux-dragged .ux-remove { display: none; }
 
 .ux-drawing { height: 100%; padding: 14px 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; overflow: hidden; background: var(--surface); }
-.ux-card .ux-drawing .sk { font-size: 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
-.ux-card .ux-drawing .sk-heading { font-size: 14px; }
-.ux-card .ux-drawing .sk-button, .ux-card .ux-drawing .sk-field { padding: 1px 9px; }
 .ux-wait { place-content: center; align-items: center; animation: thumb-wait 1.6s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .ux-wait { animation: none; } }
 
@@ -85,6 +82,17 @@
 .ux-shot { position: relative; width: 100%; max-width: 1080px; flex: none; border: 1.5px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
 .ux-shot img { width: 100%; height: 100%; display: block; border-radius: 10.5px; }
 .ux-past { filter: saturate(0.6); }
+/* A drawing: laid out at the size of a real screen, then scaled to its place. Nothing in it takes the pointer. */
+.drawn { position: relative; width: 100%; height: 100%; overflow: hidden; }
+.drawn-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.drawn-page iframe { position: absolute; left: 0; top: 0; border: 0; pointer-events: none; background: transparent; }
+.ux-shot-drawn .drawn { border-radius: inherit; }
+.ux-in-phone { width: clamp(280px, calc((100vh - 190px) * 0.461), 393px); border-radius: 36px; border-color: var(--ink); outline: 5px solid var(--ink); outline-offset: -1px; margin: 6px 0; }
+.ux-in-tablet { width: clamp(440px, calc((100vh - 190px) * 0.75), 834px); border-radius: 24px; border-color: var(--ink); outline: 6px solid var(--ink); outline-offset: -1px; margin: 6px 0; }
+.ux-shot-planned { border-color: var(--ai); outline-color: var(--ai); }
+.ux-in-phone .ux-pop, .ux-in-tablet .ux-pop { width: min(340px, 40vw); }
+.ux-from { text-align: center; max-width: 70ch; }
+.ux-from p { margin: 0; } .ux-from p + p { margin-top: 4px; }
 .ux-empty { aspect-ratio: 16 / 10; display: grid; }
 .ux-plain { width: min(640px, 100%); }
 .ux-part { position: absolute; padding: 0; border: 0; border-radius: 5px; background: transparent; cursor: pointer; }
@@ -102,8 +110,7 @@
 .ux-broken { margin: 0; max-width: 1080px; width: 100%; padding: 10px 14px; border-radius: 10px; background: var(--dead-soft); }
 .ux-planned { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 20px; width: min(1000px, 100%); align-items: start; }
 .ux-planned .ux-drawing { height: auto; min-height: 380px; border: 1.5px dashed var(--ai); border-radius: 12px; padding: 28px 32px; gap: 14px; }
-.ux-planned .ux-drawing .sk { font-size: 15px; }
-.ux-planned .ux-drawing .sk-heading { font-size: 22px; }
+.ux-planned-phone { grid-template-columns: auto minmax(0, 360px); justify-content: center; }
 .ux-planned .ux-form { position: static; transform: none; width: auto; box-shadow: none; }
 
 /* ---------- what was changed ---------- */

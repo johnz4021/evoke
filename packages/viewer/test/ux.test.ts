@@ -23,6 +23,11 @@ describe('laying out the flow', () => {
     expect(l.branches).toEqual(['Full']);
   });
 
+  it('draws two ways between the same screens as one arrow that says both', async () => {
+    const l = await layoutFlow({ screens: [screen('a'), screen('b')], arrows: [{ ...arrow('a', 'b', 'Short'), id: 'short', label: 'taps Skip' }, { ...arrow('a', 'b'), label: 'answers' }] });
+    expect(l.arrows).toMatchObject([{ id: 'a-b', label: 'taps Skip, or answers', branch: null }]);
+  });
+
   it('lays out a flow whose screens are all on some way, and an empty one', async () => {
     const all = await layoutFlow({ screens: [screen('a', 'X'), screen('b', 'X')], arrows: [arrow('a', 'b', 'X')] });
     expect(Object.keys(all.boxes)).toEqual(['a', 'b']);
