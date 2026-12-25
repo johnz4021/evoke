@@ -1,12 +1,12 @@
 ---
 name: ux
-description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person clicks a screen to change what is on it, and drags, adds or takes out screens, and the screens update as you build. Use when the user wants to see or rework the UX of an existing app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "redesign onboarding"). For how the code works, use illuminate instead.
+description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person talks with you beside them, points at things on a screen, and drags, adds or takes out screens, and the screens update as you change the code. Use when the user wants to see or rework the UX of an existing app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "redesign onboarding"). For how the code works, use illuminate instead.
 ---
 
 # illuminate: the design page
 
 The person works on their app's design without switching between you and the app: they see its screens as a flow,
-drawn from the code, point at what they want different, and watch the screens change.
+drawn from the code, talk with you about them, look at versions you draw, and watch the screens change.
 
 ## How to run it
 
@@ -24,8 +24,9 @@ request, call `illuminate_listen` in Claude Code and leave it running. In Codex,
 
 ## While they work
 
-- A change on a screen is asked for one at a time and is meant to be quick: make it, submit, listen again.
-- A change on a drawn screen comes as two requests: draw it (seconds, so they see it at once), then build it as drawn.
+- What they say on the page comes to you with what they were looking at and pointed at. It is a conversation like the one
+  in the terminal: answer, draw or change the code as you judge best, submit, and listen again.
+- `illuminate_draw` puts a version of a screen on their canvas straight away, in the middle of your work.
 - Don't start the app, a simulator or a browser, or take screenshots, to check your work. They are looking at the page.
 - Don't commit. Each change has an Undo on the page, which puts the files back.
 - Say as little as you can in the terminal: they are on the page.

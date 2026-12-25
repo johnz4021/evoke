@@ -123,7 +123,10 @@ function wanted(prompt: string) {
 }
 function reword(root: string, prompt: string): { files: string[]; say: string } {
   const { words, to } = wanted(prompt);
-  if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …”, asked about something you clicked on.' };
+  if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …” about something you clicked on, “show me options” on a screen, and questions.' };
+  return change(root, words, to);
+}
+function change(root: string, words: string, to: string): { files: string[]; say: string } {
   const files = sources(root).filter((f) => readFileSync(join(root, f), 'utf8').includes(`>${words}<`));
   for (const f of files) writeFileSync(join(root, f), readFileSync(join(root, f), 'utf8').replaceAll(`>${words}<`, `>${to}<`));
   return files.length ? { files, say: `It now says **${to}** instead of “${words}”.` } : { files, say: `“${words}” comes from the sample data, so there was nothing in the code to change.` };
@@ -181,10 +184,6 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         const about = /What they said about it: "(.+?)" It isn't/.exec(req.prompt)?.[1];
         return done({ screens: [{ screen: one, html: `<div class="page">${BAR}<main><h1>${name}</h1>${about ? `<p class="lede">${about}</p>` : ''}<button>Continue</button></main></div>` }] });
       }
-      if (req.prompt.includes('First draw it')) {
-        const { words, to } = wanted(req.prompt);
-        return done({ screens: words && to && req.prompt.includes(`>${words}<`) ? [{ screen: one, edits: [{ find: `>${words}<`, replace: `>${to}<`, all: true }] }] : [] });
-      }
       const ids = [...req.prompt.matchAll(/^- `([\w-]+)` "/gm)].map((m) => m[1]!);
       return done({ ...(req.prompt.includes('`look`, once') && !req.prompt.includes('The look there is already') ? { look: look(root) } : {}), screens: ids.map((id) => bookingDrawing(root, id)) });
     }
@@ -200,9 +199,29 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         await wait(2);
         return done({ concept: 'The flow now goes the way you planned it.' });
       }
-      const { say: concept } = reword(root, req.prompt);
+      const { words, to } = wanted(req.prompt);
+      const said = /^They said: "(.*)"$/m.exec(req.prompt)?.[1] ?? '';
+      const screen = /They have the screen ".+?" \(`([\w-]+)`\)/.exec(req.prompt)?.[1];
+      const h1 = screen && /<h1>([^<{]+)<\/h1>/.exec(readFileSync(join(root, `src/screens/${screen}.jsx`), 'utf8'))?.[1];
+      const versions = h1 ? { Warmer: `Nearly there: ${h1.toLowerCase()}`, Bolder: `${h1}!` } : null;
+      const draws = (from: string, into: string) => ({ screen, edits: [{ find: `>${from}<`, replace: `>${into}<`, all: true }] });
+      const inDrawing = (w: string) => req.prompt.includes('## How the screens are drawn') && req.prompt.includes(`>${w}<`);
+      if (versions && /\b(options|versions|feels?)\b/.test(said)) {
+        await wait(2);
+        return done({ concept: 'Two ways to go: **Warmer** talks to them, **Bolder** is louder. I\'d go with Warmer.', versions: Object.entries(versions).map(([name, w]) => ({ name, ...draws(h1!, w) })) });
+      }
+      const picked = versions && Object.entries(versions).find(([name]) => said.includes(`“${name}”`));
+      if (picked) {
+        const { say } = change(root, h1!, picked[1]);
+        await wait(2);
+        return done({ concept: say, drawings: { screens: [{ screen, from: picked[0] }] } });
+      }
+      if (said.endsWith('?')) return done({ concept: 'It asks for only what the studio needs to reach them. [Pick a time](box:time) comes just before it.' });
+      if (words && to && screen && inDrawing(words)) req.draw?.([{ name: to.slice(0, 40), ...draws(words, to) }]);
+      await wait(3);
+      const { files, say: concept } = reword(root, req.prompt);
       await wait(2);
-      return done({ concept });
+      return done({ concept, ...(files.length && words && to && screen && inDrawing(words) ? { drawings: { screens: [draws(words, to)] } } : {}) });
     }
     if (req.schema === MAP_PATCH_SCHEMA) {
       await wait();

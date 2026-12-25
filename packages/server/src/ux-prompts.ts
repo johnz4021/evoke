@@ -1,8 +1,9 @@
-// What the agent is told for work asked for on a design map's page (ux.ts): draw the app as its flow of screens, change
-// one thing on a screen, say what a planned change to the flow would break, build it, and bring the flow up to date.
+// What the agent is told for work asked for on a design map's page (ux.ts): draw the app as its flow of screens, answer
+// what the person says there, say what a planned change to the flow would break, build it, and bring the flow up to date.
 import type { CheckReport, CodeMap, MapNode } from '@illuminate/core';
 import { planLines, type Flow, type FlowStep } from './flow';
-import { DRAWINGS_AFTER } from './drawing-prompts';
+import { DRAWINGS_AFTER, drawingsSection } from './drawing-prompts';
+import type { DrawingSet, Sketch } from './drawings';
 import { evidenceRepairPrompt } from './prompts';
 
 /** For the map maker, beside the journey rules: this one is made of screens only, since that is what gets designed. */
@@ -24,44 +25,73 @@ export const pointedAt = (on: PointedAt): string => {
   return `the ${what[on.tag] ?? 'text'} “${on.text}”`;
 };
 
-const where = (screen: MapNode, address: string | null) => [
-  `- The screen: "${screen.name}"${address ? `, at ${address} in the app` : ''}${screen.explain?.concept ? ` (${screen.explain.concept})` : ''}.`,
-  `- Its code: ${screen.evidence.map((e) => `${e.file}:${e.line}`).join(', ')}.`,
+/** What a message on the page was about. */
+export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string };
+const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
+/** Something said while the agent is at work, with what it was about. */
+export const saidAbout = (said: string, a: About): string => (aboutText(a) ? `About ${aboutText(a)}: ${said}` : said);
+
+export type Turn = About & { said: string; reply: string; changed: boolean; undone: boolean; versions: { name: string; screen?: string }[] };
+const turnLines = (t: Turn): string[] => [
+  `- They${aboutText(t) ? `, about ${aboutText(t)}` : ''}: "${t.said}"`,
+  `  You: ${t.reply}${t.versions.length ? ` (You drew ${t.versions.map((v) => `"${v.name}"${v.screen ? ` of "${v.screen}"` : ''}`).join(', ')}.)` : ''}${t.undone ? ' (They undid the change you made to the code.)' : t.changed ? ' (You changed the code.)' : ''}`,
 ];
 
-/** How the change comes back: the agent makes it itself, or (read-only) writes it down exactly for illuminate to make. */
-const howToAnswer = (edits: boolean, drawn: boolean): string[] => [...(edits
-  ? ['When it is done, return a report for them: `concept` says what changed on the screen, in a sentence or two, in the words of someone looking at it (no file names, no code), and anything they should know. Leave `notes` out.']
-  : [
-      'You can\'t edit files. Return the change and illuminate makes it exactly as you write it: `edits` (`find` is text copied from the file that occurs exactly once in it, `replace` what goes in its place) and `creates` (new files). Read each file before you change it.',
-      '`summary` tells the person what changed on the screen, in a sentence or two, in the words of someone looking at it (no file names, no code), and anything they should know.',
-    ]), ...(drawn ? DRAWINGS_AFTER : [])];
-
+/** What they see while the agent works, and what therefore isn't needed. */
 const WATCHING = 'They are looking at the app\'s own screens while you work: illuminate runs a private copy of the app with sample data and pictures each screen again as you save files. So don\'t start the app, take screenshots or run a browser, and don\'t commit.';
 const DRAWN = 'They are looking at drawings of the screens, not at the app running. Don\'t start the app, take screenshots or run a browser, and don\'t commit.';
 
-export function editPrompt(o: { screen: MapNode; address: string | null; on: PointedAt | null; said: string; edits: boolean; earlier: readonly string[]; /** They see a drawing of it: the one you just made of this change, or how the screen is. Null: the running app. */ drawn: 'change' | 'screen' | null; more?: readonly string[] }): string {
+/** What goes back: the reply, and what came of it. */
+const whatToReturn = (o: { edits: boolean; drawn: boolean; versions: boolean }): string[] => [
+  '- `concept`: your reply, as Markdown in a narrow column beside the screens. They see the screens, not files, so say things in terms of what is on them. `[words](box:<a screen\'s id>)` is a link that opens that screen.',
+  ...(o.versions ? ['- `versions`: screens as they could be, up to 6, each with a `name` of a few words. `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white.'] : []),
+  ...(o.edits ? [] : ['- `edits` and `creates`: you can\'t edit files, so write a change to the code down here and illuminate makes it exactly so. In `edits`, `find` is text copied from the file that occurs exactly once in it and `replace` what goes in its place; `creates` are new files. Read each file before you change it.']),
+  '- `flow`: true when, after your change to the code, the app has a screen more or less, or people get from one to another differently. The flow is then drawn again.',
+  ...(o.drawn ? DRAWINGS_AFTER.map((l) => `- ${l}`) : []),
+];
+
+/** What the person said on the design page. How to answer it (words, a drawing, the change itself) is the agent's own call. */
+export function chatPrompt(o: {
+  map: CodeMap; flow: Flow; said: string; about: About;
+  /** The screen that is open, and where it is in the running app. */
+  screen: { id: string; name: string } | null; address: string | null;
+  /** The plan for the flow, not built, in words. */
+  plan: readonly string[];
+  earlier: readonly Turn[]; edits: boolean;
+  /** The drawings there are, and whether those are what they see (or the running app). */
+  set: DrawingSet | null; drawn: boolean; mapId: string;
+  /** Versions drawn earlier that this may be about. */
+  versions: readonly { name: string; screen?: string; sketch: Sketch }[];
+}): string {
+  const open = o.screen;
   return [
-    'The person is looking at a screen of this app on illuminate\'s design page and wants something changed.',
+    'The person is on illuminate\'s design page for this app: its screens on a canvas, and beside them this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
     '',
-    ...where(o.screen, o.address),
-    o.on ? `- They clicked ${pointedAt(o.on)}.` : '- They clicked nothing in particular: it is about the screen as a whole.',
-    `- They said: "${o.said}"`,
-    ...(o.more?.length ? o.more.map((m) => `- And then: "${m}"`) : []),
-    ...(o.earlier.length ? ['', 'What they asked for on this page before, oldest first:', ...o.earlier.map((e) => `- ${e}`)] : []),
+    `They said: "${o.said}"`,
+    ...(open ? [`- They have the screen "${open.name}" (\`${open.id}\`) open${o.address ? `, at ${o.address} in the app` : ''}.`] : o.about.version ? [] : ['- They are looking at the whole flow.']),
+    ...(o.about.version ? [`- On show is your version "${o.about.version}".`] : []),
+    ...(o.about.on ? [`- They clicked ${pointedAt(o.about.on)}.`] : []),
     '',
-    ...(o.drawn === 'change' ? ['You just drew this change, and they are looking at that drawing: build it so the app looks like it.', ''] : []),
-    'Make that change now, and only that:',
-    '- Use what the app already has: its components, its styles, its words for things. The result should look as if it had always been there.',
-    '- If what they pointed at is used on other screens too, change it where it is defined, unless they said it is only for this screen, and say which other screens changed with it.',
-    '- Follow the change through: whatever else says or relies on the same thing (a test, a label elsewhere that names this button) changes with it.',
-    '- If they asked a question rather than for a change, answer it and change nothing.',
+    ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
+    '## The app\'s screens',
+    ...screensOf(o.map),
+    ...arrowsOf(o.flow),
+    ...(o.plan.length ? ['', 'They have planned this for the flow on the canvas, and not had it built (they press Build for that):', ...o.plan.map((l) => `- ${l}`)] : []),
     '',
-    o.drawn ? DRAWN : WATCHING,
+    ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : []), `The other screens' drawings are in \`.illuminate/drawings/${o.mapId}.json\`.`, ''] : []),
+    ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, '```html', v.sketch.html, '```', ...(v.sketch.css ? ['```css', v.sketch.css, '```'] : []), '']),
+    '## What you have here',
+    o.edits ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
+    ...(o.set ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, and with several they flip between them and pick.${o.edits ? ' `illuminate_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
+    `- ${o.drawn ? DRAWN : WATCHING}`,
     '',
-    ...howToAnswer(o.edits, !!o.drawn),
+    '## What to return',
+    ...whatToReturn({ edits: o.edits, drawn: o.drawn, versions: !!o.set }),
   ].join('\n');
 }
+
+/** Versions that couldn't be shown, sent back once. */
+export const versionsAgainPrompt = (problems: readonly string[]): string => ['illuminate couldn\'t show some of the versions you drew:', ...problems.map((p) => `- ${p}`), '', 'Return your reply again (`concept`), with only those in `versions`, put right. Everything else you returned has arrived.'].join('\n');
 
 const screensOf = (map: CodeMap) => map.nodes.map((n) => `- \`${n.id}\` "${n.name}"${n.branch ? ` (on the way "${n.branch}")` : ''}: ${n.explain?.concept ?? ''} [${n.evidence.map((e) => `${e.file}:${e.line}`).join(', ')}]`);
 const arrowsOf = (flow: Flow) => {
@@ -102,13 +132,12 @@ export function lookPrompt(map: CodeMap, flow: Flow, planned: Flow, steps: reado
   ].join('\n');
 }
 
-export function buildPrompt(o: { map: CodeMap; flow: Flow; planned: Flow; steps: readonly FlowStep[]; edits: boolean; found: string | null; /** They see drawings, not the running app. */ drawn: boolean; more?: readonly string[] }): string {
+export function buildPrompt(o: { map: CodeMap; flow: Flow; planned: Flow; steps: readonly FlowStep[]; edits: boolean; found: string | null; /** They see drawings, not the running app. */ drawn: boolean }): string {
   return [
     'The person planned a change to the flow of this app on illuminate\'s design page and pressed Build. Build it now.',
     '',
     ...planSection(o.map, o.flow, o.planned, o.steps, true),
     ...(o.found ? ['', `What you told them it would affect: ${o.found}`] : []),
-    ...(o.more?.length ? ['', 'While you worked, they also said:', ...o.more.map((m) => `- ${m}`)] : []),
     '',
     '## How',
     '- A new screen is a real page or step of this app, made the way its other screens are: the same framework, routing, components, styles and tone. Where they saw a drawing of it, build it to look like that.',
@@ -118,18 +147,20 @@ export function buildPrompt(o: { map: CodeMap; flow: Flow; planned: Flow; steps:
     '',
     o.drawn ? DRAWN : WATCHING,
     '',
-    ...howToAnswer(o.edits, o.drawn),
+    '## What to return',
+    ...whatToReturn({ edits: o.edits, drawn: o.drawn, versions: false }),
   ].join('\n');
 }
 
 /** After a change to the code: the flow's boxes and arrows brought up to it. It always shows the app as it is now. */
-export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; steps: readonly FlowStep[]; flow: Flow; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
+export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; steps: readonly FlowStep[]; flow: Flow; /** The agent said the screens, or the ways between them, are others now. */ moved?: boolean; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
   const off = o.report.summary.unconfirmed > 0;
   return [
     'Now bring the flow on the design page up to the code as it is.',
     '',
     `Files written: ${o.written.join(', ') || 'none found'}.`,
     ...(o.steps.length ? ['', 'What was planned (you know what you built):', ...planLines(o.flow, o.steps).map((l) => `- ${l}`), 'A new screen keeps the id it was planned under: ' + (o.steps.flatMap((s) => (s.kind === 'add' ? [`"${s.name}" is \`${s.screen}\``] : [])).join(', ') || 'none planned') + '.'] : []),
+    ...(o.moved ? ['', 'You said the app now has other screens or other ways between them: draw those in. A new screen you have already named in what you returned keeps that id.'] : []),
     ...(off ? ['', 'A program re-read the code and can\'t find what these cite any more:', ...evidenceRepairPrompt(o.report).split('\n').filter((l) => l.startsWith('- '))] : []),
     ...(o.quoted?.length ? ['', `These name something on a screen that was just changed, so their words may be out of date: ${o.quoted.map((id) => `\`${id}\``).join(', ')}.`] : []),
     '',

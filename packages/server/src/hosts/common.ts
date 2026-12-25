@@ -35,7 +35,7 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
   {
     name: 'illuminate_ux',
-    description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person clicks a screen to change what is on it, and drags, adds or takes out screens; you make the changes and the screens update. Returns the first piece of work for you to do.',
+    description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person talks with you there about what they see, points at things on a screen, and drags, adds or takes out screens; the screens update as you change the code. Returns the first piece of work for you to do.',
     annotations: local('Open the design page'),
     inputSchema: {
       type: 'object',
@@ -73,6 +73,19 @@ export const SHARED_TOOLS: ToolDef[] = [
       type: 'object',
       properties: { request_id: { type: 'string' }, reason: { type: 'string' } },
       required: ['request_id', 'reason'],
+    },
+  },
+  {
+    name: 'illuminate_draw',
+    description: 'For a request from the design page: show the person a screen as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
+    annotations: local('Draw on the design page'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        request_id: { type: 'string', description: 'The request you are working on.' },
+        versions: { type: 'array', items: { type: 'object' }, description: 'Up to 6, each as `versions` in that request\'s output: `name`, `screen`, and `edits` or `html`; `from`, `css`, `light` where needed.' },
+      },
+      required: ['request_id', 'versions'],
     },
   },
   {

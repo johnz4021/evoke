@@ -45,6 +45,8 @@ export type AtWork = {
   now(now: Now | null): void;
   /** Takes what the person has said about this work that the agent hasn't heard yet. */
   said(): string[];
+  /** Puts what it drew on the page, for a request that shows drawings; returns what is wrong with them. */
+  draw?: (versions: unknown) => string[];
   /** It stopped without handing this in; `why` is a sentence for the person. */
   stopped(why: string): void;
 };
@@ -129,6 +131,7 @@ export function createBridge(o: {
         },
         now: (now) => req.onProgress?.({ kind: 'now', text: '', now }),
         said: () => req.said?.() ?? [],
+        draw: req.draw,
         stopped: (why) => entry.reject(new AgentStopped(why)),
         timers: [],
         resolve: (r) => {

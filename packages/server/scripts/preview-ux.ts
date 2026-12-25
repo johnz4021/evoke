@@ -1,6 +1,6 @@
 // Preview the design page without calling Claude: a copy of a small booking app (test/fixtures/booking-app), really run
 // and really pictured (it needs Chrome), with a stand-in for Claude that really changes its files.
-//   npm run preview:ux   (then open the printed link; click something on a screen and type: make this say Reserve)
+//   npm run preview:ux   (then open the printed link; open a screen and say: this feels cold; or click a button and say: make this say Reserve)
 import { startServer } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from '../test/booking';
 

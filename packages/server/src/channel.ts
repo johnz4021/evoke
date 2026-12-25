@@ -79,7 +79,7 @@ export const CHANNEL_INSTRUCTIONS = [
   '- When the person asks how something works across files ("what happens when…", "how does X reach Y", "what did this change do"), what someone sees or goes through in the app (a user journey), or how a change would look before it\'s made ("how would we add…", "plan…"), or asks for a map, diagram or walkthrough, call illuminate_map with their question in their own words.',
   '- A map can hold proposals: boxes and arrows that aren\'t in the code yet, or that would change or go, drawn on top of the code as it is. The request explains how. illuminate works out from the code which proposals are done, and an open map keeps up as the code changes, so the person sees what you build.',
   '- A map can show a change that was made: "what did you just change?", "what did the last commit do?". The request explains how. You draw the code as it is now and name the commit to compare with; illuminate works out from the two versions what is new, different or gone. Use it when the person wants to see what a task changed.',
-  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), or asks for the design page, call illuminate_ux with the part of the app they mean. It opens a page with the app\'s screens in the order people go through them, where they click things to change them and drag, add or take out screens. What they ask for there comes to you as requests; the page shows the result, so don\'t start the app to look at it.',
+  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), or asks for the design page, call illuminate_ux with the part of the app they mean. It opens a page with the app\'s screens in the order people go through them, and a conversation with you beside them. What they say there comes to you as requests, with what they pointed at; you can answer, draw versions of a screen for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
   '- illuminate gives you work as requests in tool results. Each request says what to do and the JSON to return. Explore the code with Read, Grep and Glob, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
   '- A picture of the screen can ground a map for people who don\'t read code. Use your judgement: when a flow starts from something the person sees (a button, a form, a page) a screen on that box helps; for backend-only questions leave screens out. illuminate_screens lists what this repo can show; illuminate_capture screenshots a page already running on this machine, or an HTML file in the repo, and shows you the result. Look at it before using it: if it shows a login page, an error or the wrong state, don\'t use it. Never start the app yourself to get a screenshot. When nothing is running, a map can still show a wireframe of the page drawn from the code; the request explains how.',
   '- Never read secret files (.env, keys).',
@@ -174,7 +174,7 @@ export function createChannel(o: ChannelOptions) {
     const ready = async (mapId: string, question: string, screens = '') => {
       const s = await servers.get(root);
       if (s && createStore(root).get(mapId)?.meta.ux) {
-        return [`The design page for "${question}" is ready: ${s.pageUrl(mapId)}`, screens, 'Tell the person in a sentence: they can click a screen to change what is on it, and drag, add or take out screens in the flow.', h.followUp].filter(Boolean).join('\n');
+        return [`The design page for "${question}" is ready: ${s.pageUrl(mapId)}`, screens, 'Tell the person in a sentence: they can open a screen, point at anything on it and talk to you about it there, and drag, add or take out screens in the flow.', h.followUp].filter(Boolean).join('\n');
       }
       const r = lastReport.get(mapId);
       return [
@@ -201,7 +201,7 @@ export function createChannel(o: ChannelOptions) {
     if (e.ux && e.job === 'ask') {
       // Asked on a design page: the page shows it, and what they asked for next may already be on its way.
       if (e.ux.more) return;
-      const said = e.status === 'failed' ? `That stopped before it was done: ${e.error ?? 'unknown error'}. The page says so.` : 'It is done, and the page shows it. Say nothing about it here unless something needs them.';
+      const said = e.status === 'failed' ? `That stopped before it was done: ${e.error ?? 'unknown error'}. The page says so.` : 'It is done, and the page shows it. Your reply is there, so don\'t repeat it here.';
       for (const f of [...finished]) f([said, h.followUp].filter(Boolean).join('\n'));
       return;
     }
@@ -331,6 +331,12 @@ export function createChannel(o: ChannelOptions) {
           const id = String(args.request_id ?? '');
           const ok = bridge.fail(id, String(args.reason ?? 'no reason given'));
           return text(ok ? 'Told the person on the map.' : 'No such request is waiting.');
+        }
+        case 'illuminate_draw': {
+          const at = bridge.inHand().find((e) => e.id === args.request_id);
+          if (!at?.draw) return text(at ? 'This request has no canvas to draw on. Return what it asks for.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
+          const problems = at.draw(args.versions);
+          return problems.length ? text(`Not shown yet. Put these right and draw them again:\n${problems.map((p) => `- ${p}`).join('\n')}`, true) : text('It is on the canvas. Carry on with the request.');
         }
         case 'illuminate_screens': {
           const root = rootOf(args.repo);

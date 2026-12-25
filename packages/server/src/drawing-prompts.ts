@@ -58,7 +58,7 @@ export function drawAgainPrompt(problems: readonly string[], look: boolean): str
 
 /** `drawings`, returned with a change that was built: what looks different now. */
 export const DRAWINGS_AFTER = [
-  '`drawings`: illuminate shows drawings of the screens, made from the code, not the running app. Return in `drawings.screens` each screen that looks different now from how it is drawn (`screen` is its id), and only those: usually `edits` (`find` is text that is in its drawing exactly once, `replace` what goes there; `all: true` to replace it everywhere), else a whole new `html`; and `files`, whole, if it is drawn from other files now. `drawings.look.add` is for CSS they need besides; it applies to every screen. Leave `drawings` out when nothing looks different from its drawing.',
+  '`drawings`: illuminate shows drawings of the screens, made from the code, not the running app. Return in `drawings.screens` each screen that looks different now from how it is drawn (`screen` is its id), and only those: usually `edits` (`find` is text that is in its drawing exactly once, `replace` what goes there; `all: true` to replace it everywhere), else a whole new `html`; `from`, a version\'s name, when you built it as that version shows it; and `files`, whole, if it is drawn from other files now. `drawings.look.add` is for CSS they need besides; it applies to every screen. Leave `drawings` out when nothing looks different from its drawing.',
 ];
 
 /** The screens and their drawings, for work in a session that may not have made them. */
@@ -68,20 +68,6 @@ export function drawingsSection(set: DrawingSet, names: ReadonlyMap<string, stri
     'The stylesheet they share:', '```css', set.css, '```',
     ...ids.filter((id) => set.screens[id]).flatMap((id) => [`\`${id}\` "${names.get(id) ?? id}":`, '```html', set.screens[id]!.html, '```']),
   ];
-}
-
-/** Draws a change before it is built, so they see it within seconds. */
-export function drawChangePrompt(o: { screen: { id: string; name: string }; on: string | null; said: string; set: DrawingSet }): string {
-  return [
-    `The person is looking at the drawing of "${o.screen.name}" on illuminate's design page and wants something changed. First draw it, so they see it straight away; you'll be asked to build it right after. Don't change any code yet, and read code only if you can't draw it without.`,
-    o.on ? `- They clicked ${o.on}.` : '- They clicked nothing in particular: it is about the screen as a whole.',
-    `- They said: "${o.said}"`,
-    '',
-    ...drawingsSection(o.set, new Map([[o.screen.id, o.screen.name]]), [o.screen.id]),
-    '',
-    'Make exactly that change, in the app\'s own style, and nothing else. When what they said leaves room, use it well: they want to see good design, not the least that would do.',
-    `Return \`screens\` with the one screen (\`screen\`: \`${o.screen.id}\`): \`edits\` (\`find\` is text that is in its drawing exactly once, \`replace\` what goes there; \`all: true\` to replace it everywhere), or a whole new \`html\` when most of it changes. \`look.add\` is for CSS it needs besides. If they asked a question, or nothing on the screen would look different, return no screens.`,
-  ].join('\n');
 }
 
 /** A planned screen that isn't in the app yet, drawn as if it were. */

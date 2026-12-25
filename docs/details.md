@@ -176,9 +176,12 @@ can tie it to the code. Screenshots are saved under `.illuminate/screens/`.
 ## The design page (an experiment)
 
 A page for working on how an app looks and flows. It shows the part you name as a flow of the app's own screens, drawn
-from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. Click a screen, then anything on
-it, and say what should change: the drawing changes first, then the code. Drag screens to reorder them, press + to add one or × to take one out: those stay a plan until you
-press Build, and "What would this break?" looks at the plan first. Every change has an Undo.
+from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. Beside them is
+a conversation with your Claude Code session: open a screen, click anything on it, and ask, wonder or say what should
+change. Claude answers, draws versions you can flip between on the screen, or changes the code and updates the drawing,
+whatever fits, and you can add to what it is doing while it works. Drag screens to reorder them, press + to add one or ×
+to take one out: those stay a plan until you press Build, and "What would this break?" looks at the plan first. Every
+change to the code has an Undo.
 
 ```
 npm run preview:ux                                           # a sample app and a scripted Claude; costs nothing

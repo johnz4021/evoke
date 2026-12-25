@@ -128,6 +128,8 @@ export const RawLook = z.object({
   summary: z.string().min(1).max(600),
   notes: z.array(z.object({ screen: z.string(), text: z.string().min(1).max(400) })).max(5).default([]),
 });
+/** Changes to a drawing's HTML. `all`: everywhere it is, not only in one place. */
+const DrawingEdits = z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40);
 /**
  * Drawings of an app's screens (drawings.ts): the look they share, and each screen as HTML, or changes to the HTML it
  * has. What may be in them is checked in core (drawing.ts).
@@ -146,9 +148,10 @@ export const RawDrawings = z.object({
     .array(
       z.object({
         screen: z.string().min(1),
+        /** Starts from a version drawn earlier (`RawVersion`), by its name, instead of the drawing there is. */
+        from: z.string().min(1).optional(),
         html: z.string().min(1).optional(),
-        /** `all`: everywhere it is, not only in one place. */
-        edits: z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40).optional(),
+        edits: DrawingEdits.optional(),
         files: z.array(z.string().min(1)).max(30).optional(),
         light: z.boolean().optional(),
       }),
@@ -157,9 +160,32 @@ export const RawDrawings = z.object({
     .default([]),
 });
 export type RawDrawings = z.output<typeof RawDrawings>;
-/** A change built from the design page: the report or the edits any change comes back as, and what looks different now. */
-export const RawDesignReport = RawChangeReport.extend({ drawings: RawDrawings.optional() });
-export const RawDesignFix = RawFix.extend({ drawings: RawDrawings.optional() });
+/** A screen as it could be, drawn to be looked at: nothing of it is in the code. */
+export const RawVersion = z.object({
+  name: z.string().min(1).max(40),
+  /** The screen it is a version of; left out for one the app doesn't have. */
+  screen: z.string().min(1).optional(),
+  /** Another version's name, to start from that one instead of the screen as it is drawn. */
+  from: z.string().min(1).optional(),
+  html: z.string().min(1).optional(),
+  edits: DrawingEdits.optional(),
+  css: z.string().optional(),
+  light: z.boolean().optional(),
+});
+export type RawVersion = z.output<typeof RawVersion>;
+export const RawVersions = z.array(RawVersion).min(1).max(6);
+/** What a message on the design page comes back with: the reply, and whatever was drawn or changed for it. */
+const DesignReply = z.object({
+  concept: z.string().min(1),
+  versions: z.array(RawVersion).max(6).optional(),
+  /** What looks different now that the code was changed. */
+  drawings: RawDrawings.optional(),
+  /** The code now has other screens, or other ways between them. */
+  flow: z.boolean().optional(),
+});
+export const RawDesignReport = DesignReply;
+/** The same where the agent can't edit files: it writes the change down. */
+export const RawDesignFix = DesignReply.extend({ edits: RawFix.shape.edits, creates: RawFix.shape.creates });
 
 export const MAP_SCHEMA = toSchema(WrittenMap);
 export const MAP_PATCH_SCHEMA = toSchema(RawMapPatch);

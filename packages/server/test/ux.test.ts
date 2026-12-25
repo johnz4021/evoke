@@ -159,7 +159,7 @@ describe('changing something on a screen', () => {
   it('is made straight away, shown, and can be undone', async () => {
     const id = await design();
     const redrawn = did(MAP_PATCH_SCHEMA);
-    expect((await ux(id, 'edit', { box: 'time', on: { tag: 'h1', text: 'Pick a time' }, said: 'make this say Choose a slot' })).status).toBe(202);
+    expect((await ux(id, 'message', { box: 'time', on: { tag: 'h1', text: 'Pick a time' }, said: 'make this say Choose a slot' })).status).toBe(202);
     let m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && (await words(x, 'time'))?.includes('Choose a slot'));
     expect(m.ux.edits[0]).toMatchObject({ name: 'Pick a time', files: ['src/screens/time.jsx'], undoable: true });
     expect(m.ux.edits[0].before).toBeTruthy();
@@ -178,12 +178,12 @@ describe('changing something on a screen', () => {
 
   it('moves citations by code when only words changed, and asks Claude only when the flow quotes them', async () => {
     const id = await design();
-    await ux(id, 'edit', { box: 'booked', on: { tag: 'h1', text: 'You’re booked' }, said: 'make this say See you there' });
+    await ux(id, 'message', { box: 'booked', on: { tag: 'h1', text: 'You’re booked' }, said: 'make this say See you there' });
     let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
     expect(m.report.summary.unconfirmed).toBe(0);
     expect(did(MAP_PATCH_SCHEMA)).toBe(0);
     const picture = m.report.screens.services.show.capture;
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && quiet(x));
     expect(did(MAP_PATCH_SCHEMA)).toBe(1);
     expect(m.ux.flow.arrows.map((a: any) => a.label)).toContain('taps Reserve');
@@ -193,8 +193,8 @@ describe('changing something on a screen', () => {
 
   it('takes several, one after the other, and undoes the later one first', async () => {
     const id = await design();
-    await ux(id, 'edit', { box: 'details', on: { tag: 'h1', text: 'Your details' }, said: 'make this say About you' });
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'h1', text: 'Your details' }, said: 'make this say About you' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     const m = await until(id, (x) => x.ux.edits.length === 2 && x.ux.edits.every((e: any) => e.status === 'done') && !x.job);
     expect(code('src/screens/details.jsx')).toMatch(/About you[\s\S]*Reserve/);
     expect(m.ux.edits.map((e: any) => e.undoable)).toEqual([false, true]);
@@ -209,7 +209,7 @@ describe('changing something on a screen', () => {
 
   it('refuses to undo over work done since, and loses none of it', async () => {
     const id = await design();
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
     const mine = `${code('src/screens/details.jsx')}// mine\n`;
     writeFileSync(join(root, 'src/screens/details.jsx'), mine);
@@ -224,10 +224,10 @@ describe('changing something on a screen', () => {
       if (req.schema !== DESIGN_FIX_SCHEMA) return base(req);
       asked.push(req);
       const find = ++tries === 1 ? 'not in the file' : 'Finish booking';
-      return { output: { summary: 'The button says Reserve.', edits: [{ file: 'src/screens/details.jsx', find, replace: 'Reserve' }], creates: [] }, sessionId: 's', cost: 0 };
+      return { output: { concept: 'The button says Reserve.', edits: [{ file: 'src/screens/details.jsx', find, replace: 'Reserve' }], creates: [] }, sessionId: 's', cost: 0 };
     };
     const id = await design(agent, false);
-    await ux(id, 'edit', { box: 'details', said: 'the button should say Reserve' });
+    await ux(id, 'message', { box: 'details', said: 'the button should say Reserve' });
     const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
     expect(tries).toBe(2);
     expect(m.ux.edits[0]).toMatchObject({ reply: 'The button says Reserve.', undoable: true });
@@ -242,11 +242,68 @@ describe('changing something on a screen', () => {
       throw new Error('Claude ran out of room');
     };
     const id = await design(agent);
-    await ux(id, 'edit', { box: 'details', said: 'make it nicer' });
+    await ux(id, 'message', { box: 'details', said: 'make it nicer' });
     const m = await until(id, (x) => x.ux.edits[0]?.status === 'failed');
     expect(m.ux.edits[0].reply).toContain('Claude ran out of room');
     expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).status).toBe(202);
     expect(existsSync(join(root, 'src/half.js'))).toBe(false);
+  });
+});
+
+describe('the conversation', () => {
+  it('is only a conversation when nothing was asked to change', async () => {
+    const id = await design();
+    await ux(id, 'message', { box: 'details', said: 'why does this ask for a phone number?' });
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(m.ux.edits[0]).toMatchObject({ files: [], undoable: false, name: 'Your details' });
+    // About the flow as a whole, with what was said before it.
+    await ux(id, 'message', { said: 'and does the order make sense?' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(prompt).toContain('They are looking at the whole flow.');
+    expect(prompt).toContain('- They, about "Your details": "why does this ask for a phone number?"');
+    expect(prompt).toContain(`  You: ${m.ux.edits[0].reply}`);
+    expect((await ux(id, 'message', { said: ' ' })).status).toBe(400);
+    expect((await ux(id, 'message', { box: 'gone', said: 'x' })).status).toBe(404);
+  });
+
+  it('passes on what is said while Claude is at work, and answers in a turn of its own what it didn\'t hear', async () => {
+    const base = bookingAgent(root, { asked });
+    let hear: ((also: boolean) => void) | null = null;
+    const heard: string[] = [];
+    const id = await design(async (req) => {
+      if (req.schema === DESIGN_REPORT_SCHEMA && !heard.length) {
+        await new Promise<void>((r) => { hear = () => r(); });
+        heard.push(...req.said!());
+        await new Promise<void>((r) => { hear = () => r(); });
+      }
+      return base(req);
+    });
+    await ux(id, 'message', { box: 'details', said: 'is this too long?' });
+    await until(id, () => hear);
+    await ux(id, 'message', { box: 'time', on: { tag: 'h1', text: 'Pick a time' }, said: 'this one too?' });
+    const first = hear!;
+    first(true);
+    await until(id, () => heard.length && hear !== first);
+    expect(heard).toEqual(['About "Pick a time", the heading “Pick a time”: this one too?']);
+    await ux(id, 'message', { said: 'and the rest?' });
+    expect((await get(id)).ux.edits).toHaveLength(1);
+    hear!(true);
+    const m = await until(id, (x) => x.ux.edits.length === 2 && x.ux.edits[1].status === 'done' && !x.job);
+    expect(m.ux.edits[0].also.map((a: any) => a.said)).toEqual(['this one too?']);
+    expect(m.ux.edits[1]).toMatchObject({ said: 'and the rest?', box: null });
+  });
+
+  it('draws the flow again when Claude says it goes another way now', async () => {
+    const base = bookingAgent(root, { asked });
+    const id = await design(async (req) => {
+      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      writeFileSync(join(root, 'src/flow.js'), code('src/flow.js').replace("  'time',\n  'details',\n", "  'details',\n  'time',\n"));
+      return { output: { concept: 'They leave their details first now.', flow: true }, sessionId: 's', cost: 0 };
+    });
+    await ux(id, 'message', { said: 'ask for their details before the time' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(m.ux.flow.arrows.map((a: any) => `${a.from}>${a.to}`)).toContain('details>time');
   });
 });
 
@@ -368,51 +425,132 @@ describe('screens drawn from the code', () => {
     expect((await fetch(`${server!.url}/api/repo-asset?file=src/main.jsx&t=${server!.token}`)).status).toBe(404);
   });
 
-  it('show a change before it is built, then what was built, and go back with Undo', async () => {
+  it('show a change before it is built where Claude draws it, then what was built, and go back with Undo', async () => {
     const base = bookingAgent(root, { asked });
     let build: (() => void) | null = null;
     const id = await drawn(async (req) => {
-      if (req.schema === DESIGN_REPORT_SCHEMA) await new Promise<void>((r) => { build = r; });
-      return base(req);
+      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      expect(req.draw!([{ name: 'Reserve', screen: 'nowhere', html: '<p>x</p>' }])[0]).toContain('no screen `nowhere`');
+      expect(req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: 'not there', replace: 'x' }] }])[0]).toContain('not in the drawing');
+      expect(req.draw!('nonsense')).not.toEqual([]);
+      expect(req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: '>Finish booking<', replace: '>Reserve<' }] }])).toEqual([]);
+      await new Promise<void>((r) => { build = r; });
+      const { output, ...rest } = await base({ ...req, draw: undefined });
+      return { ...rest, output: { concept: (output as any).concept } };
     });
     const was = (await get(id)).ux.drawings.screens;
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
-    let m = await until(id, (x) => x.ux.drawings.drafts.details && build);
-    expect((await page(m.ux.drawings.drafts.details)).html).toContain('>Reserve<');
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    let m = await until(id, (x) => x.ux.edits[0]?.versions.length && build);
+    expect((await page(m.ux.edits[0].versions[0].v)).html).toContain('>Reserve<');
     expect(code('src/screens/details.jsx')).toContain('Finish booking');
+    expect(await shown(m, 'details')).toContain('Finish booking');
     build!();
     m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
     expect(code('src/screens/details.jsx')).toContain('Reserve');
-    expect(m.ux.drawings.drafts).toEqual({});
+    // It drew one version of the screen and changed that screen's code: that is how it looks now.
     expect(await shown(m, 'details')).toContain('>Reserve<');
-    expect(m.ux.edits[0].drawnBefore).toBe(was.details.v);
+    expect(m.ux.edits[0]).toMatchObject({ drawnBefore: was.details.v, versions: [{ name: 'Reserve', built: true }] });
+    expect(m.ux.edits[0].versions[0].sketch).toBeUndefined();
     for (const s of Object.values<any>(m.ux.drawings.screens)) expect(s).toMatchObject({ stale: false, notFound: [] });
     await ux(id, 'undo', { edit: m.ux.edits[0].id });
     m = await get(id);
     expect(m.ux.drawings.screens).toEqual(was);
   });
 
-  it('take the change back when it couldn\'t be built', async () => {
+  it('are as they were when a change couldn\'t be built', async () => {
     const base = bookingAgent(root, { asked });
     const id = await drawn(async (req) => {
       if (req.schema === DESIGN_REPORT_SCHEMA) throw new Error('Claude ran out of room');
       return base(req);
     });
     const was = (await get(id)).ux.drawings;
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     const m = await until(id, (x) => x.ux.edits[0]?.status === 'failed' && !x.job);
     expect(m.ux.drawings).toEqual(was);
   });
 
-  it('are drawn again when nothing usable was drawn for a change', async () => {
+  it('are drawn again when what was drawn for a change can\'t be used', async () => {
     const base = bookingAgent(root, { asked });
     const id = await drawn(async (req) => {
-      const r = await base(req);
-      return req.schema === DRAWINGS_SCHEMA && req.prompt.includes('First draw it') ? { ...r, output: { screens: [] } } : r;
+      const r = await base({ ...req, draw: undefined });
+      return req.schema === DESIGN_REPORT_SCHEMA ? { ...r, output: { concept: 'Done.', drawings: { screens: [{ screen: 'details', from: 'a version nobody drew' }] } } } : r;
     });
-    await ux(id, 'edit', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     const m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && still(x) && (await shown(x, 'details')).includes('>Reserve<'));
     expect(m.ux.drawings.screens.details.stale).toBe(false);
+  });
+
+  it('come in versions to look at and choose from: nothing is written until one is settled on', async () => {
+    const id = await drawn();
+    const was = (await get(id)).ux.drawings;
+    await ux(id, 'message', { box: 'details', said: 'this feels cold' });
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
+    expect(m.ux.edits[0]).toMatchObject({ files: [], undoable: false, versions: [{ name: 'Warmer', screen: 'details', built: false }, { name: 'Bolder', built: false }] });
+    expect(m.ux.edits[0].reply).toContain('Warmer');
+    expect((await page(m.ux.edits[0].versions[1].v)).html).toContain('Your details!');
+    expect(m.ux.drawings).toEqual(was);
+    expect(code('src/screens/details.jsx')).toContain('<h1>Your details</h1>');
+
+    await ux(id, 'message', { box: 'details', showing: 'Warmer', said: 'Go with “Warmer”.' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && still(x));
+    const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(prompt).toContain('On show is your version "Warmer".');
+    expect(prompt).toContain('Nearly there: your details</h1>');
+    expect(prompt).toContain('- They, about "Your details": "this feels cold"');
+    expect(prompt).toContain('You drew "Warmer" of "Your details", "Bolder" of "Your details"');
+    expect(code('src/screens/details.jsx')).toContain('Nearly there: your details');
+    expect(await shown(m, 'details')).toContain('Nearly there: your details');
+    expect(m.ux.edits[0].versions.map((v: any) => v.built)).toEqual([true, false]);
+    // Undone, both can be chosen again.
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
+    expect((await get(id)).ux.edits[0].versions.map((v: any) => v.built)).toEqual([false, false]);
+  });
+
+  it('shown on the way are built once the change is, however Claude says what changed', async () => {
+    const id = await drawn();
+    await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
+    expect(m.ux.edits[0].versions).toMatchObject([{ name: 'Reserve', built: true }]);
+    expect(await shown(m, 'details')).toContain('>Reserve<');
+  });
+
+  it('that can\'t be shown are sent back once, and what the reply said is kept', async () => {
+    const base = bookingAgent(root, { asked });
+    let tries = 0;
+    const id = await drawn(async (req) => {
+      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      asked.push(req);
+      const html = tries++ ? '<div><h1>A new one</h1></div>' : '<script>1</script>';
+      return { output: { concept: tries === 1 ? 'Here is one.' : 'Again.', versions: [{ name: 'New', html }] }, sessionId: 's', cost: 0 };
+    });
+    await ux(id, 'message', { said: 'what could come after this' });
+    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
+    expect(tries).toBe(2);
+    expect(m.ux.edits[0]).toMatchObject({ reply: 'Here is one.', versions: [{ name: 'New', screen: null }] });
+    expect((await page(m.ux.edits[0].versions[0].v)).html).toContain('A new one');
+  });
+
+  it('of a planned screen change with what is said about it, or by choosing one', async () => {
+    const base = bookingAgent(root, { asked });
+    let names = ['With a photo'];
+    const id = await drawn(async (req) => {
+      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      asked.push(req);
+      const screen = /They have the screen "Bring a friend" \(`([\w-]+)`\)/.exec(req.prompt)![1]!;
+      return { output: { concept: 'Drawn.', versions: names.map((name) => ({ name, screen, edits: [{ find: '</h1>', replace: `</h1><p>${name}</p>` }] })) }, sessionId: 's', cost: 0 };
+    });
+    await ux(id, 'step', { kind: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
+    let m = await until(id, (x) => Object.keys(x.ux.sketches).length);
+    const { screen } = m.ux.steps[0];
+    await ux(id, 'message', { box: screen, said: 'add a photo' });
+    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(m.ux.steps[0].drawing.html).toContain('With a photo');
+    names = ['A', 'B'];
+    await ux(id, 'message', { box: screen, said: 'two more' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    expect(m.ux.steps[0].drawing.html).not.toContain('<p>B</p>');
+    expect((await ux(id, 'take', { edit: m.ux.edits[1].id, name: 'B' })).status).toBe(202);
+    expect((await get(id)).ux.steps[0].drawing.html).toContain('<p>B</p>');
   });
 
   it('say so when their code is changed elsewhere, and are drawn again when asked', async () => {

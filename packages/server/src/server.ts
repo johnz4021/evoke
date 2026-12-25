@@ -390,7 +390,13 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       ticking.unref?.();
       uxTicks.set(mapId, ticking);
       const say = progress(mapId, 'ask');
-      return { signal, onProgress: say, said: takeSaid(mapId), status: (text) => say({ kind: 'status', text }) };
+      return { signal, onProgress: say, said: takeSaid(mapId), heard: () => heard(mapId).length, status: (text) => say({ kind: 'status', text }) };
+    },
+    pass(mapId, said) {
+      const job = jobs.get(mapId);
+      if (job?.kind !== 'ask' || job.stopping) return false;
+      updateJob(mapId, { said: [...(job.said ?? []), { text: said, passed: false }] });
+      return true;
     },
     end(mapId, question, r) {
       clearInterval(uxTicks.get(mapId));
@@ -1037,7 +1043,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       const body = await readBody(req);
       const text = (v: unknown) => (typeof v === 'string' ? v : '');
       const what: Record<string, () => void> = {
-        edit: () => ux.edit(mapId, body),
+        message: () => ux.message(mapId, body),
+        take: () => ux.take(mapId, text(body.edit), text(body.name)),
         undo: () => ux.undo(mapId, text(body.edit)),
         drop: () => ux.drop(mapId, text(body.edit)),
         step: () => ux.step(mapId, body),

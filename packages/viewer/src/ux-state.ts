@@ -1,10 +1,33 @@
 // What a design page (ux.tsx) knows, and how it changes with what the server says.
 import type { JobInfo } from './api';
 import { DEFAULT_AGENT } from './asking';
-import type { CheckReport, MapMeta, PageAgent, Pictures, ServerEvent, UxState } from './types';
+import type { CheckReport, MapMeta, PageAgent, Pictures, ServerEvent, UxState, UxTurn } from './types';
 
 export type Page = { phase: 'loading' | 'making' | 'ready' | 'failed' | 'missing'; meta: MapMeta | null; question: string; report: CheckReport | null; job: JobInfo | null; error: string | null; ux: UxState | null; pictures: Pictures | null; agent: PageAgent };
 export const START: Page = { phase: 'loading', meta: null, question: '', report: null, job: null, error: null, ux: null, pictures: null, agent: DEFAULT_AGENT };
+
+/** Something on a screen they clicked: `i` is its place among the screen's parts. */
+export type Pointed = { tag: string; text: string; sample?: boolean; i: number };
+/** A version the agent drew, on show in place of its screen (`screen` null: of a screen the app doesn't have). */
+export type Showing = { turn: string; name: string; screen: string | null };
+type Version = UxTurn['versions'][number];
+
+/**
+ * The versions of a screen there are to choose from: those of the last turn that drew any. None once one of them was
+ * built, or the screen's code was changed for something said about it later.
+ */
+export function offered(ux: Pick<UxState, 'edits'>, screen: string): { turn: string; versions: Version[] } | null {
+  for (const e of [...ux.edits].reverse()) {
+    const mine = e.versions.filter((v) => v.screen === screen && v.v);
+    if (mine.length) return mine.some((v) => v.built) ? null : { turn: e.id, versions: mine };
+    if (e.box === screen && e.status === 'done' && e.files?.length) return null;
+  }
+  return null;
+}
+/** Every version drawn on this page, to tell which are new. */
+export const versionsIn = (ux: Pick<UxState, 'edits'> | null): (Showing & { built: boolean })[] =>
+  (ux?.edits ?? []).flatMap((e) => e.versions.filter((v) => v.v).map((v) => ({ turn: e.id, name: v.name, screen: v.screen, built: v.built })));
+export const sameVersion = (a: Showing, b: Showing) => a.turn === b.turn && a.name === b.name && a.screen === b.screen;
 
 /** The page after something happened on the server. */
 export function onEvent(p: Page, e: ServerEvent, mapId: string): Page {

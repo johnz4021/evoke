@@ -12,7 +12,7 @@ import { createRepoReader, FRAMES, readDrawing, readLook, repoFont, repoImage, s
 import type { Agent, Progress } from './agent';
 import { drawAgainPrompt, drawScreensPrompt } from './drawing-prompts';
 import type { Status } from './maker';
-import { DRAWINGS_SCHEMA, RawDrawings } from './schemas';
+import { DRAWINGS_SCHEMA, RawDrawings, type RawVersion } from './schemas';
 import type { StoredMap } from './store';
 
 /** A drawing on its own: `css` is what it needs beside the shared stylesheet; `light`: the system's bars over it are light. */
@@ -26,8 +26,6 @@ export type DrawingsState = {
   height: number;
   /** `v` names the drawing as it is now: another one, another name. */
   screens: Record<string, { v: string; stale: boolean; notFound: string[]; files: string[] }>;
-  /** A change being made to a screen, drawn before it is built. */
-  drafts: Record<string, string>;
 };
 
 /** Screens asked for at a time: the first few soon, then the rest, each shown as it comes. */
@@ -72,9 +70,9 @@ export function drawingPage(p: Page, token: string): string {
 export type Taken = { set: DrawingSet | null; /** What was drawn. */ done: string[]; problems: string[] };
 /**
  * What the agent returned, put on a set of drawings: each screen that can be shown, and what is wrong with the others.
- * `from`: the files a screen comes from besides those the agent names. `drafts`: drawings its edits start from.
+ * `from`: the files a screen comes from besides those the agent names. `starts`: drawings its edits start from.
  */
-export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawings, o: { allowed: ReadonlySet<string>; from: (id: string) => readonly string[]; drafts?: Readonly<Record<string, Sketch>> }): Taken {
+export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawings, o: { allowed: ReadonlySet<string>; from: (id: string) => readonly string[]; starts?: Readonly<Record<string, Sketch>> }): Taken {
   const repo = createRepoReader(root);
   const problems: string[] = [];
   const assets = (files: readonly string[]) => files.flatMap((f) => {
@@ -99,7 +97,7 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
       problems.push(`${s.screen}: there is no such screen to draw`);
       continue;
     }
-    const base = o.drafts?.[s.screen]?.html ?? screens[s.screen]?.html;
+    const base = o.starts?.[s.screen]?.html ?? screens[s.screen]?.html;
     let html = s.html ?? base;
     const wrong: string[] = [];
     if (html === undefined) wrong.push('`html` is missing');
@@ -115,7 +113,7 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
         const named = [...new Set([...(s.files ?? screens[s.screen]?.files ?? []), ...o.from(s.screen)])];
         const sources = sourcesOf(named, repo);
         screens[s.screen] = {
-          html, ...(s.light ?? (s.html ? false : o.drafts?.[s.screen]?.light ?? screens[s.screen]?.light) ? { light: true as const } : {}),
+          html, ...(s.light ?? (s.html ? false : o.starts?.[s.screen]?.light ?? screens[s.screen]?.light) ? { light: true as const } : {}),
           files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(read.texts, [...sources.values()]),
         };
         done.push(s.screen);
@@ -143,7 +141,6 @@ export function createDrawings(o: {
 }) {
   const file = (id: string) => path.join(o.root, '.illuminate', 'drawings', `${id}.json`);
   const sets = new Map<string, DrawingSet | null>();
-  const drafts = new Map<string, Record<string, Sketch>>();
   /** Every drawing that can be on show, by its name: what the page fetches. */
   const pages = new Map<string, Page>();
 
@@ -215,7 +212,6 @@ export function createDrawings(o: {
         const s = set.screens[n.id];
         return s && !pictured(n) ? [[n.id, { v: named(set, s), stale: old.has(n.id), notFound: s.notFound, files: s.files }]] : [];
       })),
-      drafts: Object.fromEntries(Object.entries(drafts.get(mapId) ?? {}).map(([id, s]) => [id, named(set, s)])),
     };
   }
 
@@ -290,16 +286,16 @@ export function createDrawings(o: {
     /** The screens of a map with neither a picture nor a drawing. */
     undrawn: (map: CodeMap, mapId: string) => screensOf(map).filter((n) => !pictured(n) && !get(mapId)?.screens[n.id]).map((n) => n.id),
 
-    /** A change to a screen, drawn before it is built. False when it isn't a drawing that can be shown. */
-    draft(mapId: string, box: string, raw: RawDrawings): boolean {
+    /** A version of a screen (or of one the app doesn't have), to be looked at; or what is wrong with it. `start`: the version its edits are to. */
+    version(mapId: string, raw: RawVersion, start?: Sketch): Sketch | string[] {
       const set = get(mapId);
-      if (!set) return false;
-      const got = takeDrawings(o.root, set, raw, { allowed: new Set([box]), from: fromBox(mapId) });
-      const s = got.set?.screens[box];
-      if (!s || !got.done.includes(box)) return false;
-      drafts.set(mapId, { ...drafts.get(mapId), [box]: { html: s.html, ...(s.light ? { light: true as const } : {}), ...(raw.look?.add ? { css: raw.look.add } : {}) } });
-      o.tell(mapId);
-      return true;
+      if (!set) return ['the screens aren\'t drawn yet, so there is no look to draw it in'];
+      const id = raw.screen ?? 'new-screen';
+      const got = takeDrawings(o.root, set, { look: raw.css ? { add: raw.css } : undefined, screens: [{ screen: id, html: raw.html, edits: raw.edits, light: raw.light }] }, { allowed: new Set([id]), from: fromBox(mapId), ...(start ? { starts: { [id]: start } } : {}) });
+      const s = got.done.includes(id) ? got.set!.screens[id]! : null;
+      if (!s || got.problems.length) return got.problems.map((p) => (p.startsWith(`${id}: `) ? p.slice(id.length + 2) : p));
+      const css = [start?.css, raw.css].filter(Boolean).join('\n');
+      return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(css ? { css } : {}) };
     },
     /** A planned screen's drawing, if it is one that can be shown. The first drawing on a map brings its look with it. */
     planned(mapId: string, screen: string, raw: RawDrawings): Sketch | null {
@@ -310,41 +306,35 @@ export function createDrawings(o: {
       if (!was) put(mapId, { ...got.set!, screens: {} });
       return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(was && raw.look?.add ? { css: raw.look.add } : {}) };
     },
-    undraft(mapId: string, box: string) {
-      const { [box]: _, ...rest } = drafts.get(mapId) ?? {};
-      drafts.set(mapId, rest);
-    },
     /**
-     * After the code was changed: the drafts (and planned screens that were built) become the drawings, with whatever the
-     * agent says looks different now. `fresh`: the screens that were right for the code before, which are right for it
-     * now too unless they were said to look different. `changed`: the screen the change was asked on. Returns the screens
-     * whose drawing can't be right: what was said about them couldn't be used, or nothing was drawn for the change.
+     * After the code was changed: what was built from a drawing (`built`: a version, a planned screen) is how its screen
+     * looks now, with whatever the agent says looks different. `fresh`: the screens that were right for the code before,
+     * which are right for it now too unless they were said to look different. Returns the screens whose drawing can't be
+     * right: what was said about them couldn't be used.
      */
-    settle(mapId: string, how: { fresh: readonly string[]; built: Readonly<Record<string, Sketch>>; raw?: RawDrawings; changed?: string }): string[] {
+    settle(mapId: string, how: { fresh: readonly string[]; built: Readonly<Record<string, Sketch>>; raw?: RawDrawings }): string[] {
       const set = get(mapId);
       const map = o.store.get(mapId)?.map;
       if (!set || !map) return [];
       const from = fromBox(mapId);
-      const now: Record<string, Sketch> = { ...how.built, ...drafts.get(mapId) };
       const there = new Set(screensOf(map).map((n) => n.id));
-      let next: DrawingSet = { ...set, css: [set.css, ...new Set(Object.entries(now).filter(([id]) => there.has(id)).flatMap(([, s]) => (s.css ? [s.css] : [])))].join('\n'), screens: Object.fromEntries(Object.entries(set.screens).filter(([id]) => there.has(id))) };
+      const built = Object.entries(how.built).filter(([id]) => there.has(id));
+      const next: DrawingSet = { ...set, css: [set.css, ...new Set(built.flatMap(([, s]) => (s.css && !set.css.includes(s.css) ? [s.css] : [])))].join('\n'), screens: Object.fromEntries(Object.entries(set.screens).filter(([id]) => there.has(id))) };
       const again = (id: string, html: string, light: true | undefined, named: readonly string[]) => {
         const sources = sourcesOf([...new Set([...named, ...from(id)])], createRepoReader(o.root));
         next.screens[id] = { html, ...(light ? { light } : {}), files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(readDrawing(html).texts, [...sources.values()]) };
       };
       for (const id of how.fresh) if (next.screens[id]) again(id, next.screens[id]!.html, next.screens[id]!.light, next.screens[id]!.files);
-      for (const [id, s] of Object.entries(now)) if (there.has(id)) again(id, s.html, s.light, next.screens[id]?.files ?? []);
+      for (const [id, s] of built) again(id, s.html, s.light, next.screens[id]?.files ?? []);
       const said = how.raw ? takeDrawings(o.root, next, how.raw, { allowed: there, from }) : null;
-      drafts.delete(mapId);
       put(mapId, said?.set ?? next);
-      const lost = (how.raw?.screens ?? []).map((s) => s.screen).filter((id) => there.has(id) && !said!.done.includes(id));
-      if (how.changed && there.has(how.changed) && !now[how.changed] && !said?.done.includes(how.changed)) lost.push(how.changed);
-      return [...new Set(lost)];
+      // "As that version", and there is no such version: nothing says how it looks.
+      const lost = (s: RawDrawings['screens'][number]) => !said!.done.includes(s.screen) || (!!s.from && !s.html && !how.built[s.screen]);
+      return [...new Set((how.raw?.screens ?? []).filter((s) => there.has(s.screen) && lost(s)).map((s) => s.screen))];
     },
     /** All of a map's drawings, to go back to. */
     keep: (mapId: string) => get(mapId),
     restore(mapId: string, set: DrawingSet | null) {
-      drafts.delete(mapId);
       // Screens drawn since keep their drawing.
       put(mapId, set && { ...set, screens: { ...get(mapId)?.screens, ...set.screens } });
     },

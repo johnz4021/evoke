@@ -151,7 +151,7 @@ describe('the channel', () => {
     expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
     expect(client.getInstructions()).toContain('illuminate_submit');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_listen', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
+    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_listen', 'illuminate_draw', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
   });
 
   let mapUrl = '';
@@ -372,7 +372,7 @@ describe('the channel in Codex', () => {
     expect(client.getInstructions()).toContain('In Codex');
     expect(client.getInstructions()).toContain('illuminate_ask');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_question', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
+    expect(tools.map((t) => t.name)).toEqual(['illuminate_map', 'illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_ask', 'illuminate_more', 'illuminate_question', 'illuminate_draw', 'illuminate_screens', 'illuminate_capture', 'illuminate_open']);
     for (const t of tools) expect(t.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['illuminate_next', 'illuminate_more', 'illuminate_screens']);
     // Every call returns well inside Codex's tool timeout.
@@ -586,13 +586,27 @@ describe('the design page from the chat', () => {
 
       const url = new URL(opened[0]!);
       const post = (what: string, body: object) => fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}/ux/${what}`, { method: 'POST', headers: { 'x-illuminate-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const drawn = (id: string) => ({ screen: id, html: `<div class="p"><h1 data-sample>${id}</h1><button data-sample>Add</button></div>`, files: ['src/main.jsx'] });
+      const ids = (text: string) => [...text.matchAll(/^- `([\w-]+)` "/gm)].map((m) => m[1]!);
+      // Nothing to draw on for a request that isn't about one of the page's messages.
+      expect(await call('illuminate_draw', { request_id: requestId(ready), versions: [{ name: 'x', html: '<p>x</p>' }] })).toContain('no canvas');
+      const more = await call('illuminate_submit', { request_id: requestId(ready), output: { look: { frame: 'browser', css: '.p{padding:20px}' }, screens: ids(ready).slice(0, 3).map(drawn) } });
+      await call('illuminate_submit', { request_id: requestId(more), output: { screens: ids(more).map(drawn) } });
+
       const listening = call('illuminate_listen');
-      await post('edit', { box: 'details', on: { tag: 'button', text: 'Add' }, said: 'make it bigger' });
+      await post('message', { box: 'details', on: { tag: 'button', text: 'Add' }, said: 'make it bigger' });
       const work = await listening;
       expect(work).toContain('They said: "make it bigger"');
+      expect(work).toContain('illuminate_draw');
+      const draw = (versions: unknown) => call('illuminate_draw', { request_id: requestId(work), versions });
+      expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: 'nope', replace: 'x' }] }])).toContain('not in the drawing');
+      expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: '<button data-sample>', replace: '<button data-sample style="font-size:30px">' }] }])).toContain('on the canvas');
+      const page = await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { ux: { edits: { status: string; versions: { name: string; v: string }[] }[] } };
+      expect(page.ux.edits[0]).toMatchObject({ status: 'working', versions: [{ name: 'Bigger' }] });
       const done = await call('illuminate_submit', { request_id: requestId(work), output: { concept: 'It is bigger.' } });
       expect(done).toContain('the page shows it');
       expect(done).toContain('illuminate_listen');
+      expect(await draw([{ name: 'Late', screen: 'details', html: '<p>x</p>' }])).toContain('answered already');
     } finally {
       await client.close();
       await channel.close();

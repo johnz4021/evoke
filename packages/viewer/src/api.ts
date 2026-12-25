@@ -86,7 +86,7 @@ export const api = {
   /** A design page for a part of the app. */
   design: (question: string) => call<{ id: string }>('POST', '/api/maps', { question, ux: true }),
   /** Do something on a design page; what comes of it arrives as a `ux` event. */
-  ux: (id: string, what: 'edit' | 'undo' | 'drop' | 'step' | 'describe' | 'unstep' | 'look' | 'build' | 'focus', body: Record<string, unknown> = {}) =>
+  ux: (id: string, what: 'message' | 'take' | 'undo' | 'drop' | 'step' | 'describe' | 'unstep' | 'look' | 'build' | 'focus', body: Record<string, unknown> = {}) =>
     call<{ ok: true }>('POST', `/api/maps/${encodeURIComponent(id)}/ux/${what}`, body),
   parts: (capture: string) => call<ScreenParts>('GET', `/api/screens/${encodeURIComponent(capture)}.json`),
   /** Go inside a box: the map of its inside, made now unless it is drawn or being drawn already. */

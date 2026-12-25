@@ -567,10 +567,23 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   who do their own UX with agents): a page of its own (`/ux/<id>`, `ux.tsx` and `ux-*` in the viewer) where the app's
   flow is made of its screens, drawn from the code and changed there. The map behind it is an ordinary
   journey of screens only, marked `meta.ux` and checked like any other (Open as a map shows it).
-  - *Two paces* (`server/src/ux.ts`): a change on a screen ("make this say Reserve") is built straight away, one at a
-    time across the project, in the order asked, with an Undo; changes to the flow (add, move or take out a screen,
-    `flow.ts`) are a plan laid over the flow until Build, since moving one screen can break its neighbours. What would
-    this break? asks the agent about the plan and changes nothing. A planned screen is drawn as it would look.
+  - *The conversation* (`ux-chat.tsx`; `message` and `run` in `server/src/ux.ts`, `chatPrompt` in `ux-prompts.ts`): always
+    open beside the canvas, in place of the box on a screen that only took changes and the list of them (the point of
+    the page is to find out what they mean, which takes back and forth). A message goes with what is open, what they
+    clicked and which version is on show, and is one request to the same agent session. Whether to answer, draw or
+    change the code is the agent's judgement, as in a terminal: the prompt says what it has (the code, the canvas) and
+    what each part of the output is, never when to use which, and no code sorts messages. Don't add rules for it. The
+    code only sees what came back: files written give the turn an Undo and bring the flow and drawings up to date. Said
+    while it works, a message goes in after its current step (as on the maps); unheard, it is the next turn.
+  - *Versions*: the one way to draw what isn't built (`RawVersion`; `drawVersions`, `builtAs`). They come with the reply, or
+    in the middle of the work through the tool `illuminate_draw` (`draw` on `AgentRequest`), which is how a change is seen
+    before its code is written: the agent's choice now (it was always drawn first, then built, as two requests). They
+    take the screen's place, flipped between (`Flip`, `offered` in `ux-state.ts`); Go with this one is only the next
+    message. `from` starts from another version, or says which one was built. One can also be of a screen the app
+    doesn't have; of a planned screen, a single one becomes how it is planned.
+  - *The plan* (`flow.ts`): adding, moving or taking out a screen on the canvas is laid over the flow until Build, since
+    moving one screen can break its neighbours. What would this break? asks the agent about the plan and changes
+    nothing. A planned screen is drawn as it would look.
   - *Drawn screens* (`core/src/drawing.ts`, `server/src/drawings.ts`, `drawing-prompts.ts`, `drawn.tsx` and `drawn-parts.ts`
     in the viewer): at first only a running Next.js or Vite app could be shown, and anything else (a React Native app, the
     first one it was tried on) got the yellow wireframes, which said nothing about how it looks. So the agent draws every
@@ -580,8 +593,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     fonts) and looks its words up in the files it was drawn from: what isn't there goes back to the agent once, then is
     named on the page; what the app fills in is marked `data-sample`. How it looks can't be checked, so the page says it
     isn't a screenshot. It is shown in a frame that can't run anything (`sandbox`, and the rules it is served with).
-    A change is drawn first (`drafts`), then built, and the change's report says which other drawings look different
-    now (`settle`); a file changed elsewhere marks the drawings made from it out of date (`stale`).
+    What comes back with a change says which drawings look different now (`settle`); a file changed elsewhere marks the drawings made from it out of date (`stale`).
   - *Live screens* (`live.ts`): optional, for apps that can be run here (Real screens): real pictures take the drawings'
     place. While a page is open the private copy of the app (Real screens) stays running. The
     project's files are looked over about every second, what was written is brought in, and every screen is pictured
@@ -589,8 +601,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     screen that can't be reached any more is asked about, once for each state of the code. Whatever borrows the running
     copy (`hold`) brings in what was just written first, or a screen just built "doesn't exist" yet.
   - *The flow follows too* (`follow` in `ux.ts`): citations that only moved or got new words are fixed by code
-    (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a Build, or when its names or labels
-    quote the words that were clicked. No proposals or Before / After here: it shows the app as it is now.
+    (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a Build, when the agent says the flow changed (`flow`), or when its
+    names or labels quote the words that were clicked. No proposals or Before / After here: it shows the app as it is now.
   - *Undo* (`takeback.ts`) puts back exactly the files a change wrote, refusing when they changed since. Newest first
     where changes share a file. In memory only, and it needs a git repo with a commit.
   - Tests: `test/ux.test.ts` on a small booking app (`test/booking.ts`), with a stand-in agent that really edits its
@@ -604,6 +616,10 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     screens with one change or build came to $9 to $11 by the SDK's own count. Beside the SwiftUI app in a simulator, layout, sizes and
     colours matched; what differs is the made-up content. A change was drawn in 16 to 33 s and built within about a
     minute; a new screen was built in under 2 and compiled. Not tried: Flutter, Android, desktop.
+    The conversation was tried with real Claude Code on that Expo app: "why does this have two buttons…?" was answered
+    in 10 s and changed nothing; "it still feels cold, what could it be?" got three drawn versions in 89 s; "this one but
+    quieter" a new one in 18 s; Go with this one was built in 41 s, "make this say…" in 7 s. Asked to show a change
+    while building, it drew first, and took in what was said meanwhile.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

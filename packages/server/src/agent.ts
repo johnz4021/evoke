@@ -69,6 +69,8 @@ export type AgentRequest = {
   edits?: boolean;
   /** What the person has said about this work since it started and the agent hasn't heard yet. Taking it counts as passing it on. */
   said?: () => string[];
+  /** The agent can put drawings on the page while it works on this (the design page): takes them, and returns what is wrong with them. */
+  draw?: (versions: unknown) => string[];
   signal?: AbortSignal;
 };
 export type AgentResponse = { output: unknown; sessionId: string | null; cost: number | null };

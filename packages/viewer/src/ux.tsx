@@ -1,11 +1,11 @@
 // The page for working on an app's design (`/ux/<id>`): its screens, drawn from their code, in the order people go
-// through them. Two levels: the flow, where screens are moved, added and taken out (a plan until it is built), and one screen, opened,
-// where anything on it can be clicked and changed (drawn at once, then built). Nobody has to run the app or switch to it
-// to look; where it can be run, its real screens can take the drawings' place. What was changed is listed at the side, each with its Undo.
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, connect, pageUrl, type JobInfo } from './api';
+// through them, and beside them the conversation about them (ux-chat.tsx). Two levels: the flow, where screens are
+// moved, added and taken out (a plan until it is built), and one screen, opened, where anything on it can be pointed at.
+// What the agent draws takes the screen's place there, to look at and choose from. Nobody has to run the app or switch
+// to it to look; where it can be run, its real screens can take the drawings' place.
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { api, connect, pageUrl } from './api';
 import { asksInChat, updatedAgent } from './asking';
-import { Markdown } from './markdown';
 import { NowLine } from './panel';
 import { PermissionBar } from './permission';
 import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
@@ -14,10 +14,10 @@ import { StopButton } from './stop';
 import { Drawn } from './drawn';
 import { FlowCanvas, NotYet, type CardState } from './ux-flow';
 import { cardFor, type Spot } from './ux-layout';
-import { kindOf, OpenScreen } from './ux-screen';
-import type { UxEdit, UxState } from './types';
-import { onEvent, START, type Page } from './ux-state';
-import { workingOn } from './working';
+import { Chat } from './ux-chat';
+import { Flip, OpenScreen, type Versions } from './ux-screen';
+import type { UxState, UxTurn } from './types';
+import { offered, onEvent, sameVersion, START, versionsIn, type Page, type Pointed, type Showing } from './ux-state';
 
 /** What the live screens are doing, in the top bar. */
 function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedraw: () => void }) {
@@ -32,44 +32,7 @@ function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedr
 }
 
 /** What to show of a screen from before its last change. */
-const beforeOf = (e: UxEdit | undefined) => (e?.before ? { capture: e.before } : e?.drawnBefore ? { drawn: e.drawnBefore } : null);
-
-const STATUS: Record<UxEdit['status'], string> = { waiting: 'Next', working: 'Changing it', done: '', failed: 'Didn’t work', undone: 'Undone' };
-
-function Changes({ mapId, ux, job, agent, onOpen, onError }: { mapId: string; ux: UxState; job: JobInfo | null; agent: string; onOpen: (box: string) => void; onError: (m: string) => void }) {
-  const act = (what: 'undo' | 'drop', edit: string) => void api.ux(mapId, what, { edit }).catch((e: Error) => onError(e.message));
-  return (
-    <section className="ux-changes" aria-label="Changes">
-      <h2>Changes</h2>
-      <ol>
-        {[...ux.edits].reverse().map((e) => (
-          <li key={e.id} className={`ux-edit ux-edit-${e.status}`}>
-            <p className="ux-edit-where">
-              {e.box && ux.planned.screens.some((s) => s.id === e.box) ? <button className="linklike" onClick={() => onOpen(e.box!)}>{e.name}</button> : e.name}
-              {e.on && <span className="muted"> · the {kindOf(e.on.tag)} “{e.on.text.length > 28 ? `${e.on.text.slice(0, 28)}…` : e.on.text}”</span>}
-            </p>
-            {e.kind === 'build' ? <ul className="ux-lines">{e.said.split('\n').map((l, i) => <li key={i}>{l}</li>)}</ul> : <p className="ux-said">{e.said}</p>}
-            {e.status === 'working' ? (
-              <div className="ux-now" role="status">
-                <p><i className="building-dot" aria-hidden="true" />{job ? workingOn(job, agent) : STATUS.working}</p>
-                {job?.now && <NowLine now={job.now} />}
-                {job?.quiet && <p className="muted small">{job.quiet}</p>}
-                {job && !job.stopping && <button className="link-btn small" onClick={() => void api.stopWork(mapId).catch((x: Error) => onError(x.message))}>Stop</button>}
-              </div>
-            ) : (
-              <>
-                {STATUS[e.status] && <p className={`small ${e.status === 'failed' ? 'warn' : 'muted'}`}>{STATUS[e.status]}</p>}
-                {e.reply && e.status !== 'undone' && <div className="ux-reply"><Markdown text={e.reply} /></div>}
-                {e.status === 'waiting' && <button className="link-btn small" onClick={() => act('drop', e.id)}>Don’t do it</button>}
-                {e.undoable && <button className="link-btn small" title="Puts the files it changed back as they were" onClick={() => act('undo', e.id)}>Undo</button>}
-              </>
-            )}
-          </li>
-        ))}
-      </ol>
-    </section>
-  );
-}
+const beforeOf = (e: UxTurn | undefined) => (e?.before ? { capture: e.before } : e?.drawnBefore ? { drawn: e.drawnBefore } : null);
 
 /** The planned changes to the flow: what they are, what they'd break, and Build (then they're listed as a change). */
 function PlanBar({ mapId, ux, still, onStill, onError }: { mapId: string; ux: UxState; still: boolean; onStill: (v: boolean) => void; onError: (m: string) => void }) {
@@ -114,7 +77,10 @@ function ScreenForm({ title, name: was = '', about: said = '', done, onSave, onC
 
 export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () => void }) {
   const [p, setP] = useState<Page>(START);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpenScreen] = useState<string | null>(null);
+  const [showing, setShowing] = useState<Showing | null>(null);
+  const [on, setOn] = useState<Pointed | null>(null);
+  const setOpen = useCallback((id: string | null, version: Showing | null = null) => { setOpenScreen(id); setShowing(version); setOn(null); }, []);
   const [adding, setAdding] = useState<Spot | null>(null);
   const [still, setStill] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -139,14 +105,23 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   // The screen being looked at is pictured first when the code changes.
   useEffect(() => { if (p.phase === 'ready') void api.ux(mapId, 'focus', { box: open }).catch(() => {}); }, [mapId, open, p.phase]);
   useEffect(() => {
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (adding) setAdding(null); else setOpen(null); } };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.defaultPrevented) { if (on) setOn(null); else if (adding) setAdding(null); else setOpen(null); } };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [adding]);
+  }, [adding, on, setOpen]);
+  // What was just drawn of the screen they have open takes its place; one that was built is the screen itself now.
+  const seen = useRef<Showing[] | null>(null);
+  useEffect(() => {
+    if (!p.ux) return;
+    const all = versionsIn(p.ux);
+    const fresh = seen.current ? all.find((v) => v.screen === open && open && !v.built && !seen.current!.some((s) => sameVersion(s, v))) : undefined;
+    seen.current = all;
+    if (fresh) setShowing({ turn: fresh.turn, name: fresh.name, screen: fresh.screen });
+    else setShowing((was) => (was && !all.some((v) => sameVersion(v, was) && !v.built) ? null : was));
+  }, [p.ux, open]);
 
   const ux = p.ux;
   const planning = !!ux?.steps.length;
-  const side = planning || !!ux?.edits.length;
   useEffect(() => { if (!planning) setStill(false); }, [planning]);
   const flow = ux ? (still ? ux.flow : ux.planned) : null;
   const added = useMemo(() => new Map((ux?.steps ?? []).flatMap((s) => (s.kind === 'add' ? [[s.screen, s] as const] : []))), [ux?.steps]);
@@ -159,12 +134,13 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     const out: Record<string, CardState> = {};
     if (!ux || !flow) return out;
     const active = ux.edits.find((e) => e.status === 'working');
+    const writing = !!p.job?.building?.files.length;
     for (const s of flow.screens) {
       const step = added.get(s.id);
       const shot = screenOf(p.report, s.id);
       const show = shot?.kind === 'capture' ? shot : null;
-      const busy = active?.box === s.id ? 'Changing it' : ux.edits.some((e) => e.box === s.id && e.status === 'waiting') ? 'Next' : step?.drawn === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
-      const drawn = step ? ux.sketches[step.id] : ux.drawings?.drafts[s.id] ?? ux.drawings?.screens[s.id]?.v;
+      const busy = active?.box === s.id && writing ? 'Changing it' : step?.drawn === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
+      const drawn = step ? ux.sketches[step.id] : active?.versions.findLast((v) => v.screen === s.id && v.v)?.v ?? ux.drawings?.screens[s.id]?.v;
       out[s.id] = {
         show, drawn: drawn ?? null, stale: !step && !show && !ux.edits.some((e) => e.status === 'working') && !!ux.drawings?.screens[s.id]?.stale, busy,
         empty: step ? (step.drawn === 'failed' ? 'It couldn’t be drawn. It can still be built.' : s.about || 'Not drawn yet') : 'Not drawn yet',
@@ -172,14 +148,15 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
       };
     }
     return out;
-  }, [ux, flow, added, coming, p.report, still]);
+  }, [ux, flow, added, coming, p.report, still, p.job?.building]);
 
   // Under a drawing of a screen: the real one instead, where the app can be run.
   const runnable = p.pictures?.state === 'available' || (p.pictures?.state === 'failed' && !!p.pictures.real);
   const real = useMemo(() => (runnable ? () => api.pictures(mapId, { real: true }) : null), [runnable, mapId]);
   const redraw = useCallback(() => void api.pictures(mapId, { real: false }).catch((e: Error) => setError(e.message)), [mapId]);
   const fail = (e: Error) => setError(e.message);
-  const onOpen = useCallback((id: string) => setOpen(id), []);
+  const onOpen = useCallback((id: string) => setOpen(id), [setOpen]);
+  const onShow = useCallback((v: Showing, built: boolean) => setOpen(v.screen, built && v.screen ? null : v), [setOpen]);
   const onMove = useCallback((screen: string, s: Spot) => void api.ux(mapId, 'step', { kind: 'move', screen, after: s.after, before: s.before }).catch(fail), [mapId]);
   const onRemove = useCallback((screen: string) => void api.ux(mapId, 'step', { kind: 'remove', screen }).catch(fail), [mapId]);
 
@@ -191,11 +168,24 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const lastEdit = screen ? [...(ux?.edits ?? [])].reverse().find((e) => e.box === screen.id && e.status === 'done' && beforeOf(e)) : undefined;
   const shot = screen ? cards[screen.id]?.show : null;
   const now = screen && !plannedStep ? drawings?.screens[screen.id] : undefined;
-  const draft = screen ? drawings?.drafts[screen.id] : undefined;
   const sketch = plannedStep ? ux?.sketches[plannedStep.id] : undefined;
   const was = beforeOf(lastEdit);
   // The same as it is now, or a picture where there are drawings now (or the other way round): nothing to compare.
   const before = was && ('capture' in was ? (shot?.kind === 'capture' && shot.capture !== was.capture ? was : null) : (!shot && now && now.v !== was.drawn ? was : null));
+
+  // Versions: those there are to choose from on this screen, or the ones they opened from the conversation.
+  const shownTurn = showing && ux ? ux.edits.find((e) => e.id === showing.turn) : undefined;
+  const choice = shownTurn ? { turn: shownTurn.id, versions: shownTurn.versions.filter((v) => v.screen === showing!.screen && v.v) } : screen && ux ? offered(ux, screen.id) : null;
+  const version = showing ? choice?.versions.find((v) => v.name === showing.name) ?? null : null;
+  const say = (said: string) => void api.ux(mapId, 'message', { box: screen?.id ?? null, showing: version?.name, said }).catch(fail);
+  const versions: Versions | null = choice && !(plannedStep && choice.versions.every((v) => v.v === sketch)) ? {
+    names: choice.versions.map((v) => v.name), now: version?.name ?? null, is: screen ? (plannedStep ? 'As planned' : 'Now') : null,
+    show: (name) => { setOn(null); setShowing(name === null ? null : { turn: choice.turn, name, screen: screen?.id ?? null }); },
+    use: !version || chat || ux?.edits.some((e) => e.id === choice.turn && e.status === 'working') ? null
+      : plannedStep ? () => void api.ux(mapId, 'take', { edit: choice.turn, name: version.name }).then(() => setShowing(null), fail)
+      : () => say(`Go with “${version.name}”.`),
+  } : null;
+  const loose = !screen && version ? { id: '', name: version.name, about: '', kind: 'screen', branch: null } : null;
 
   return (
     <RealScreensContext.Provider value={real}>
@@ -203,13 +193,13 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
       <header className="topbar">
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
         <div className="topbar-map">
-          {screen ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{screen.name}</strong></> : <strong className="ux-title">{p.question}</strong>}
+          {screen || loose ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{(screen ?? loose)!.name}</strong></> : <strong className="ux-title">{p.question}</strong>}
           {ux && <LiveStatus ux={ux} busy={drawing || working} onRedraw={redraw} />}
         </div>
         {p.phase === 'ready' && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
         <StopButton busy={!!p.job || working} agentName={p.agent.name} onStopped={onStopped} onError={setError} />
       </header>
-      <div className={`ux-body${side ? ' ux-with-side' : ''}`}>
+      <div className={`ux-body${ux && p.phase === 'ready' ? ' ux-with-side' : ''}`}>
         <main className="ux-main">
           {p.job?.asking?.[0] && <PermissionBar key={p.job.asking[0].id} mapId={mapId} ask={p.job.asking[0]} more={p.job.asking.length - 1} agent={p.agent.name} />}
           {p.phase === 'loading' && <div className="empty"><p className="muted">Loading…</p></div>}
@@ -229,18 +219,18 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
           )}
           {p.phase === 'ready' && ux && flow && (
             <>
-              <div className="ux-flow" hidden={!!screen}>
+              <div className="ux-flow" hidden={!!screen || !!loose}>
                 <FlowCanvas flow={flow} cards={cards} size={size} drawnAt={drawnAt} still={still || building || chat} onOpen={onOpen} onMove={onMove} onAdd={setAdding} onRemove={onRemove} />
                 {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} design />}
-                {chat && <div className="ux-form"><p>Changes can’t be asked for on this page yet: it isn’t connected to a {p.agent.name} chat.{p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}</p></div>}
                 {adding && !chat && <ScreenForm title="Add a screen" done="Add it" onCancel={() => setAdding(null)} onSave={(name, about) => api.ux(mapId, 'step', { kind: 'add', name, about, after: adding.after, before: adding.before })} />}
               </div>
               {screen && (plannedStep ? (
                 <div className="ux-screen">
                   <div className="ux-screen-scroll">
+                    {versions && <Flip versions={versions} />}
                     <div className={`ux-planned${drawnAt ? ` ux-planned-${drawnAt.frame}` : ''}`}>
-                      {sketch && drawnAt
-                        ? <div className={`ux-shot ux-shot-drawn ux-shot-planned ux-in-${drawnAt.frame}`}><Drawn v={sketch} width={drawnAt.width} height={drawnAt.height} whole label={`“${plannedStep.name}”, as it would look`} />{plannedStep.drawn === 'working' && <span className="ux-chip ux-chip-busy ux-chip-big"><i className="building-dot" aria-hidden="true" />Drawing it again</span>}</div>
+                      {(version?.v ?? sketch) && drawnAt
+                        ? <div className={`ux-shot ux-shot-drawn ux-shot-planned ux-in-${drawnAt.frame}`}><Drawn v={(version?.v ?? sketch)!} width={drawnAt.width} height={drawnAt.height} whole label={`“${plannedStep.name}”, as it would look`} />{plannedStep.drawn === 'working' && <span className="ux-chip ux-chip-busy ux-chip-big"><i className="building-dot" aria-hidden="true" />Drawing it again</span>}</div>
                         : <NotYet waiting={plannedStep.drawn === 'working'}>{plannedStep.drawn === 'working' ? 'Drawing it…' : 'It couldn’t be drawn. It can still be built from what you say.'}</NotYet>}
                       <ScreenForm key={plannedStep.id} title="Not built yet" name={plannedStep.name} about={plannedStep.about} done="Draw it again" onCancel={() => setOpen(null)} onSave={(name, about) => api.ux(mapId, 'describe', { step: plannedStep.id, name, about })} />
                     </div>
@@ -248,21 +238,30 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
                 </div>
               ) : (
                 <OpenScreen
-                  key={screen.id} screen={screen} show={shot ?? null} before={before} onRedraw={redraw}
-                  drawing={drawnAt && (draft || now) ? { v: draft ?? now!.v, at: drawnAt, draft: !!draft, stale: !!now?.stale, files: now?.files ?? [], notFound: now?.notFound ?? [] } : null} busy={cards[screen.id]?.busy ?? null} working={working} broken={cards[screen.id]?.broken ?? null}
+                  key={screen.id} screen={screen} show={version ? null : shot ?? null} before={before} onRedraw={redraw} versions={versions} on={on} onPoint={setOn} onGo={setOpen}
+                  drawing={drawnAt && (version || now) ? { v: version?.v ?? now!.v, at: drawnAt, version: version?.name ?? null, stale: !!now?.stale, files: now?.files ?? [], notFound: now?.notFound ?? [] } : null}
+                  busy={cards[screen.id]?.busy ?? null} broken={cards[screen.id]?.broken ?? null}
                   next={ux.planned.arrows.filter((a) => a.from === screen.id).flatMap((arrow) => { const to = ux.planned.screens.find((s) => s.id === arrow.to); return to ? [{ arrow, to }] : []; })}
-                  onGo={setOpen}
-                  onSend={(on, said) => (chat ? Promise.reject(new Error(`This page isn’t connected to a ${p.agent.name} chat.`)) : api.ux(mapId, 'edit', { box: screen.id, on, said }))}
                 />
               ))}
+              {loose && drawnAt && (
+                <OpenScreen
+                  key={`${showing!.turn}-${loose.name}`} screen={loose} show={null} before={null} onRedraw={redraw} versions={versions} on={on} onPoint={setOn} onGo={setOpen}
+                  drawing={{ v: version!.v!, at: drawnAt, version: version!.name, stale: false, files: [], notFound: [] }} busy={null} broken={null} next={[]}
+                />
+              )}
             </>
           )}
           {error && <div className="banner banner-dead ux-error" role="alert">{error}<button className="link-btn small" onClick={() => setError(null)}>Dismiss</button></div>}
         </main>
-        {ux && side && (
-          <aside className="ux-side" aria-label="What is planned and what was changed">
+        {ux && p.phase === 'ready' && (
+          <aside className="ux-side" aria-label={`What you and ${p.agent.name} say about it`}>
             {planning && !chat && !building && <PlanBar mapId={mapId} ux={ux} still={still} onStill={setStill} onError={setError} />}
-            {ux.edits.length > 0 && <Changes mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} onOpen={setOpen} onError={setError} />}
+            <Chat
+              mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} drawnAt={drawnAt} screen={screen} on={on} showing={showing}
+              closed={chat ? `Nothing can be said on this page yet: it isn’t connected to a ${p.agent.name} chat.${p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}` : null}
+              onOpen={onOpen} onShow={onShow} onClear={() => setOn(null)} onSent={() => setOn(null)} onError={setError}
+            />
           </aside>
         )}
       </div>
