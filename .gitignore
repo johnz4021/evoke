@@ -13,7 +13,7 @@ coverage/
 /release/THIRD_PARTY_LICENSES
 *.tgz
 
-# Private notes: customer interviews and saved AI chat transcripts stay on this machine.
+# Private notes stay on this machine.
 CUSTOMER_DISCOVERY.md
 HANDOFF.md
 .specstory/

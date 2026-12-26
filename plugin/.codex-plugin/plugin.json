@@ -1,12 +1,20 @@
 {
   "name": "illuminate",
-  "version": "0.5.24",
-  "description": "Checked, interactive maps of how your code works. Ask how something works and Codex draws a map in your browser; a program checks every box and arrow against the code.",
-  "author": { "name": "johnz4021" },
-  "homepage": "https://github.com/johnz4021/illuminate#readme",
-  "repository": "https://github.com/johnz4021/illuminate",
+  "version": "0.1.0",
+  "description": "Work on how your app looks and flows, with Codex beside you. It draws your app’s own screens from the code, in your browser; talk about them, point at things, compare versions, and watch the code and the screens change.",
+  "author": {
+    "name": "johnz4021"
+  },
+  "homepage": "https://github.com/johnz4021/illuminate-ux#readme",
+  "repository": "https://github.com/johnz4021/illuminate-ux",
   "license": "MIT",
-  "keywords": ["code-review", "architecture", "diagram", "onboarding"],
+  "keywords": [
+    "ux",
+    "design",
+    "prototype",
+    "screens",
+    "user-flow"
+  ],
   "mcpServers": "./.codex-mcp.json",
   "hooks": "./hooks/codex.json"
 }

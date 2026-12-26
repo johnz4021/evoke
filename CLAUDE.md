@@ -2,12 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## illuminate
+## illuminate-ux
 
-A map you can point at and ask about, for code you didn't write yourself. Read `README.md`, then `HANDOFF.md` if it is there (kept on
-John's machine, not in git: who it's
-for, what users asked for, the decisions and why, what's next, gotchas). The design lives in the "Codemap v1 Design"
-artifact (link in both).
+Working on how an app looks and flows, on its own screens, with Claude Code beside them. Read `README.md`, then "The design
+page" below. It is its own project (github.com/johnz4021/illuminate-ux, public) that grew out of illuminate
+(github.com/johnz4021/illuminate: checked maps of how code works), and still has all of it: most of this file is about the maps,
+which the design page is built on. Private notes (named in `.gitignore`) stay out of git.
 
 ## Rules
 
@@ -71,28 +71,24 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
 - Packages: `facts` (deterministic code facts) → `core` (format, checker, map edits, safe repo reads) → `server`
   (maker, explainer, fixes, HTTP/WebSocket server, CLI) → `viewer` (React Flow + ELK). The viewer imports server and
   core types only (`import type`), never their runtime code.
-- The agent skill is `plugin/skills/illuminate/SKILL.md`. The Claude Code plugin is `plugin/` (its MCP server runs
-  `npx -y @johnz4021/illuminate@<version> channel`), listed by `.claude-plugin/marketplace.json` at the repo root.
-  Codex reads the same marketplace and installs `plugin/` from `plugin/.codex-plugin/plugin.json` (`codex plugin
-  marketplace add johnz4021/illuminate`, then `codex plugin add illuminate@illuminate`).
-- Publishing: `npm run release` builds `release/`: server, core and facts bundled by esbuild into one file, with the
+- The skills are `plugin/skills/ux/SKILL.md` and `plugin/skills/illuminate/SKILL.md`. The Claude Code plugin is `plugin/`, still
+  called `illuminate` (its tools' names, the hooks and `/illuminate:ux` go by that), listed by
+  `.claude-plugin/marketplace.json` as the marketplace `illuminate-ux`. Codex's manifests are kept in step but haven't been
+  tried here, and the README says Claude Code only.
+- Publishing: not on npm (`release/package.json` is private). The plugin starts `npx -y <url of a .tgz on this repo's GitHub
+  release> channel`. `npm run release` builds `release/`: server, core and facts bundled by esbuild into one file, with the
   plain-JavaScript dependencies bundled in too (their licences in `THIRD_PARTY_LICENSES`), plus the built viewer
   without source maps. Claude Code stops a plugin's server that hasn't started within 30 s, and stopping `npx`
-  mid-install leaves a half-written copy it then reuses, so the first download is kept small (~3 MB): only the oxc
+  mid-install leaves a half-written copy it then reuses, so the first download is kept small: only the oxc
   parsers stay dependencies (pinned; npm picks their per-platform native build), the Python and Go grammars are copied
   in as just the four tree-sitter files used (`dist/tree-sitter`, the runtime as `.cjs`; `initTreeSitter` looks there
   first), and the Agent SDK is an optional peer (a ~250 MB Claude Code binary only the standalone CLI uses;
-  `sdkAgent` loads it on first use). Bump `release/package.json`, then each plugin the release
-  is for, on its own: Claude Code's is `plugin/.claude-plugin/plugin.json` (its version and its inline `npx` args), plus
-  the `npx` command in INSTALL.md's "If it doesn't work" and the skill's troubleshooting step 5; Codex's is
-  `plugin/.codex-plugin/plugin.json` (its version) and the `npx` args in `plugin/.codex-mcp.json` (Codex rejects an
-  inline object). A plugin left out stays on the version it pins. A release for both: `cd release && npm publish
-  --access public`. A release for one plugin only: publish with that plugin's tag (`--tag codex` or `--tag claude-code`,
-  `releaseTag` in its `hosts/` file), so npm's `latest` stays what every plugin can update to; otherwise the update
-  check tells the other plugin's users about a version their plugin doesn't run. Its own users still hear of it: the
-  check goes by the newer of `latest` and their plugin's tag. If `latest` moved by mistake, `npm dist-tag add
-  @johnz4021/illuminate@<previous> latest` puts it back. Publish before pushing: the plugins come from GitHub, their server from npm.
-  `test/updates.test.ts` checks each plugin pins its own version.
+  `sdkAgent` loads it on first use). For a new version: change it in `release/package.json`, both `plugin.json`s, and in the
+  download link in `plugin/.claude-plugin/plugin.json`, `plugin/.codex-mcp.json`, INSTALL.md and the illuminate skill's step 5
+  (`test/updates.test.ts` checks they agree); `npm run release`, `cd release && npm pack`, `gh release create v<version>
+  illuminate-ux-<version>.tgz`; then push. The release comes before the push: the plugin comes from the repo, its server
+  from the release. The npm update check is off (`ILLUMINATE_NO_UPDATE_CHECK` in the plugin): npm's versions are the
+  original illuminate's.
 - `@illuminate/facts` was carried over from the hackathon harness (`../Speedhacks-project/packages/core`) with its tests.
   The harness is a separate project; don't import from it or edit it from here.
 - Test fixtures: `packages/facts/test/{alias-repo,fixture-py,fixture-go}` and `packages/core/test/fixtures/care-app`

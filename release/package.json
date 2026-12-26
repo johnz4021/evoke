@@ -1,20 +1,19 @@
 {
-  "name": "@johnz4021/illuminate",
-  "version": "0.5.24",
-  "description": "Checked, interactive maps of how your code works, drawn by your own Claude Code session.",
+  "name": "illuminate-ux",
+  "version": "0.1.0",
+  "description": "Work on how your app looks and flows, on its own screens, with Claude Code beside you.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/johnz4021/illuminate.git"
+    "url": "git+https://github.com/johnz4021/illuminate-ux.git"
   },
-  "homepage": "https://github.com/johnz4021/illuminate#readme",
+  "homepage": "https://github.com/johnz4021/illuminate-ux#readme",
   "keywords": [
     "claude-code",
     "mcp",
-    "code-review",
-    "architecture",
-    "diagram"
+    "ux",
+    "design"
   ],
   "bin": {
     "illume": "bin/illume.mjs"
@@ -41,5 +40,6 @@
     "@anthropic-ai/claude-agent-sdk": {
       "optional": true
     }
-  }
+  },
+  "private": true
 }

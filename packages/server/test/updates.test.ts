@@ -84,30 +84,27 @@ describe('update check', () => {
     expect(codex).not.toContain('claude plugin');
   });
 
-  it('has each plugin run the version it says it is, and the published package no older than either', () => {
-    const json = (p: string) => JSON.parse(readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8'));
+  it('has the plugins and the install steps download the release they say they are', () => {
+    const text = (p: string) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
+    const json = (p: string) => JSON.parse(text(p));
+    const { version } = json('release/package.json');
+    // Not on npm: the plugin comes from the repo, its server from that repo's release (CLAUDE.md, Publishing).
+    const url = `https://github.com/johnz4021/illuminate-ux/releases/download/v${version}/illuminate-ux-${version}.tgz`;
     const claude = json('plugin/.claude-plugin/plugin.json');
     const codex = json('plugin/.codex-plugin/plugin.json');
     const codexMcp = json('plugin/.codex-mcp.json');
-    const release = json('release/package.json');
-    // The two plugins are released on their own (CLAUDE.md, Publishing), so each only has to agree with itself.
-    const pinned = (args: string[]) => args.find((a) => a.startsWith('@johnz4021/illuminate@'))?.split('@').pop();
-    expect(pinned(claude.mcpServers.illuminate.args)).toBe(claude.version);
-    expect(pinned(codexMcp.mcpServers.illuminate.args)).toBe(codex.version);
-    // The download-it-yourself command in the troubleshooting steps is Claude Code's.
-    const text = (p: string) => readFileSync(new URL(`../../../${p}`, import.meta.url), 'utf8');
+    expect([claude.version, codex.version]).toEqual([version, version]);
+    expect(claude.mcpServers.illuminate.args).toEqual(['-y', url, 'channel', '--via', 'plugin']);
+    expect(codexMcp.mcpServers.illuminate.args).toEqual(claude.mcpServers.illuminate.args);
+    // npm's versions are another project's.
+    for (const m of [claude, codexMcp]) expect(m.mcpServers.illuminate.env.ILLUMINATE_NO_UPDATE_CHECK).toBe('1');
     for (const doc of ['INSTALL.md', 'plugin/skills/illuminate/SKILL.md']) {
-      const pins = [...text(doc).matchAll(/@johnz4021\/illuminate@(\d[\w.-]*)/g)].map((m) => m[1]);
-      expect(pins.length, doc).toBeGreaterThan(0);
-      expect(new Set(pins), doc).toEqual(new Set([claude.version]));
+      const links = [...text(doc).matchAll(/https:\S+?\.tgz/g)].map((m) => m[0]);
+      expect(links.length, doc).toBeGreaterThan(0);
+      expect(new Set(links), doc).toEqual(new Set([url]));
     }
     expect(codex.name).toBe(claude.name);
     // Codex only takes a path here (an object inline makes the manifest invalid there).
     expect(codex.mcpServers).toBe('./.codex-mcp.json');
-    // Apart from the version, both start the server the same way.
-    const unpinned = (args: string[]) => args.map((a) => (a.startsWith('@johnz4021/illuminate@') ? '@johnz4021/illuminate' : a));
-    expect(unpinned(codexMcp.mcpServers.illuminate.args)).toEqual(unpinned(claude.mcpServers.illuminate.args));
-    expect(isNewer(claude.version, release.version)).toBe(false);
-    expect(isNewer(codex.version, release.version)).toBe(false);
   });
 });

@@ -1,158 +1,125 @@
-# <img src="docs/images/logo.svg" alt="" width="34" align="center"> illuminate
+# <img src="docs/images/logo.svg" alt="" width="34" align="center"> illuminate-ux
 
-Ask Claude Code or Codex how your code works and get a map you can point at. Your agent reads the repo and draws the
-answer as boxes and arrows in your browser. A plain program then checks every box and arrow against the real code before
-you see it, so the map can't show something that isn't there.
+Work on how your app looks and flows, on its own screens, with Claude Code beside you.
 
-Useful when you're in code you didn't write: a repo you've just joined, a part of the app nobody remembers, or what your
-agent just changed.
+Name a part of your app ("signing up", "checkout") and it opens in your browser as a flow of its real screens, drawn from
+your code: your colours, fonts, spacing and words. Point at something and say what bothers you. Claude answers, draws
+versions to choose from, or changes the code, and the screens change with it. Your app doesn't have to be running.
 
-![A map of what happens when a patient converts, with the missing connection marked in red](docs/images/arch.png)
+![The screens of a small booking app as a flow, left to right, with a conversation beside them](docs/images/flow.png)
 
-*A real map of a small demo app (a clinic's patient system). The red dashed arrow is a bug illuminate found: the app
-announces that a patient converted, and nothing is listening, so the welcome email never goes out.*
+*A small demo app (a pottery studio's bookings). Every screen here was drawn by Claude from the app's code.*
 
-[Install](#install) it in Claude Code or Codex, then [use it](#use-it).
-
-## What you can ask
-
-Each of these is a question you'd ask illuminate ([how to call it](#use-it)). The screenshots are real maps of the
-demo app above.
-
-### 1. How something works
-
-> What happens when a patient converts? Does the welcome email go out?
-
-Your agent follows the flow from where it starts to where it ends, across files. If something on the way should
-connect and doesn't, the map shows it as a red dashed arrow, with the search that proves nothing is there. That is the
-map at the top of this page.
-
-### 2. What a change did
-
-> What did you just change?
-
-The map shows the code as it is now, compared with a commit (the last one, unless you name another). New is green,
-different is amber, and deleted is struck through in red. illuminate works those out itself from the two versions, and
-a switch shows the code before, after, or both.
-
-![A map of a change: a new listener in green, joined to the steps that were already there](docs/images/change.png)
-
-Good for reading what an agent did after a long task. It compares with a commit, so work you hadn't committed before
-the task counts as changed too.
-
-### 3. A user journey
-
-> Show me the user journey: what does staff go through to convert a patient?
-
-Asked what a person sees or does, your agent draws screens, actions and choices, with no code on the boxes. The main
-path runs left to right, and the other ways through branch off below it, each in its own colour. A screen can show a
-wireframe of its page, drawn from the code. Nothing has to be running.
-
-![A user journey: the main path across the top, three coloured branches below it](docs/images/journey.png)
-
-When the answer is parties taking turns (a login through Google, a payment and its webhook), you get a timeline
-instead: a lane for each party, and the steps in the order they happen.
-
-### 4. A change before it's made
-
-> How would we send the welcome email right away when a patient converts? Show me a plan.
-
-The code as it is, checked, with the proposal on top in violet. Nothing is edited. After the change is built, reopen
-the map and illuminate marks which proposed parts are now in the code.
-
-![A proposal drawn in violet on top of the code as it is](docs/images/plan.png)
+It's for people who build with agents and care how the result feels to use. It is early: [tell me](https://github.com/johnz4021/illuminate-ux/issues)
+what gets in your way.
 
 ## Install
 
-You need Claude Code (2.1.275 or later) or Codex, and Node 20.19 or later. There's no API key to set up: illuminate
-uses your agent's own session and sign-in.
+You need [Claude Code](https://claude.com/claude-code) (2.1.275 or later) and [Node](https://nodejs.org) (20.19 or later). It
+has been used on macOS; Linux should work too, and Windows hasn't been tried. There's no account and no API key: it works
+through your own Claude Code session, and counts towards your plan like any Claude Code work.
 
-**Have your agent install it.** Paste this into Claude Code or Codex:
-
-```
-Install illuminate for me by following https://raw.githubusercontent.com/johnz4021/illuminate/main/INSTALL.md
-```
-
-**Or install it yourself**, in a terminal:
+**1.** In a terminal:
 
 ```
-# Claude Code
-claude plugin install illuminate --marketplace johnz4021/illuminate
-
-# Codex
-codex plugin marketplace add johnz4021/illuminate
-codex plugin add illuminate@illuminate
+claude plugin install illuminate --marketplace johnz4021/illuminate-ux
 ```
 
-Then restart your agent. If something goes wrong, see [If it doesn't work](INSTALL.md#if-it-doesnt-work).
+**2.** Quit Claude Code if it's open, and start it in your app's folder:
 
-## Use it
+```
+cd your-app
+claude
+```
 
-Call illuminate by name with your question, in any repo:
+**3.** Type:
 
-| Where | Type |
-| --- | --- |
-| Claude Code | `/illuminate what happens when a user signs up?` |
-| Codex app | `@`, choose **illuminate**, then your question |
-| Codex CLI | `$illuminate what happens when a user signs up?` (or pick it from `/skills`) |
+```
+/illuminate:ux
+```
 
-A map opens in your browser after about a minute. In Claude Code, `/illuminate` on its own suggests what to map in
-this repo. In Codex, asking on the map needs Codex 0.149.0 or later (`codex --version`); with an older one, the map
-says so and you ask in the Codex chat instead.
+Claude asks which part of your app to open. You can also say it straight away: `/illuminate:ux signing up`.
 
-## On the map
+> **Already have the original [illuminate](https://github.com/johnz4021/illuminate)?** Remove it first, since both plugins have
+> the same name: `claude plugin uninstall illuminate@illuminate`. This one makes its maps too.
 
-- **The walkthrough starts on its own** the first time you open a map: an overview that answers your question, then
-  a few stops through the map. Take it again from the bar at the bottom.
-- **Click any box or arrow** to see what it does and the code behind it, with a link that opens the file in your editor.
-- **Ask a follow-up** in the box at the bottom, or select a box, arrow or area first and ask about that. You always get
-  an answer, with the part of the map it's about lit up. When seeing it helps, your agent also draws on the map (a few
-  boxes, checked like the rest, and hideable) or traces one way through it ("what if the payment fails?").
-- **Go inside a box.** A box or area with enough code behind it offers **Draw what's inside**: a map of its own that
-  you zoom into, with the arrows in and out of it at its edges. Esc goes back out.
-- **Show a box's variations.** When a box stands for several like things (its agents, kinds of request, plans), its
-  bubble offers **Show variations**, or ask about them in your own words. The box becomes a frame around them, with an
-  arrow of their own only where one differs, and **Ask again** redraws them. Click a way in the "Ways through" key to
-  see only that way.
-- **Branch off into a new map.** When a question belongs to another part of the app, the answer comes with a button for
-  a map of its own (or for a saved map that still matches the code). You can also ask for "a new map of…", name the
-  kind you want ("as a user journey", "as a timeline"), or use **New map**. Maps made from a map sit beside it: the
-  new one links back from its left edge, and the original lists it on its right edge.
-- **Ask for a fix.** Your agent proposes one, drawn on the map next to the exact change. Nothing is edited until you
-  approve it.
+Would you rather have Claude do it? Paste this into Claude Code:
 
-The top bar says whether the map still matches the code ("Every part is in the code").
+```
+Install illuminate-ux for me by following https://raw.githubusercontent.com/johnz4021/illuminate-ux/main/INSTALL.md
+```
 
-## How it stays honest
+Something not working? See [If it doesn't work](INSTALL.md#if-it-doesnt-work).
 
-Your agent writes the map; a plain program decides what's true. Before you see anything, illuminate re-reads every
-line the map cites, checks every call and request against the code, and reruns the search behind every "nothing does
-this". Anything it can't confirm is marked with a "?", never hidden. That proves each part is real code, not that the
-map covers everything, so each gap shows the search behind it for you to judge.
+## Your first five minutes
 
-illuminate reads your code and changes nothing, except a fix you approve. It never reads secret files (`.env`, keys),
-and listens only on your own machine.
+1. **Run `/illuminate:ux` with one part of your app**, the smaller the better. The page opens in your browser. Claude takes a
+   minute or two to find the screens, then draws them one after another. You can look around meanwhile.
+2. **Ask something vague**, like "this feels cold" or "is it clear what to do here?". Claude's reply links to what it means:
+   the canvas goes there and outlines it.
+3. **Open a screen** by clicking it, click the part you mean, and say what should be different.
+4. **Look at your code.** What you agreed on is really there. Every change has an **Undo** on the page.
+
+Leave the Claude Code session open while you work: it is the one answering.
+
+## What you can do
+
+### Talk about it, and point
+
+Click a screen to open it, then anything on it: a button, a line of text, a picture. It goes with your next message, so
+"make this quieter" is enough. Claude decides what fits, as it would in your terminal: an answer, a drawing, or the
+change itself. You can add to what it's doing while it works.
+
+The purple links in a reply show you what it means. Here, *Finish booking* was clicked:
+
+![The canvas zoomed in on the details screen, with the Finish booking button outlined](docs/images/point.png)
+
+### Compare versions before anything is built
+
+Ask what something could be and Claude draws versions in the screen's own place. Flip between them, push back ("this
+one, but quieter"), and press **Go with this one** when it's right. Until then your code isn't touched.
+
+![One screen opened, with two versions to flip between and the button to go with one](docs/images/versions.png)
+
+### Change the flow itself
+
+Drag a screen to another place, press **+** between two screens to add one, or **×** to take one out. That stays a plan until
+you press **Build**. **What would this break?** has Claude look at the plan first.
+
+### Find your way around
+
+The flow reads left to right. Each column is one step further into the app, other paths run below the main one, and
+dotted arrows go back. Two fingers move the canvas and a pinch zooms. On an open screen, the screens before and after it are
+on its left and right.
+
+## Good to know
+
+- **Which apps:** any whose code is on your machine. Tried on React Native (Expo), SwiftUI and web apps. Not tried yet: Flutter,
+  Android and desktop apps. It works on an app that exists; it doesn't design one from nothing.
+- **The screens are drawings, not screenshots.** They come close, but they show how the app looks and flows, not whether
+  it works. Names, dates and numbers on them can be made up. illuminate looks up the words in your code and says which
+  it couldn't find.
+- **It changes your code** when you ask for a change or press Build. Undo needs a git repo with at least one commit, and works
+  until you stop illuminate.
+- **Privacy:** the page runs on your own machine and only your machine can open it. Claude Code reads your code as it always
+  does, and illuminate sends it nowhere else. Claude is told to leave secret files (`.env`, keys) alone.
+- **What it saves:** the flow and its drawings, in `.illuminate/` in your project. Add it to `.gitignore` if you don't want it
+  in git.
+- **Claude Code only, for now.** Codex isn't supported here yet.
 
 ## Updating
 
-- **Claude Code:** turn on auto-update once and it keeps illuminate current by itself: `/plugin`, then
-  **Marketplaces**, **illuminate**, **Enable auto-update**, and restart Claude Code when it says "Plugin updated". Or
-  update by hand (or ask Claude to), then restart: `claude plugin marketplace update illuminate` and
-  `claude plugin update illuminate@illuminate`.
-- **Codex:** `codex plugin marketplace upgrade`, then restart Codex.
-- **Added without the plugin** (`claude mcp add` or `codex mcp add`, see
-  [Without the plugin](docs/details.md#without-the-plugin)): restarting your agent gets the newest version if the
-  command uses `@johnz4021/illuminate@latest`.
+```
+claude plugin marketplace update illuminate-ux
+claude plugin update illuminate@illuminate-ux
+```
 
-When a newer version is out, illuminate mentions it with your first map, at most once a day. To find out, it asks npm
-for the version numbers of `@johnz4021/illuminate` and sends nothing else. Set `ILLUMINATE_NO_UPDATE_CHECK=1` to
-turn that off.
+Then restart Claude Code.
 
 ## More
 
-[docs/details.md](docs/details.md) has the rest:
-- how illuminate runs inside Claude Code and Codex, and how to add it without the plugin;
-- the command-line version (with an API key);
-- screens on the map;
-- how a map is made and checked;
-- the packages and development.
+- [How it works, and running it from a checkout](docs/details.md)
+- [illuminate](https://github.com/johnz4021/illuminate), the project this grew out of: checked maps of how your code works. They
+  are in here as well: `/illuminate:illuminate what happens when a user signs up?`
+
+MIT licensed.

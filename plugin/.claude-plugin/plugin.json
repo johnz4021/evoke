@@ -1,17 +1,34 @@
 {
   "name": "illuminate",
-  "version": "0.5.24",
-  "description": "Checked, interactive maps of how your code works. Ask how something works and your Claude Code session draws a map in your browser; a program checks every box and arrow against the code.",
-  "author": { "name": "johnz4021" },
-  "homepage": "https://github.com/johnz4021/illuminate#readme",
-  "repository": "https://github.com/johnz4021/illuminate",
+  "version": "0.1.0",
+  "description": "Work on how your app looks and flows, with Claude Code beside you. It draws your app’s own screens from the code, in your browser; talk about them, point at things, compare versions, and watch the code and the screens change.",
+  "author": {
+    "name": "johnz4021"
+  },
+  "homepage": "https://github.com/johnz4021/illuminate-ux#readme",
+  "repository": "https://github.com/johnz4021/illuminate-ux",
   "license": "MIT",
-  "keywords": ["code-review", "architecture", "diagram", "onboarding"],
+  "keywords": [
+    "ux",
+    "design",
+    "prototype",
+    "screens",
+    "user-flow"
+  ],
   "hooks": "./hooks/claude-code.json",
   "mcpServers": {
     "illuminate": {
       "command": "npx",
-      "args": ["-y", "@johnz4021/illuminate@0.5.24", "channel", "--via", "plugin"]
+      "args": [
+        "-y",
+        "https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz",
+        "channel",
+        "--via",
+        "plugin"
+      ],
+      "env": {
+        "ILLUMINATE_NO_UPDATE_CHECK": "1"
+      }
     }
   }
 }
