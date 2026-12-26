@@ -15,6 +15,7 @@ coverage/
 
 # Private notes: customer interviews and saved AI chat transcripts stay on this machine.
 CUSTOMER_DISCOVERY.md
+HANDOFF.md
 .specstory/
 
 # Editor settings (SpecStory, Cursor) stay local.

@@ -4,7 +4,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## illuminate
 
-A map you can point at and ask about, for code you didn't write yourself. Read `README.md`, then `HANDOFF.md` (who it's
+A map you can point at and ask about, for code you didn't write yourself. Read `README.md`, then `HANDOFF.md` if it is there (kept on
+John's machine, not in git: who it's
 for, what users asked for, the decisions and why, what's next, gotchas). The design lives in the "Codemap v1 Design"
 artifact (link in both).
 
