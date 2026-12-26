@@ -132,7 +132,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
   }, []);
   // The whole flow, however small, which is how it opens; or its start, big enough to read.
   const [whole, setWhole] = useState(true);
-  const show = (all: boolean) => {
+  const show = (all: boolean, atOnce = false) => {
     if (!count || !room.w) return;
     const boxes = Object.values(layout.boxes);
     const [left, top] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
@@ -140,7 +140,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
     const fits = Math.min((room.w - 2 * MARGIN) / w, (room.h - 2 * MARGIN) / h, 1);
     const zoom = all ? fits : Math.max(fits, READABLE);
     const at = (size: number, from: number, of: number) => (size * zoom + 2 * MARGIN > of ? MARGIN : (of - size * zoom) / 2) - from * zoom;
-    void rf.setViewport({ x: at(w, left, room.w), y: at(h, top, room.h), zoom }, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
+    void rf.setViewport({ x: at(w, left, room.w), y: at(h, top, room.h), zoom }, { duration: atOnce || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
     setWhole(all);
   };
   // At first, and when screens were added or taken out: moving a screen leaves the view where it is. When the window is
@@ -150,9 +150,10 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
   const shown = useRef('');
   useEffect(() => {
     if (!room.w || (been.current && shown.current === screens)) return;
+    const first = !shown.current;
     shown.current = screens;
     been.current = false;
-    show(true);
+    show(true, first);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screens, room, rf]);
 
