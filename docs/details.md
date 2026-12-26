@@ -176,7 +176,9 @@ can tie it to the code. Screenshots are saved under `.illuminate/screens/`.
 ## The design page (an experiment)
 
 A page for working on how an app looks and flows. It shows the part you name as a flow of the app's own screens, drawn
-from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. Beside them is
+from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. It
+reads left to right: each column is one step further in, other ways run below the main one, and dotted arrows go back. Two
+fingers move it, a pinch zooms, and See all shows the whole. Beside them is
 a conversation with your Claude Code session: open a screen, click anything on it, and ask, wonder or say what should
 change. Claude answers, draws versions you can flip between on the screen, or changes the code and updates the drawing,
 whatever fits, and you can add to what it is doing while it works. When a reply

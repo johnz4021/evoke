@@ -567,6 +567,16 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   who do their own UX with agents): a page of its own (`/ux/<id>`, `ux.tsx` and `ux-*` in the viewer) where the app's
   flow is made of its screens, drawn from the code and changed there. The map behind it is an ordinary
   journey of screens only, marked `meta.ux` and checked like any other (Open as a map shows it).
+  - *Where the screens go* (`layoutFlow` in `ux-layout.ts`; its own layout, code only, a few ms): left to right. A column
+    is the most steps it takes to get to a screen (`columnsOf`, loops broken walking the main way first), so every arrow
+    points right but one that goes back, which is dotted. The main way is the top row; each other way is whole on one row
+    under it, near where it leaves (`rowsOf`), one that rejoins nearest; a way in before the main one's start is on its
+    line. The screens stand on a grid, so an arrow has only a few paths between the columns and rows, and takes the one
+    that costs least (words on a screen or on other words, running along another arrow, crossings, length). It began as
+    the journey layout with ways hung below the main path: ways in came out under what they lead to, and tall phones made
+    it mostly holes. It is not fitted to the window: it starts at the left, big enough to read, and is moved along (two
+    fingers move it, a pinch zooms, See all shows the whole). An open screen has the ones before it on its left and where
+    it leads on its right (`beside`).
   - *The conversation* (`ux-chat.tsx`; `message` and `run` in `server/src/ux.ts`, `chatPrompt` in `ux-prompts.ts`): always
     open beside the canvas, in place of the box on a screen that only took changes and the list of them (the point of
     the page is to find out what they mean, which takes back and forth). A message goes with what is open, what they

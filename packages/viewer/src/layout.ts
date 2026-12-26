@@ -372,10 +372,9 @@ function readingOrder(ids: readonly string[], ls: readonly { from: string; to: s
  * come back further along go nearest the main path and the ones that go back to an earlier step furthest from it, so
  * their arrows don't cross. Every arrow's path is worked out here (`routes`), so it can run around boxes.
  */
-export async function layoutBranches(map: CodeMap, extra: readonly ExtraEdge[], pictured: ReadonlySet<string>, sizes: { size?: { w: number; h: number }; gap?: number } = {}): Promise<Layout> {
-  const gap = sizes.gap ?? LINE_GAP;
+async function layoutBranches(map: CodeMap, extra: readonly ExtraEdge[], pictured: ReadonlySet<string>): Promise<Layout> {
   const all = links(map, extra);
-  const size = new Map(map.nodes.map((n) => [n.id, sizes.size ?? journeySize(n.kind, pictured.has(n.id))]));
+  const size = new Map(map.nodes.map((n) => [n.id, journeySize(n.kind, pictured.has(n.id))]));
   const branchOf = new Map(map.nodes.map((n) => [n.id, n.branch ?? null]));
   const order = readingOrder(map.nodes.map((n) => n.id), all);
   const main = order.filter((id) => !branchOf.get(id));
@@ -391,7 +390,7 @@ export async function layoutBranches(map: CodeMap, extra: readonly ExtraEdge[], 
   for (const id of main) {
     left.set(id, x);
     lane.set(id, 0);
-    x += w(id) + gap;
+    x += w(id) + LINE_GAP;
   }
   const cx = (id: string) => left.get(id)! + w(id) / 2;
   const right = (id: string) => left.get(id)! + w(id);
@@ -417,12 +416,12 @@ export async function layoutBranches(map: CodeMap, extra: readonly ExtraEdge[], 
     // The first box sits halfway between the step it leaves from and the step after that.
     const next = anchor && lane.get(anchor) === 0 ? main[main.indexOf(anchor) + 1] : undefined;
     const first = ids[0]!;
-    const firstMid = anchor ? (next ? (cx(anchor) + cx(next)) / 2 : cx(anchor) + (w(anchor) / 2 + gap + w(first) / 2) / 2) : w(first) / 2;
+    const firstMid = anchor ? (next ? (cx(anchor) + cx(next)) / 2 : cx(anchor) + (w(anchor) / 2 + LINE_GAP + w(first) / 2) / 2) : w(first) / 2;
     const xs: number[] = [];
     let at = firstMid - w(first) / 2;
     for (const id of ids) {
       xs.push(at);
-      at += w(id) + gap;
+      at += w(id) + LINE_GAP;
     }
     const out = all.filter((l) => inside.has(l.from) && !inside.has(l.to) && lane.has(l.to));
     const ahead = out.filter((l) => cx(l.to) >= xs[0]!).map((l) => cx(l.to));
@@ -432,7 +431,7 @@ export async function layoutBranches(map: CodeMap, extra: readonly ExtraEdge[], 
       /** 0: comes back to the main path further along; 1: ends on its own; 2: goes back to an earlier step. */
       kind: back.length ? 2 : ahead.length ? 0 : 1,
       reach: Math.max(0, ...ahead),
-      span: [Math.min(anchor ? cx(anchor) : xs[0]!, ...back) - 30, Math.max(at - gap, ...ahead) + 30] as [number, number],
+      span: [Math.min(anchor ? cx(anchor) : xs[0]!, ...back) - 30, Math.max(at - LINE_GAP, ...ahead) + 30] as [number, number],
       /** The arrows that run up or down from it, at what x, and from which lane. */
       verticals: [...(anchor ? [{ x: cx(anchor), from: lane.get(anchor)! }] : []), ...out.map((l) => ({ x: cx(l.to), from: lane.get(l.to)! }))],
       minLane: anchor ? lane.get(anchor)! + 1 : 1,

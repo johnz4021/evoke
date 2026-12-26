@@ -14,7 +14,7 @@ import { StopButton } from './stop';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
 import { FlowCanvas, Looks, NotYet, type CardState } from './ux-flow';
-import { cardFor, type Spot } from './ux-layout';
+import { beside, cardFor, type Spot } from './ux-layout';
 import { Chat } from './ux-chat';
 import { Flip, OpenScreen, type Versions } from './ux-screen';
 import type { UxState, UxTurn } from './types';
@@ -202,6 +202,13 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
 
   const chat = asksInChat(p.agent);
   const screen = open && ux ? ux.planned.screens.find((s) => s.id === open) ?? null : null;
+  const near = useMemo(() => {
+    const planned = ux?.planned;
+    if (!planned || !open) return { from: [], to: [] };
+    const at = beside(planned, open);
+    const all = (arrows: typeof at.to, end: 'from' | 'to') => arrows.flatMap((arrow) => { const s = planned.screens.find((x) => x.id === arrow[end]); return s ? [{ arrow, screen: s }] : []; });
+    return { from: all(at.from, 'from'), to: all(at.to, 'to') };
+  }, [ux?.planned, open]);
   const plannedStep = screen ? added.get(screen.id) ?? null : null;
   const working = !!ux?.edits.some((e) => e.status === 'working' || e.status === 'waiting');
   const building = !!ux?.edits.some((e) => e.kind === 'build' && (e.status === 'working' || e.status === 'waiting'));
@@ -283,13 +290,13 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
                   key={screen.id} screen={screen} show={version ? null : shot ?? null} before={before} onRedraw={redraw} versions={versions} on={on} marks={marks} hint={hinted} onPoint={setOn} onGo={setOpen}
                   drawing={drawnAt && (version || now) ? { v: version?.v ?? now!.v, at: drawnAt, version: version?.name ?? null, stale: !!now?.stale, files: now?.files ?? [], notFound: now?.notFound ?? [] } : null}
                   busy={cards[screen.id]?.busy ?? null} broken={cards[screen.id]?.broken ?? null}
-                  next={ux.planned.arrows.filter((a) => a.from === screen.id).flatMap((arrow) => { const to = ux.planned.screens.find((s) => s.id === arrow.to); return to ? [{ arrow, to }] : []; })}
+                  from={near.from} to={near.to}
                 />
               ))}
               {loose && drawnAt && (
                 <OpenScreen
                   key={`${showing!.turn}-${loose.name}`} screen={loose} show={null} before={null} onRedraw={redraw} versions={versions} on={on} marks={marks} hint={hinted} onPoint={setOn} onGo={setOpen}
-                  drawing={{ v: version!.v!, at: drawnAt, version: version!.name, stale: false, files: [], notFound: [] }} busy={null} broken={null} next={[]}
+                  drawing={{ v: version!.v!, at: drawnAt, version: version!.name, stale: false, files: [], notFound: [] }} busy={null} broken={null} from={[]} to={[]}
                 />
               )}
             </>

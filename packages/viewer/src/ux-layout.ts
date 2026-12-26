@@ -1,9 +1,9 @@
-// Where a design page's screens go (ux-flow.tsx): the way most people take on one straight line, each other way below
-// the screen it leaves from, laid out like a journey with branches (layout.ts) but with cards big enough to see the
-// screen on. Also the places something can go: between two screens an arrow joins, before the first and after the last.
-import { layoutBranches, type Box } from './layout';
+// Where a design page's screens go (ux-flow.tsx): left to right in the order people reach them. A column is one step
+// further in, so every arrow points right except one that goes back; the way most people take is the top row, and every
+// other way is a row below, in the columns of its own steps. It gets wide rather than tall, and is moved along.
+import type { Box, Point } from './layout';
 import { cornered } from './paths';
-import type { CodeMap, Flow } from './types';
+import type { Flow } from './types';
 
 /** A screen's card: its picture (the shape of what the app is used in), then its name. */
 export type Card = { w: number; picture: number; h: number };
@@ -17,7 +17,9 @@ export function cardFor(d: { frame: keyof typeof WIDE; width: number; height: nu
   return { w, picture, h: picture + NAME };
 }
 export const CARD: Card = { w: 272, picture: 170, h: 170 + NAME };
-const GAP = 148;
+/** Between two columns: room for the words on an arrow. Between two rows: for one arrow along it, with its words. */
+const GAP = 180;
+const ROW = 108;
 /** How far outside the flow the places before the first screen and after the last one are. */
 const OUTSIDE = 64;
 /** How near a place the pointer has to be, in the flow's own pixels. */
@@ -26,7 +28,7 @@ const NEAR = 220;
 export type Spot = { id: string; after: string | null; before: string | null; x: number; y: number };
 export type FlowLayout = {
   boxes: Record<string, Box>;
-  arrows: { id: string; from: string; to: string; label: string; branch: string | null; planned: boolean; d: string; at: { x: number; y: number }; /** The run its words sit on goes across, not down. */ level: boolean }[];
+  arrows: { id: string; from: string; to: string; label: string; branch: string | null; planned: boolean; d: string; at: { x: number; y: number }; /** The run its words sit on goes across, not down. */ level: boolean; /** It goes back to a screen they have been on. */ back: boolean }[];
   spots: Spot[];
   /** The other ways, in the order they get their colours. */
   branches: string[];
@@ -44,32 +46,237 @@ function joined(arrows: Flow['arrows']): Flow['arrows'] {
   return out;
 }
 
-export async function layoutFlow(flow: Flow, card: Card = CARD): Promise<FlowLayout> {
-  if (!flow.screens.length) return { boxes: {}, arrows: [], spots: [], branches: [] };
-  const ways = joined(flow.arrows);
+type Way = { from: string; to: string };
+/**
+ * Each screen's column: the most steps it takes to get to it, from wherever people start. Loops are broken where they turn
+ * back, found walking the main way first, so nothing beside it decides which of its own arrows go back.
+ */
+function columnsOf(ids: readonly string[], ways: readonly Way[], isMain: (id: string) => boolean): Map<string, number> {
+  const next = (id: string) => ways.filter((w) => w.from === id).map((w) => w.to).sort((a, b) => Number(isMain(b)) - Number(isMain(a)));
+  const main = ids.filter(isMain);
+  const entered = new Set(ways.filter((w) => isMain(w.from)).map((w) => w.to));
+  const seen = new Set<string>();
+  const done: string[] = [];
+  const visit = (id: string) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    next(id).forEach(visit);
+    done.push(id);
+  };
+  const reached = new Set(ways.map((w) => w.to));
+  [...main.filter((id) => !entered.has(id)), ...main, ...ids.filter((id) => !reached.has(id)), ...ids].forEach(visit);
+  const place = new Map(done.reverse().map((id, i) => [id, i]));
+  const col = new Map(ids.map((id) => [id, 0]));
+  for (const id of done) for (const to of next(id)) if (place.get(to)! > place.get(id)!) col.set(to, Math.max(col.get(to)!, col.get(id)! + 1));
+  return col;
+}
+
+/** Each screen's row: the main way on top, each other way whole on one row, as near as it fits to where it leaves from. */
+function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<string, number>, wayOf: (id: string) => string | null): Map<string, number> {
+  const row = new Map<string, number>();
+  const taken = new Set<string>();
+  /** The columns a row is spoken for in: a way's own, and those between them, where its arrows run. */
+  const free = (r: number, cols: readonly number[]) => cols.every((c) => !taken.has(`${r} ${c}`));
+  const put = (part: readonly string[], from: number) => {
+    // Two screens of one way in one column: the second goes on the next row.
+    const own = new Map<string, number>();
+    const rows: string[][] = [];
+    for (const id of part) {
+      const r = [...rows, []].findIndex((on) => !on.some((o) => col.get(o) === col.get(id)));
+      own.set(id, r);
+      (rows[r] ??= []).push(id);
+    }
+    const spans = rows.map((on) => {
+      const cs = on.map((id) => col.get(id)!);
+      const first = Math.min(...cs);
+      return Array.from({ length: Math.max(...cs) - first + 1 }, (_, i) => first + i);
+    });
+    let r = from;
+    while (!spans.every((s, i) => free(r + i, s))) r++;
+    spans.forEach((s, i) => s.forEach((c) => taken.add(`${r + i} ${c}`)));
+    for (const id of part) row.set(id, r + own.get(id)!);
+  };
+  const main = ids.filter((id) => !wayOf(id));
+  if (main.length) put(main, 0);
+  const [first, last] = [Math.min(...main.map((id) => col.get(id)!)), Math.max(...main.map((id) => col.get(id)!))];
+
+  // A way in pieces that don't touch each other is that many parts.
+  const left = new Set(ids.filter((id) => wayOf(id)));
+  const parts: string[][] = [];
+  for (const id of ids) {
+    if (!left.delete(id)) continue;
+    const part = [id];
+    for (const at of part) for (const w of ways) for (const o of [w.from === at ? w.to : null, w.to === at ? w.from : null]) if (o && wayOf(o) === wayOf(id) && left.delete(o)) part.push(o);
+    parts.push(ids.filter((i) => part.includes(i)));
+  }
+  // Of those that leave from the same place, one that comes back to the main way is nearer to it: its arrow crosses less.
+  while (parts.length) {
+    const about = parts.map((part) => {
+      const leaves = ways.filter((w) => part.includes(w.to) && row.has(w.from));
+      const joins = ways.filter((w) => part.includes(w.from) && row.has(w.to));
+      const cols = part.map((id) => col.get(id)!);
+      // Before the main way starts, or after it ends: on its line.
+      const inLine = (leaves.length > 0 || joins.length > 0) && (Math.max(...cols) < first || Math.min(...cols) > last);
+      return { part, start: Math.min(...cols), rank: inLine ? 0 : leaves.length ? 1 : joins.length ? 2 : 3, joins: joins.some((w) => col.get(w.to)! > col.get(w.from)!), from: inLine ? 0 : Math.max(1, ...leaves.slice(0, 1).map((w) => row.get(w.from)!)) };
+    }).sort((a, b) => a.rank - b.rank || a.start - b.start || Number(b.joins) - Number(a.joins))[0]!;
+    parts.splice(parts.indexOf(about.part), 1);
+    put(about.part, about.from);
+  }
+  return row;
+}
+
+const waysIn = (flow: Flow) => {
   // With every screen on some way or other there is no main path to hang them from: all of it is.
   const main = flow.screens.some((s) => !s.branch);
-  const map = {
-    version: 1, question: '', view: 'journey', areas: [{ id: 'a', label: 'a' }], absences: [], tour: [],
-    nodes: flow.screens.map((s) => ({ id: s.id, area: 'a', kind: 'screen', name: s.name, evidence: [], ...(main && s.branch ? { branch: s.branch } : {}) })),
-    edges: ways.map((a) => ({ id: a.id, from: a.from, to: a.to, kind: 'then', label: a.label || ' ', evidence: [], ...(main && a.branch ? { branch: a.branch } : {}) })),
-  } as unknown as CodeMap;
-  const l = await layoutBranches(map, [], new Set(), { size: { w: card.w, h: card.h }, gap: GAP });
-  const arrows = ways.flatMap((a) => {
-    const route = l.routes?.[`e:${a.id}`];
-    if (!route) return [];
-    const [d, x, y] = cornered(route.points, 18, route.label, route.at);
-    const [p, q] = [route.points[route.label], route.points[route.label + 1]];
-    return [{ id: a.id, from: a.from, to: a.to, label: a.label, branch: a.branch, planned: !!a.planned, d, at: { x, y }, level: !p || !q || Math.abs(p[1] - q[1]) < Math.abs(p[0] - q[0]) }];
-  });
-  const spots: Spot[] = arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y }));
-  for (const s of flow.screens) {
-    const b = l.nodes[s.id]!;
-    const y = b.y + b.h / 2;
-    if (!flow.arrows.some((a) => a.from === s.id)) spots.push({ id: `after-${s.id}`, after: s.id, before: null, x: b.x + b.w + OUTSIDE, y });
-    if (!flow.arrows.some((a) => a.to === s.id)) spots.push({ id: `before-${s.id}`, after: null, before: s.id, x: b.x - OUTSIDE, y });
+  const wayOf = (id: string) => (main ? flow.screens.find((s) => s.id === id)?.branch ?? null : null);
+  const ids = flow.screens.map((s) => s.id);
+  return { main, wayOf, ids, col: columnsOf(ids, flow.arrows, (id) => !wayOf(id)) };
+};
+
+/** The screens beside one, as on the flow: those people come to it from (not those that go back to it), and where they go from it. */
+export function beside(flow: Flow, id: string): { from: Flow['arrows']; to: Flow['arrows'] } {
+  const { col } = waysIn(flow);
+  const ways = joined(flow.arrows).filter((a) => a.from !== a.to);
+  return { from: ways.filter((a) => a.to === id && col.get(a.from)! < col.get(id)!), to: ways.filter((a) => a.from === id) };
+}
+
+type Seg = [x0: number, y0: number, x1: number, y1: number];
+type Path = { points: Point[]; label: Point; level: boolean; /** What it costs to like the one before it better. */ extra: number };
+/** The words on an arrow: above the place on it, or right of it when it goes down there. */
+const words = (at: Point, level: boolean): Box => (level ? { x: at[0] - 70, y: at[1] - 56, w: 140, h: 72 } : { x: at[0] - 16, y: at[1] - 28, w: 160, h: 56 });
+const segs = (ps: readonly Point[]): Seg[] => ps.slice(1).map((q, i) => { const p = ps[i]!; return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])]; });
+const over = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+const boxOf = ([x, y, x1, y1]: Seg): Box => ({ x, y, w: x1 - x, h: y1 - y });
+/** How far two arrows run on top of each other, and whether they cross. */
+function meet(a: Seg, b: Seg): { along: number; cross: boolean } {
+  const [fa, fb] = [a[1] === a[3], b[1] === b[3]];
+  if (fa !== fb) {
+    const [h, v] = fa ? [a, b] : [b, a];
+    return { along: 0, cross: v[0] > h[0] && v[0] < h[2] && h[1] > v[1] && h[1] < v[3] };
   }
-  return { boxes: l.nodes, arrows, spots, branches: main ? l.branches ?? [] : [] };
+  const near = fa ? Math.abs(a[1] - b[1]) < 8 : Math.abs(a[0] - b[0]) < 8;
+  return { along: near ? Math.max(0, fa ? Math.min(a[2], b[2]) - Math.max(a[0], b[0]) : Math.min(a[3], b[3]) - Math.max(a[1], b[1])) : 0, cross: false };
+}
+
+/**
+ * The screens and arrows of a flow. The screens stand on a grid, so an arrow only ever runs between columns or between
+ * rows: each takes the best of the few ways there are, the straight ones first, keeping its words off everything else.
+ */
+export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
+  if (!flow.screens.length) return { boxes: {}, arrows: [], spots: [], branches: [] };
+  const ways = joined(flow.arrows).filter((a) => a.from !== a.to);
+  const { main, wayOf, ids, col } = waysIn(flow);
+  const row = rowsOf(ids, ways, col, wayOf);
+  const rows = Math.max(...row.values()) + 1;
+  const X = (c: number) => c * (card.w + GAP);
+  const Y = (r: number) => r * (card.h + ROW);
+  const boxes: Record<string, Box> = Object.fromEntries(ids.map((id) => [id, { x: X(col.get(id)!), y: Y(row.get(id)!), w: card.w, h: card.h }]));
+  const cards = Object.values(boxes);
+  /** Nothing stands on this row between these columns. */
+  const open = (r: number, from: number, to: number) => !ids.some((id) => row.get(id) === r && col.get(id)! > from && col.get(id)! < to);
+
+  const ends: Spot[] = flow.screens.flatMap((s) => {
+    const b = boxes[s.id]!;
+    const y = b.y + b.h / 2;
+    return [
+      ...(flow.arrows.some((a) => a.from === s.id) ? [] : [{ id: `after-${s.id}`, after: s.id, before: null, x: b.x + b.w + OUTSIDE, y }]),
+      ...(flow.arrows.some((a) => a.to === s.id) ? [] : [{ id: `before-${s.id}`, after: null, before: s.id, x: b.x - OUTSIDE, y }]),
+    ];
+  });
+
+  /** Arrows along the space above row `k` (below the last one too), and up and down beside a column, side by side. */
+  const along = (k: number, n: number) => Y(k) - 26 - n * 14;
+  const LANES = [0, 1, 2];
+  const middle = (r: number) => Y(r) + card.h / 2;
+  const mid = (a: number, b: number) => (a + b) / 2;
+  const paths = (a: Way): Path[] => {
+    const [ca, cb, ra, rb] = [col.get(a.from)!, col.get(a.to)!, row.get(a.from)!, row.get(a.to)!];
+    const [out, into] = [X(ca) + card.w, X(cb)];
+    const [ya, yb] = [middle(ra), middle(rb)];
+    const all: Path[] = [];
+    if (cb > ca) {
+      const words = out + GAP / 2;
+      if (ra === rb && open(ra, ca, cb)) return [{ points: [[out, ya], [into, yb]], label: [words, ya], level: true, extra: 0 }];
+      for (const n of LANES) {
+        const [early, late] = [out + 18 + n * 10, into - 30 - n * 10];
+        // Turning off at once and arriving straight; or going straight on and turning in at the end.
+        if (ra !== rb && open(rb, ca, cb)) all.push({ points: [[out, ya], [early, ya], [early, yb], [into, yb]], label: [out + GAP / 2 + 14, yb], level: true, extra: n * 20 + (rb > ra ? 0 : 60) });
+        if (ra !== rb && open(ra, ca, cb)) all.push({ points: [[out, ya], [late, ya], [late, yb], [into, yb]], label: [words - 14, ya], level: true, extra: n * 20 + (rb < ra ? 0 : 60) });
+        for (let k = 0; k <= rows; k++) for (const m of LANES) {
+          const y = along(k, m);
+          for (const at of [mid(early, Math.min(late, early + GAP + card.w)), mid(early, late), late - 80]) all.push({ points: [[out, ya], [early, ya], [early, y], [late, y], [late, yb], [into, yb]], label: [at, y], level: true, extra: 200 + (n + m) * 20 });
+        }
+      }
+      return all;
+    }
+    // Back: out of the top or the bottom, along between the rows, and in from there.
+    const [xa, xb] = [mid(X(ca), out), mid(into, into + card.w)];
+    const side = (r: number, k: number) => (k === r ? Y(r) : Y(r) + card.h);
+    for (const ka of [ra, ra + 1]) for (const kb of [rb, rb + 1]) for (const n of LANES) for (const da of [0, 40, -40]) for (const db of [40, 0, -40]) {
+      const [pa, pb] = [xa + da, xb + db];
+      const extra = n * 20 + (Math.abs(da) + Math.abs(db)) / 4;
+      if (ka === kb) {
+        const y = along(ka, n);
+        if (pa === pb) all.push({ points: [[pa, side(ra, ka)], [pb, side(rb, kb)]], label: [pa, mid(side(ra, ka), side(rb, kb))], level: false, extra });
+        else all.push({ points: [[pa, side(ra, ka)], [pa, y], [pb, y], [pb, side(rb, kb)]], label: [mid(pa, pb), y], level: true, extra });
+        continue;
+      }
+      for (const g of [into + card.w + 18 + n * 10, into - 30 - n * 10]) {
+        const [y1, y2] = [along(ka, n), along(kb, n)];
+        all.push({ points: [[pa, side(ra, ka)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb)]], label: [mid(pa, g), y1], level: true, extra: extra + 100 });
+        all.push({ points: [[pa, side(ra, ka)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb)]], label: [g, mid(y1, y2)], level: false, extra: extra + 120 });
+      }
+    }
+    return all;
+  };
+
+  type Laid = { way: Flow['arrows'][number]; path: Path; segs: Seg[]; words: Box; back: boolean };
+  const laid: Laid[] = [];
+  const isBack = (a: Way) => col.get(a.to)! <= col.get(a.from)!;
+  const cost = (a: Way, back: boolean, p: Path) => {
+    const mine = segs(p.points);
+    const label = words(p.label, p.level);
+    let c = p.extra + (p.points.length - 2) * 30 + mine.reduce((s, m) => s + m[2] - m[0] + m[3] - m[1], 0) * 0.4;
+    for (const b of cards) if (over(label, b)) c += 4000;
+    for (const e of ends) {
+      const at = { x: e.x - 15, y: e.y - 15, w: 30, h: 30 };
+      if (over(label, at)) c += 3000;
+      for (const s of mine) if (over(boxOf(s), at)) c += 1500;
+    }
+    for (const o of laid) {
+      if (over(label, o.words)) c += 5000;
+      // Arrows out of one screen share the way until they part, and into one screen from where they meet.
+      const together = back === o.back && (o.way.from === a.from || o.way.to === a.to);
+      for (const s of mine) {
+        if (over(boxOf(s), o.words)) c += 700;
+        for (const t of o.segs) {
+          const m = meet(s, t);
+          if (m.cross) c += 150;
+          if (m.along && !together) c += 1500 + m.along;
+        }
+      }
+      for (const t of o.segs) if (over(boxOf(t), label)) c += 700;
+    }
+    return c;
+  };
+  const span = (a: Way) => Math.abs(col.get(a.to)! - col.get(a.from)!) + Math.abs(row.get(a.to)! - row.get(a.from)!);
+  const straight = (a: Way) => (row.get(a.from) === row.get(a.to) && !isBack(a) && open(row.get(a.from)!, col.get(a.from)!, col.get(a.to)!) ? 0 : 1);
+  for (const way of [...ways].sort((a, b) => straight(a) - straight(b) || Number(isBack(a)) - Number(isBack(b)) || span(a) - span(b))) {
+    const back = isBack(way);
+    const best = paths(way).map((path) => ({ path, c: cost(way, back, path) })).reduce((a, b) => (b.c < a.c ? b : a)).path;
+    laid.push({ way, path: best, segs: segs(best.points), words: words(best.label, best.level), back });
+  }
+  const arrows = ways.map((a) => {
+    const { path, back } = laid.find((l) => l.way === a)!;
+    const [d] = cornered(path.points, 18);
+    return { id: a.id, from: a.from, to: a.to, label: a.label, branch: a.branch, planned: !!a.planned, d, at: { x: path.label[0], y: path.label[1] }, level: path.level, back };
+  });
+  // The other ways get their colours from left to right, where they leave.
+  const named = [...flow.screens.map((s) => ({ way: s.branch, at: col.get(s.id)! })), ...ways.map((a) => ({ way: a.branch, at: col.get(a.from)! + 0.5 }))].filter((n) => n.way).sort((a, b) => a.at - b.at);
+  return {
+    boxes, arrows, branches: main ? [...new Set(named.map((n) => n.way!))] : [],
+    spots: [...arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y })), ...ends],
+  };
 }
 
 /** The place a dragged screen goes if the pointer lets go here, or null: not next to itself, and only when near one. */

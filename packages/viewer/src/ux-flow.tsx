@@ -67,19 +67,19 @@ const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>)
   );
 });
 
-type SpotData = { spot: Spot; label: string | null; level: boolean; target: boolean; dragging: boolean; onAdd: (s: Spot) => void };
+type SpotData = { spot: Spot; label: string | null; level: boolean; back: boolean; target: boolean; dragging: boolean; onAdd: (s: Spot) => void };
 const SpotMark = memo(function SpotMark({ data }: NodeProps<Node<SpotData>>) {
   return (
-    <div className={cls('ux-spot', data.level ? 'ux-level' : 'ux-down', data.dragging && 'ux-open', data.target && 'ux-target', !data.label && !data.dragging && 'ux-end')}>
+    <div className={cls('ux-spot', data.level ? 'ux-level' : 'ux-down', data.dragging && 'ux-open', data.target && 'ux-target', !data.label && !data.dragging && 'ux-end', data.back && 'ux-goes-back')}>
       {data.label && <span className="ux-label">{data.label}</span>}
       <button className="ux-add" aria-label="Add a screen here" title="Add a screen here" onClick={() => data.onAdd(data.spot)}>+</button>
     </div>
   );
 });
 
-type ArrowData = { d: string; planned: boolean };
+type ArrowData = { d: string; planned: boolean; back: boolean };
 const FlowArrowLine = memo(function FlowArrowLine({ data, markerEnd }: EdgeProps<Edge<ArrowData>>) {
-  return <BaseEdge path={data!.d} markerEnd={markerEnd} className={cls('ux-line', data!.planned && 'ux-line-planned')} />;
+  return <BaseEdge path={data!.d} markerEnd={markerEnd} className={cls('ux-line', data!.planned && 'ux-line-planned', data!.back && 'ux-goes-back')} />;
 });
 
 /** Their sizes are known, so say so: otherwise React Flow hides each one it's given again until it has measured it, and a click meanwhile is lost. */
@@ -92,7 +92,7 @@ const edgeTypes = { way: FlowArrowLine };
 
 /** Kept clear around the flow, in pixels, and the smallest its screens are drawn before it runs off the side. */
 const MARGIN = 72;
-const READABLE = 0.62;
+const READABLE = 0.66;
 /** The closest it goes. */
 const MOST = 3;
 
@@ -117,18 +117,12 @@ type Props = {
 
 function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd, onRemove, onMoved, onAway }: Props) {
   const rf = useReactFlow();
-  const [layout, setLayout] = useState<FlowLayout | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; spot: Spot | null } | null>(null);
   const shape = JSON.stringify([flow.screens.map((s) => [s.id, s.branch]), flow.arrows, size]);
-  const latest = useRef(shape);
-  latest.current = shape;
-  useEffect(() => {
-    void layoutFlow(flow, size).then((l) => { if (latest.current === shape) setLayout(l); });
-  }, [shape]);
-  // Everything in view at first, and again when screens were added or taken out; not for a new picture or a drag.
-  // And when the room for it changes (the side panel opens, the window is resized). A flow too long to read whole is
-  // shown from its start instead.
-  const count = layout ? Object.keys(layout.boxes).length : 0;
+  // Not laid out again for a new picture or a drag.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const layout = useMemo<FlowLayout>(() => layoutFlow(flow, size), [shape]);
+  const count = Object.keys(layout.boxes).length;
   const frame = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
   useEffect(() => {
@@ -136,24 +130,39 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
     if (frame.current) watch.observe(frame.current);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => {
-    if (!layout || !count || !room.w) return;
+  // The start of the flow, big enough to read (all of it when that fits); or, with See all, the whole of it however small.
+  const [whole, setWhole] = useState(false);
+  const show = (all: boolean) => {
+    if (!count || !room.w) return;
     const boxes = Object.values(layout.boxes);
     const [left, top] = [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
     const [w, h] = [Math.max(...boxes.map((b) => b.x + b.w)) - left, Math.max(...boxes.map((b) => b.y + b.h)) - top];
     const fits = Math.min((room.w - 2 * MARGIN) / w, (room.h - 2 * MARGIN) / h, 1);
-    const zoom = Math.max(fits, READABLE);
+    const zoom = all ? fits : Math.max(fits, READABLE);
     const at = (size: number, from: number, of: number) => (size * zoom + 2 * MARGIN > of ? MARGIN : (of - size * zoom) / 2) - from * zoom;
     void rf.setViewport({ x: at(w, left, room.w), y: at(h, top, room.h), zoom }, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250 });
-    // Only for the number of screens and the room: moving a screen leaves the view where it is.
+    setWhole(all);
+  };
+  // At first, and when screens were added or taken out: moving a screen leaves the view where it is. When the window is
+  // resized too, unless they have been somewhere else since.
+  const been = useRef(false);
+  const screens = `${count} ${size.h}`;
+  const shown = useRef('');
+  useEffect(() => {
+    if (!room.w || (been.current && shown.current === screens)) return;
+    shown.current = screens;
+    been.current = false;
+    show(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, room, rf, size.h]);
+  }, [screens, room, rf]);
 
   // To what a reply is about, or a link in it: that screen (or what is on it) close up, or the few it names together.
   const went = useRef<Props['look']>(null);
   useEffect(() => {
-    if (!layout || !look || !room.w || went.current === look) return;
+    if (!look || !room.w || went.current === look) return;
     went.current = look;
+    been.current = true;
+    setWhole(false);
     const ids = [...new Set(look.at.map((l) => l.id))].filter((id) => layout.boxes[id]);
     const box = (id: string) => ({ x: layout.boxes[id]!.x, y: layout.boxes[id]!.y, w: size.w, h: size.h });
     const partOf = (l: Look | undefined) => {
@@ -171,7 +180,6 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
   }, [look, layout, room, rf, size, drawnAt]);
 
   const { nodes, edges } = useMemo(() => {
-    if (!layout) return { nodes: [], edges: [] };
     const colourOf = (branch: string | null) => (branch ? (layout.branches.indexOf(branch) % 5) + 1 : 0);
     const nodes: Node[] = [
       ...flow.screens.flatMap((s) => {
@@ -183,26 +191,28 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
       ...layout.spots.map((p) => {
         const arrow = layout.arrows.find((a) => `on-${a.id}` === p.id);
         const own = !!drag && (p.after === drag.id || p.before === drag.id);
-        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, dragging: !!drag && !own, target: drag?.spot?.id === p.id, onAdd }, hidden: still && !arrow, className: still ? 'ux-still' : undefined };
+        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, back: !!arrow?.back, dragging: !!drag && !own, target: drag?.spot?.id === p.id, onAdd }, hidden: still && !arrow, className: still ? 'ux-still' : undefined };
       }),
     ];
-    const edges: Edge[] = layout.arrows.map((a) => ({ id: a.id, source: a.from, target: a.to, type: 'way', data: { d: a.d, planned: a.planned }, className: a.branch ? `ux-way-${colourOf(a.branch)}` : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: a.planned ? 'var(--ai)' : 'var(--path)' }, selectable: false, focusable: false }));
+    const edges: Edge[] = layout.arrows.map((a) => ({ id: a.id, source: a.from, target: a.to, type: 'way', data: { d: a.d, planned: a.planned, back: a.back }, className: a.branch ? `ux-way-${colourOf(a.branch)}` : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: a.planned ? 'var(--ai)' : 'var(--path)' }, selectable: false, focusable: false }));
     return { nodes, edges };
   }, [layout, flow, cards, size, drawnAt, drag, still, onRemove, onAdd]);
 
   // Where the pointer is, which is what people aim with (and, when they let go, it can be further on than the card).
   const over = (e: MouseEvent | TouchEvent | React.MouseEvent, id: string) => {
     const at = 'clientX' in e ? e : e.changedTouches[0];
-    return layout && at ? spotFor(layout.spots, id, rf.screenToFlowPosition({ x: at.clientX, y: at.clientY })) : null;
+    return at ? spotFor(layout.spots, id, rf.screenToFlowPosition({ x: at.clientX, y: at.clientY })) : null;
   };
 
   return (
+    <>
     <ReactFlow
       ref={frame}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       minZoom={0.2} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
-      panOnScroll={false} proOptions={{ hideAttribution: true }}
-      onMoveStart={(e) => { if (e) onMoved(); }}
+      // Two fingers move it, a pinch (or Ctrl or Cmd with the wheel) zooms.
+      panOnScroll zoomOnScroll={false} zoomOnPinch proOptions={{ hideAttribution: true }}
+      onMoveStart={(e) => { if (e) { been.current = true; onMoved(); setWhole(false); } }}
       // Outlines stay as thin as they are, however close it goes.
       onMove={(_, v) => frame.current?.style.setProperty('--thin', String(1 / Math.max(1, v.zoom)))}
       onPaneClick={onAway}
@@ -224,6 +234,8 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
         if (id && (e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).classList.contains('react-flow__node')) { e.preventDefault(); onOpen(id); }
       }}
     />
+    <button className="pill-btn ux-whole" onClick={() => { been.current = !whole; onMoved(); show(!whole); }}>{whole ? 'Back to the start' : 'See all'}</button>
+    </>
   );
 }
 

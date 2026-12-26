@@ -1,6 +1,6 @@
 // One screen of a design page, opened: its drawing (or the running app's picture), with everything on it that can be
 // pointed at. Clicking a button, a heading or a price says what the next message is about (ux-chat.tsx). Where the agent
-// drew versions of it, they are flipped between here, in the screen's own place. Under it, where people go from here.
+// drew versions of it, they are flipped between here, in the screen's own place. Beside it, as on the flow: where people come from on its left, where they go on its right.
 import { useCallback, useEffect, useState } from 'react';
 import { api, screenUrl, type ScreenParts } from './api';
 import { Drawn, type Measured } from './drawn';
@@ -47,7 +47,22 @@ export function Flip({ versions: v }: { versions: Versions }) {
   );
 }
 
-export function OpenScreen({ screen, show, drawing, versions, before, busy, broken, next, on, marks, hint, onPoint, onGo, onRedraw }: {
+export type Beside = { arrow: FlowArrow; screen: FlowScreen };
+function BesideScreens({ side, screens, onGo }: { side: 'from' | 'to'; screens: Beside[]; onGo: (id: string) => void }) {
+  if (!screens.length) return null;
+  return (
+    <nav className={`ux-beside ux-beside-${side}`} aria-label={side === 'from' ? 'Where people come from' : 'Where people go from here'}>
+      {screens.map(({ arrow, screen }) => (
+        <button key={arrow.id} onClick={() => onGo(screen.id)} title={side === 'from' ? `${screen.name}: ${arrow.label}` : undefined}>
+          {side === 'to' && arrow.label && <span className="muted">{arrow.label}</span>}
+          <strong>{side === 'from' && <i aria-hidden="true">←</i>}<span>{screen.name}</span>{side === 'to' && <i aria-hidden="true">→</i>}</strong>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+export function OpenScreen({ screen, show, drawing, versions, before, busy, broken, from, to, on, marks, hint, onPoint, onGo, onRedraw }: {
   screen: FlowScreen;
   show: ScreenShow | null;
   drawing: { v: string; at: Size; /** The version it is, not in the code. */ version: string | null; stale: boolean; files: readonly string[]; notFound: readonly string[]; /** A screen that isn't built yet. */ planned?: boolean } | null;
@@ -57,7 +72,9 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
   /** What is happening to it, in words. */
   busy: string | null;
   broken: string | null;
-  next: { arrow: FlowArrow; to: FlowScreen }[];
+  /** The screens beside it, with the arrow that joins them. */
+  from: Beside[];
+  to: Beside[];
   onGo: (id: string) => void;
   on: Pointed | null;
   /** What on it a reply is about, and what the link they point at names: outlined. */
@@ -78,7 +95,9 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
   const picked = on && list[on.i]?.text === on.text ? on.i : null;
   const pct = (n: number, of: number) => `${(n / of) * 100}%`;
   return (
-    <div className="ux-screen">
+    <div className={`ux-screen ux-open-${show ? 'picture' : at?.frame ?? 'picture'}${from.length + to.length ? ' ux-has-beside' : ''}`}>
+      <BesideScreens side="from" screens={from} onGo={onGo} />
+      <BesideScreens side="to" screens={to} onGo={onGo} />
       <div className="ux-screen-scroll">
         {versions && <Flip versions={versions} />}
         {broken && !busy && <p className="ux-broken" role="status">This is how it looked last. It can’t be opened right now: {broken}</p>}
@@ -99,10 +118,7 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
           </div>
         ) : <div className="ux-shot ux-empty ux-wait"><span className="muted">{show ? 'Opening the screen…' : busy ?? 'This screen isn’t drawn yet.'}</span></div>}
         {drawing && !drawing.planned && !show && <DrawnFrom drawing={drawing} busy={!!busy} onRedraw={onRedraw} />}
-        <nav className="ux-next" aria-label="Where people go from here">
-          {before && shown && !busy && !drawing?.version && <button className="btn" aria-pressed={past} onClick={() => setPast(!past)}>{past ? 'Show it now' : 'Show it before'}</button>}
-          {next.map(({ arrow, to }) => <button key={arrow.id} className="btn" onClick={() => onGo(to.id)}><span className="muted">{arrow.label} →</span> {to.name}</button>)}
-        </nav>
+        {before && shown && !busy && !drawing?.version && <button className="btn" aria-pressed={past} onClick={() => setPast(!past)}>{past ? 'Show it now' : 'Show it before'}</button>}
       </div>
     </div>
   );

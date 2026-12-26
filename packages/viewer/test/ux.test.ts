@@ -3,15 +3,15 @@ import { describe, expect, it } from 'vitest';
 import type { Flow, UxState, UxTurn } from '../src/types';
 import { offered, onEvent } from '../src/ux-state';
 import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
-import { bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
+import { beside, bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
 
 const screen = (id: string, branch: string | null = null) => ({ id, name: id, about: '', kind: 'screen', branch });
 const arrow = (from: string, to: string, branch: string | null = null) => ({ id: `${from}-${to}`, from, to, label: 'taps', branch });
 const FLOW: Flow = { screens: [screen('a'), screen('b'), screen('c'), screen('x', 'Full')], arrows: [arrow('a', 'b'), arrow('b', 'c'), arrow('a', 'x', 'Full')] };
 
 describe('laying out the flow', () => {
-  it('puts the main way on one line and the other below, with a place on every arrow and at the ends', async () => {
-    const l = await layoutFlow(FLOW);
+  it('puts the main way on one line and the other below, with a place on every arrow and at the ends', () => {
+    const l = layoutFlow(FLOW);
     const [a, b, c, x] = ['a', 'b', 'c', 'x'].map((id) => l.boxes[id]!);
     expect(a!.y).toBe(b!.y);
     expect(b!.y).toBe(c!.y);
@@ -24,19 +24,49 @@ describe('laying out the flow', () => {
     expect(l.branches).toEqual(['Full']);
   });
 
-  it('draws two ways between the same screens as one arrow that says both', async () => {
-    const l = await layoutFlow({ screens: [screen('a'), screen('b')], arrows: [{ ...arrow('a', 'b', 'Short'), id: 'short', label: 'taps Skip' }, { ...arrow('a', 'b'), label: 'answers' }] });
+  it('makes a column one step further in, so arrows only point left when they go back', () => {
+    // The flow of a tester's page: a way in before the main one, a detour, one that goes back, one with a start of its own.
+    const flow: Flow = {
+      screens: [screen('waiting', 'Not yet'), screen('done'), screen('photo', 'Photo'), screen('feed'), screen('post'), screen('person'), screen('activity', 'News'), screen('empty', 'Find'), screen('search', 'Find'), screen('contacts', 'Find')],
+      arrows: [arrow('done', 'feed'), arrow('feed', 'post'), arrow('post', 'person'), arrow('waiting', 'done', 'Not yet'), arrow('done', 'photo', 'Photo'), arrow('photo', 'done', 'Photo'), arrow('feed', 'activity', 'News'), arrow('activity', 'post', 'News'), arrow('empty', 'search', 'Find'), arrow('search', 'contacts', 'Find'), arrow('search', 'person', 'Find')],
+    };
+    const l = layoutFlow(flow);
+    const [xs, ys] = [[...new Set(Object.values(l.boxes).map((b) => b.x))].sort((a, b) => a - b), [...new Set(Object.values(l.boxes).map((b) => b.y))].sort((a, b) => a - b)];
+    const at = (id: string) => [xs.indexOf(l.boxes[id]!.x), ys.indexOf(l.boxes[id]!.y)];
+    expect(Object.fromEntries(flow.screens.map((s) => [s.id, at(s.id)]))).toEqual({
+      waiting: [0, 0], done: [1, 0], feed: [2, 0], post: [4, 0], person: [5, 0], photo: [2, 1], activity: [3, 1], empty: [0, 2], search: [1, 2], contacts: [2, 2],
+    });
+    expect(l.arrows.filter((a) => a.back).map((a) => a.id)).toEqual(['photo-done']);
+    for (const a of l.arrows) expect(l.boxes[a.to]!.x > l.boxes[a.from]!.x).toBe(!a.back);
+    // The words on the arrows are off the screens and off each other.
+    const words = l.arrows.map((a) => ({ x: a.at.x - 69, y: a.at.y - 50, w: 138, h: 60 }));
+    const over = (a: (typeof words)[number], b: (typeof words)[number]) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    words.forEach((w, i) => expect([...Object.values(l.boxes), ...words.slice(0, i)].some((o) => over(w, o))).toBe(false));
+    // Opened, a screen has the ones before it on its left and where it leads on its right.
+    expect(beside(flow, 'done').from.map((a) => a.from)).toEqual(['waiting']);
+    expect(beside(flow, 'done').to.map((a) => a.to)).toEqual(['feed', 'photo']);
+    expect(beside(flow, 'photo').to.map((a) => a.to)).toEqual(['done']);
+  });
+
+  it('keeps to the main way when something beside it leads into the middle of a loop', () => {
+    const l = layoutFlow({ screens: [screen('a'), screen('b'), screen('c'), screen('x', 'Other')], arrows: [arrow('a', 'b'), arrow('b', 'c'), arrow('c', 'a'), arrow('x', 'b', 'Other')] });
+    expect(l.arrows.filter((a) => a.back).map((a) => a.id)).toEqual(['c-a']);
+    expect(l.boxes['c']!.x).toBeGreaterThan(l.boxes['b']!.x);
+  });
+
+  it('draws two ways between the same screens as one arrow that says both', () => {
+    const l = layoutFlow({ screens: [screen('a'), screen('b')], arrows: [{ ...arrow('a', 'b', 'Short'), id: 'short', label: 'taps Skip' }, { ...arrow('a', 'b'), label: 'answers' }] });
     expect(l.arrows).toMatchObject([{ id: 'a-b', label: 'taps Skip, or answers', branch: null }]);
   });
 
-  it('lays out a flow whose screens are all on some way, and an empty one', async () => {
-    const all = await layoutFlow({ screens: [screen('a', 'X'), screen('b', 'X')], arrows: [arrow('a', 'b', 'X')] });
+  it('lays out a flow whose screens are all on some way, and an empty one', () => {
+    const all = layoutFlow({ screens: [screen('a', 'X'), screen('b', 'X')], arrows: [arrow('a', 'b', 'X')] });
     expect(Object.keys(all.boxes)).toEqual(['a', 'b']);
-    expect((await layoutFlow({ screens: [], arrows: [] })).spots).toEqual([]);
+    expect((layoutFlow({ screens: [], arrows: [] })).spots).toEqual([]);
   });
 
-  it('lets a screen go to the nearest place, never beside itself or far from any', async () => {
-    const { spots } = await layoutFlow(FLOW);
+  it('lets a screen go to the nearest place, never beside itself or far from any', () => {
+    const { spots } = layoutFlow(FLOW);
     const at = spots.find((s) => s.id === 'on-a-b')!;
     expect(spotFor(spots, 'c', { x: at.x + 20, y: at.y - 20 })?.id).toBe('on-a-b');
     expect(spotFor(spots, 'a', at)?.id).not.toBe('on-a-b');
