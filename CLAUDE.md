@@ -574,8 +574,9 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     line. The screens stand on a grid, so an arrow has only a few paths between the columns and rows, and takes the one
     that costs least (words on a screen or on other words, running along another arrow, crossings, length). It began as
     the journey layout with ways hung below the main path: ways in came out under what they lead to, and tall phones made
-    it mostly holes. It is not fitted to the window: it starts at the left, big enough to read, and is moved along (two
-    fingers move it, a pinch zooms, See all shows the whole). An open screen has the ones before it on its left and where
+    it mostly holes. It is not fitted to the window: it opens on the whole flow, however small (opening on its first
+    screens, big enough to read, was tried: people want the overview first), and is then moved along (two fingers move it,
+    a pinch zooms, Zoom to the start and See all go between the two). An open screen has the ones before it on its left and where
     it leads on its right (`beside`).
   - *The conversation* (`ux-chat.tsx`; `message` and `run` in `server/src/ux.ts`, `chatPrompt` in `ux-prompts.ts`): always
     open beside the canvas, in place of the box on a screen that only took changes and the list of them (the point of

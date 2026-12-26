@@ -130,8 +130,8 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
     if (frame.current) watch.observe(frame.current);
     return () => watch.disconnect();
   }, []);
-  // The start of the flow, big enough to read (all of it when that fits); or, with See all, the whole of it however small.
-  const [whole, setWhole] = useState(false);
+  // The whole flow, however small, which is how it opens; or its start, big enough to read.
+  const [whole, setWhole] = useState(true);
   const show = (all: boolean) => {
     if (!count || !room.w) return;
     const boxes = Object.values(layout.boxes);
@@ -152,7 +152,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
     if (!room.w || (been.current && shown.current === screens)) return;
     shown.current = screens;
     been.current = false;
-    show(false);
+    show(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [screens, room, rf]);
 
@@ -209,7 +209,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
     <ReactFlow
       ref={frame}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      minZoom={0.2} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
+      minZoom={0.1} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
       // Two fingers move it, a pinch (or Ctrl or Cmd with the wheel) zooms.
       panOnScroll zoomOnScroll={false} zoomOnPinch proOptions={{ hideAttribution: true }}
       onMoveStart={(e) => { if (e) { been.current = true; onMoved(); setWhole(false); } }}
@@ -234,7 +234,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd
         if (id && (e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).classList.contains('react-flow__node')) { e.preventDefault(); onOpen(id); }
       }}
     />
-    <button className="pill-btn ux-whole" onClick={() => { been.current = !whole; onMoved(); show(!whole); }}>{whole ? 'Back to the start' : 'See all'}</button>
+    <button className="pill-btn ux-whole" onClick={() => { been.current = whole; onMoved(); show(!whole); }}>{whole ? 'Zoom to the start' : 'See all'}</button>
     </>
   );
 }
