@@ -79,12 +79,13 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   release> channel`. `npm run release` builds `release/`: server, core and facts bundled by esbuild into one file, with the
   plain-JavaScript dependencies bundled in too (their licences in `THIRD_PARTY_LICENSES`), plus the built viewer
   without source maps. Claude Code stops a plugin's server that hasn't started within 30 s, and stopping `npx`
-  mid-install leaves a half-written copy it then reuses, so the first download is kept small: only the oxc
+  mid-install leaves a half-written copy it then reuses, so the first download is kept small, and is a step of its own in the install (30 to 50 s on a slow connection, mostly
+  npm looking up the oxc parsers' builds for every platform): only the oxc
   parsers stay dependencies (pinned; npm picks their per-platform native build), the Python and Go grammars are copied
   in as just the four tree-sitter files used (`dist/tree-sitter`, the runtime as `.cjs`; `initTreeSitter` looks there
   first), and the Agent SDK is an optional peer (a ~250 MB Claude Code binary only the standalone CLI uses;
   `sdkAgent` loads it on first use). For a new version: change it in `release/package.json`, both `plugin.json`s, and in the
-  download link in `plugin/.claude-plugin/plugin.json`, `plugin/.codex-mcp.json`, INSTALL.md and the illuminate skill's step 5
+  download link in `plugin/.claude-plugin/plugin.json`, `plugin/.codex-mcp.json`, README.md, INSTALL.md and the illuminate skill's step 5
   (`test/updates.test.ts` checks they agree); `npm run release`, `cd release && npm pack`, `gh release create v<version>
   illuminate-ux-<version>.tgz`; then push. The release comes before the push: the plugin comes from the repo, its server
   from the release. The npm update check is off (`ILLUMINATE_NO_UPDATE_CHECK` in the plugin): npm's versions are the

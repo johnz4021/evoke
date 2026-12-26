@@ -98,7 +98,7 @@ describe('update check', () => {
     expect(codexMcp.mcpServers.illuminate.args).toEqual(claude.mcpServers.illuminate.args);
     // npm's versions are another project's.
     for (const m of [claude, codexMcp]) expect(m.mcpServers.illuminate.env.ILLUMINATE_NO_UPDATE_CHECK).toBe('1');
-    for (const doc of ['INSTALL.md', 'plugin/skills/illuminate/SKILL.md']) {
+    for (const doc of ['README.md', 'INSTALL.md', 'plugin/skills/illuminate/SKILL.md']) {
       const links = [...text(doc).matchAll(/https:\S+?\.tgz/g)].map((m) => m[0]);
       expect(links.length, doc).toBeGreaterThan(0);
       expect(new Set(links), doc).toEqual(new Set([url]));

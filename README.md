@@ -19,20 +19,27 @@ You need [Claude Code](https://claude.com/claude-code) (2.1.275 or later) and [N
 has been used on macOS; Linux should work too, and Windows hasn't been tried. There's no account and no API key: it works
 through your own Claude Code session, and counts towards your plan like any Claude Code work.
 
-**1.** In a terminal:
+**1.** In a terminal, add the plugin:
 
 ```
 claude plugin install illuminate --marketplace johnz4021/illuminate-ux
 ```
 
-**2.** Quit Claude Code if it's open, and start it in your app's folder:
+**2.** Then download the part it runs. This takes up to a minute, once, and exits by itself. Don't skip it: Claude Code only
+waits 30 seconds for a plugin to start, which can be too short for a first download.
+
+```
+npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz channel </dev/null
+```
+
+**3.** Quit Claude Code if it's open, and start it in your app's folder:
 
 ```
 cd your-app
 claude
 ```
 
-**3.** Type:
+**4.** Type:
 
 ```
 /illuminate:ux
@@ -114,7 +121,7 @@ claude plugin marketplace update illuminate-ux
 claude plugin update illuminate@illuminate-ux
 ```
 
-Then restart Claude Code.
+Then do steps 2 and 3 of [Install](#install) again (the link in step 2 changes with each version).
 
 ## More
 
