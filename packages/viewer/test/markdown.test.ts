@@ -46,6 +46,14 @@ describe('Markdown in what Claude writes', () => {
     expect(html(text)).toContain('announces it');
   });
 
+  it('takes what a link names on a screen, and never shows it as text', () => {
+    const text = 'Press [the button](box:s4 "Finish booking") or [the other](box:gone "Skip").';
+    const out = renderToStaticMarkup(createElement(MapRefs.Provider, { value: { known: (id: string) => id === 's4', show: () => {}, point: () => {} } }, createElement(Markdown, { text })));
+    expect(out).toContain('title="Show it">the button</button>');
+    expect(out).toContain('<span>the other</span>');
+    expect(out).not.toContain('Finish booking');
+  });
+
   it('marks a link to something the reply itself drew as new', () => {
     const text = 'It [announces it](box:s4) to [a new listener](box:n1).';
     const value = { known: () => true, show: () => {}, drew: (id: string) => id === 'n1' };

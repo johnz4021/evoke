@@ -11,6 +11,7 @@ import { Markdown } from './markdown';
 import { NowLine } from './panel';
 import type { Size } from './ux-flow';
 import { kindOf } from './ux-screen';
+import type { Look } from './ux-look';
 import type { Pointed, Showing } from './ux-state';
 import type { UxState, UxTurn } from './types';
 import { workingOn } from './working';
@@ -18,27 +19,27 @@ import { workingOn } from './working';
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 /** What a message was about: the screen, the version of it on show, what was clicked. */
-function AboutLine({ about: a, known, onOpen }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string }; known: boolean; onOpen: (box: string) => void }) {
+function AboutLine({ about: a, known, onLook }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string }; known: boolean; onLook: (at: Look) => void }) {
   if (!a.box && !a.on && !a.showing) return null;
   const parts: ReactNode[] = [];
-  if (a.box) parts.push(known ? <button className="linklike" onClick={() => onOpen(a.box!)}>{a.name}</button> : a.name);
+  if (a.box) parts.push(known ? <button className="linklike" onClick={() => onLook({ id: a.box!, part: a.on?.text ?? null })}>{a.name}</button> : a.name);
   if (a.showing) parts.push(`“${a.showing}”`);
   if (a.on) parts.push(<>the {kindOf(a.on.tag)} “{cut(a.on.text, 32)}”</>);
   return <p className="ux-about">{parts.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</p>;
 }
 
-function Turn({ turn: e, job, agent, drawnAt, known, showing, onOpen, onShow, onStop, onUndo, onDrop }: {
+function Turn({ turn: e, job, agent, drawnAt, known, showing, onLook, onShow, onStop, onUndo, onDrop }: {
   turn: UxTurn; job: JobInfo | null; agent: string; drawnAt: Size | null; known: (box: string | null) => boolean; showing: Showing | null;
-  onOpen: (box: string) => void; onShow: (s: Showing, built: boolean) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
+  onLook: (at: Look) => void; onShow: (s: Showing, built: boolean) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
 }) {
   const drawn = e.versions.filter((v) => v.v);
   return (
     <li className={`ux-turn ux-turn-${e.status}`}>
-      <AboutLine about={e} known={known(e.box)} onOpen={onOpen} />
+      <AboutLine about={e} known={known(e.box)} onLook={onLook} />
       {e.kind === 'build' ? <ul className="ux-lines">{e.said.split('\n').map((l, i) => <li key={i}>{l}</li>)}</ul> : <p className="ux-said">{e.said}</p>}
       {e.also?.map((a, i) => (
         <div key={i} className="ux-also">
-          <AboutLine about={a} known={known(a.box)} onOpen={onOpen} />
+          <AboutLine about={a} known={known(a.box)} onLook={onLook} />
           <p className="ux-said">{a.said}</p>
           {a.unheard && <p className="muted small">{agent} stopped before it got to this.</p>}
         </div>
@@ -74,7 +75,7 @@ function Turn({ turn: e, job, agent, drawnAt, known, showing, onOpen, onShow, on
   );
 }
 
-export function Chat({ mapId, ux, job, agent, drawnAt, screen, on, showing, closed, onOpen, onShow, onClear, onSent, onError }: {
+export function Chat({ mapId, ux, job, agent, drawnAt, screen, on, showing, closed, onLook, onPoint, onShow, onClear, onSend, onSent, onError }: {
   mapId: string; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null;
   /** The screen that is open. */
   screen: { id: string; name: string } | null;
@@ -83,9 +84,13 @@ export function Chat({ mapId, ux, job, agent, drawnAt, screen, on, showing, clos
   showing: Showing | null;
   /** Why nothing can be said here, when that is so. */
   closed: string | null;
-  onOpen: (box: string) => void;
+  /** Go to what a link names; and light it while the link is pointed at. */
+  onLook: (at: Look) => void;
+  onPoint: (at: Look | null) => void;
   onShow: (s: Showing, built: boolean) => void;
   onClear: () => void;
+  /** As they press Send, and once the server has it. */
+  onSend: () => void;
   onSent: () => void;
   onError: (m: string) => void;
 }) {
@@ -109,12 +114,13 @@ export function Chat({ mapId, ux, job, agent, drawnAt, screen, on, showing, clos
     if (count.current !== turns.length || !latestBelow(view.bottom, at.top)) el.scrollTop = followTarget(el.scrollTop, view.top, at.top);
     count.current = turns.length;
   }, [turns.length, last?.status, last?.reply, last?.versions.length, last?.also?.length]);
-  const refs = useMemo(() => ({ known, show: onOpen }), [ux.planned, onOpen]);
+  const refs = useMemo(() => ({ known, show: (id: string, part: string | null) => onLook({ id, part }), point: onPoint }), [ux.planned, onLook, onPoint]);
   const act = (p: Promise<unknown>) => void p.catch((e: Error) => onError(e.message));
   const send = () => {
     const said = text.trim();
     if (!said || sending) return;
     setSending(true);
+    onSend();
     api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, said })
       .then(() => { setText(''); if (box.current) box.current.style.height = 'auto'; onSent(); }, (e: Error) => onError(e.message))
       .finally(() => setSending(false));
@@ -128,7 +134,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, screen, on, showing, clos
           <ol>
             {turns.map((e) => (
               <Turn
-                key={e.id} turn={e} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} known={known} showing={showing} onOpen={onOpen} onShow={onShow}
+                key={e.id} turn={e} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} known={known} showing={showing} onLook={onLook} onShow={onShow}
                 onStop={() => act(api.stopWork(mapId))} onUndo={() => act(api.ux(mapId, 'undo', { edit: e.id }))} onDrop={() => act(api.ux(mapId, 'drop', { edit: e.id }))}
               />
             ))}

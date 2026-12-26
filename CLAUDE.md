@@ -581,6 +581,14 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     take the screen's place, flipped between (`Flip`, `offered` in `ux-state.ts`); Go with this one is only the next
     message. `from` starts from another version, or says which one was built. One can also be of a screen the app
     doesn't have; of a planned screen, a single one becomes how it is planned.
+  - *Where a reply points* (`ux-look.ts`, `Looks` in `ux-flow.tsx`, `findPart` in `drawn-parts.ts`): a link in a reply names
+    a screen (`box:<id>`) or something on it (`box:<id> "<its words, or a selector>"`), found in the drawing by code: what
+    says those words with the least around it, the whole button and not its label; not found, the link is to the screen.
+    A link moves the canvas and outlines, and never opens a screen (that takes the flow away, which is what a reply is
+    usually about); with a screen open it stays at that level, on Now when the version on show doesn't have the part.
+    When a reply comes in the canvas goes to all it links to together, or to the first when they are too far apart to be
+    read (`READABLE`); not if they moved the canvas since sending (`moved`). With a screen open nothing but its named
+    parts are outlined. Only the agent's own links decide where to look.
   - *The plan* (`flow.ts`): adding, moving or taking out a screen on the canvas is laid over the flow until Build, since
     moving one screen can break its neighbours. What would this break? asks the agent about the plan and changes
     nothing. A planned screen is drawn as it would look.

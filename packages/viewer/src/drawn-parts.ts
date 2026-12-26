@@ -1,11 +1,29 @@
 // What on a drawing can be pointed at (drawn.tsx): each button, link, field and picture whole, each piece of text, and
 // the larger parts around them that can be seen as one thing (a card, a bar: something with a background or an edge).
+import { bestMatch, type Rect } from './ux-look';
+
 export type Part = { tag: string; text: string; x: number; y: number; w: number; h: number; /** Made up: the app fills it in. */ sample?: true };
 
 /** Clicked, these are one thing, whatever they are made of. */
 const WHOLE = 'button, a, label, select, textarea, input, img, svg, [role=button], [role=link], [role=tab], [role=switch], [role=checkbox]';
 const ROLE: Record<string, string> = { button: 'button', link: 'a', tab: 'button', switch: 'button', checkbox: 'button' };
 const tidy = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+/** What an element says: what is in it, or what stands for that in a field or a picture. */
+const says = (el: Element) => tidy((el as HTMLInputElement).value) || tidy((el as HTMLInputElement).placeholder) || tidy(el.getAttribute('aria-label')) || tidy(el.getAttribute('alt')) || tidy(el.textContent);
+
+/** Where something a reply names is on a drawing: the whole of what has those words (a button, not its label), or what a selector finds. */
+export function findPart(doc: Document, what: string): Rect | null {
+  const all = [...doc.body.querySelectorAll('*')].filter((e) => !e.closest('.ill-bar') && !['STYLE', 'TITLE', 'BR'].includes(e.tagName));
+  let el: Element | null = all[bestMatch(all.map(says), what)] ?? null;
+  if (!el) {
+    try {
+      el = doc.body.querySelector(what);
+    } catch { /* words that aren't there, not a selector */ }
+  } else el = el.closest(WHOLE) ?? el;
+  if (!el) return null;
+  const [r, page] = [el.getBoundingClientRect(), doc.body.getBoundingClientRect()];
+  return r.width && r.height ? { x: r.x - page.x, y: r.y - page.y, w: r.width, h: r.height } : null;
+}
 const short = (s: string) => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
 
 export function partsOf(doc: Document): Part[] {

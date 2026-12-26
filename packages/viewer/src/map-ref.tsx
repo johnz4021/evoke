@@ -8,7 +8,7 @@ import { createContext, useContext, type ReactNode } from 'react';
  * What a reply's links can do: whether an id is on the map as drawn, showing it, and whether this reply drew it. Without
  * it, links are plain text.
  */
-export const MapRefs = createContext<{ known: (id: string) => boolean; show: (id: string) => void; drew?: (id: string) => boolean } | null>(null);
+export const MapRefs = createContext<{ known: (id: string) => boolean; show: (id: string, part: string | null) => void; drew?: (id: string) => boolean; /** The design page: a link can name something on a screen, and lights it itself. */ point?: (at: { id: string; part: string | null } | null) => void } | null>(null);
 
 /**
  * Marks a part of the map while its chip is pointed at: outlined in the chip's colour and undimmed, so it stands out
@@ -22,20 +22,21 @@ function light(id: string, on: boolean) {
   for (const el of els) el.classList.toggle('named', on);
 }
 
-export function MapRef({ id, children }: { id: string; children: ReactNode }) {
+export function MapRef({ id, part = null, children }: { id: string; part?: string | null; children: ReactNode }) {
   const refs = useContext(MapRefs);
   if (!refs?.known(id)) return <span>{children}</span>;
   const drew = refs.drew?.(id) ?? false;
+  const lit = (on: boolean) => (refs.point ? refs.point(on ? { id, part } : null) : light(id, on));
   return (
     <button
       type="button"
       className={drew ? 'map-ref new' : 'map-ref'}
-      title={drew ? 'Drawn for this reply. Show it on the map' : 'Show it on the map'}
-      onMouseEnter={() => light(id, true)}
-      onMouseLeave={() => light(id, false)}
-      onFocus={() => light(id, true)}
-      onBlur={() => light(id, false)}
-      onClick={() => { light(id, false); refs.show(id); }}
+      title={refs.point ? 'Show it' : drew ? 'Drawn for this reply. Show it on the map' : 'Show it on the map'}
+      onMouseEnter={() => lit(true)}
+      onMouseLeave={() => lit(false)}
+      onFocus={() => lit(true)}
+      onBlur={() => lit(false)}
+      onClick={() => { lit(false); refs.show(id, part); }}
     >
       {children}
       {drew && <span className="map-ref-new">new</span>}

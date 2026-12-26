@@ -1,10 +1,12 @@
 // The flow of a design page: each screen as a card with its drawing (or its picture), in the order people go through them. Click a
 // card to open the screen; drag it to another place, or press + between two screens to add one. What is changed here is
 // a plan (flow.ts on the server) until they build it, so a planned screen says it is new.
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { ScreenThumb } from './screen';
 import { Drawn } from './drawn';
+import { findPart } from './drawn-parts';
+import { shiftFor, viewFor, type Look } from './ux-look';
 import { layoutFlow, spotFor, type Card, type FlowLayout, type Spot } from './ux-layout';
 import type { DrawingsState, Flow, FlowScreen, ScreenShow } from './types';
 
@@ -31,16 +33,25 @@ export function NotYet({ waiting, children }: { waiting: boolean; children: stri
   return <div className={cls('ux-drawing', waiting && 'ux-wait')}><span className="muted small">{children}</span></div>;
 }
 
+/** What is outlined on the cards: what a reply is about, and what the link they point at names. Beside the cards' own data, so pointing at a link draws only the cards it is about again. */
+export const Looks = createContext<{ on: readonly Look[]; hint: Look | null }>({ on: [], hint: null });
+const useLooks = (id: string) => {
+  const { on, hint } = useContext(Looks);
+  const marks = useMemo(() => on.flatMap((l) => (l.id === id && l.part ? [l.part] : [])), [on, id]);
+  return { named: hint?.id === id || on.some((l) => l.id === id), marks, hint: hint?.id === id ? hint.part : null };
+};
+
 type CardData = { screen: FlowScreen; card: CardState; size: Card; drawnAt: Size | null; colour: number; onRemove: (id: string) => void };
 const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>) {
   const { screen, card, colour, size, drawnAt } = data;
+  const { named, marks, hint } = useLooks(screen.id);
   return (
-    <div className={cls('ux-card', screen.planned && `ux-${screen.planned}`, colour > 0 && `ux-way-${colour}`, card.busy && 'ux-busy')} style={{ width: size.w, height: size.h }}>
+    <div className={cls('ux-card', screen.planned && `ux-${screen.planned}`, colour > 0 && `ux-way-${colour}`, card.busy && 'ux-busy', named && 'ux-named')} style={{ width: size.w, height: size.h }}>
       <Handle type="target" position={Position.Left} className="handle" />
       <Handle type="source" position={Position.Right} className="handle" />
       <div className="ux-picture" style={{ height: size.picture }}>
         {card.show ? <ScreenThumb show={card.show} name={screen.name} />
-          : card.drawn && drawnAt ? <Drawn v={card.drawn} width={drawnAt.width} height={drawnAt.height} label={`The screen “${screen.name}”, drawn from the code`} />
+          : card.drawn && drawnAt ? <Drawn v={card.drawn} width={drawnAt.width} height={drawnAt.height} label={`The screen “${screen.name}”, drawn from the code`} marks={marks} hint={hint} />
           : <NotYet waiting={!!card.busy}>{card.busy ? '' : card.empty}</NotYet>}
         {card.busy && <span className="ux-chip ux-chip-busy"><i className="building-dot" aria-hidden="true" />{card.busy}</span>}
         {!card.busy && card.broken && <span className="ux-chip ux-chip-off" title={card.broken}>Can’t be shown now</span>}
@@ -82,6 +93,8 @@ const edgeTypes = { way: FlowArrowLine };
 /** Kept clear around the flow, in pixels, and the smallest its screens are drawn before it runs off the side. */
 const MARGIN = 72;
 const READABLE = 0.62;
+/** The closest it goes. */
+const MOST = 3;
 
 type Props = {
   flow: Flow;
@@ -95,9 +108,14 @@ type Props = {
   onMove: (id: string, spot: Spot) => void;
   onAdd: (spot: Spot) => void;
   onRemove: (id: string) => void;
+  /** Where to look now: a new object each time it should go there. */
+  look: { at: readonly Look[] } | null;
+  /** They moved the canvas, or something on it, themselves; or clicked beside everything. */
+  onMoved: () => void;
+  onAway: () => void;
 };
 
-function Canvas({ flow, cards, size, drawnAt, still, onOpen, onMove, onAdd, onRemove }: Props) {
+function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onMove, onAdd, onRemove, onMoved, onAway }: Props) {
   const rf = useReactFlow();
   const [layout, setLayout] = useState<FlowLayout | null>(null);
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; spot: Spot | null } | null>(null);
@@ -131,6 +149,27 @@ function Canvas({ flow, cards, size, drawnAt, still, onOpen, onMove, onAdd, onRe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, room, rf, size.h]);
 
+  // To what a reply is about, or a link in it: that screen (or what is on it) close up, or the few it names together.
+  const went = useRef<Props['look']>(null);
+  useEffect(() => {
+    if (!layout || !look || !room.w || went.current === look) return;
+    went.current = look;
+    const ids = [...new Set(look.at.map((l) => l.id))].filter((id) => layout.boxes[id]);
+    const box = (id: string) => ({ x: layout.boxes[id]!.x, y: layout.boxes[id]!.y, w: size.w, h: size.h });
+    const partOf = (l: Look | undefined) => {
+      const doc = l?.part && drawnAt ? frame.current?.querySelector<HTMLIFrameElement>(`.react-flow__node[data-id="${CSS.escape(l.id)}"] iframe`)?.contentDocument : null;
+      const r = doc?.body ? findPart(doc, l!.part!) : null;
+      if (!r || !drawnAt) return null;
+      const [k, b, down] = [size.w / drawnAt.width, box(l!.id), shiftFor(r, drawnAt.height, doc!.documentElement.scrollHeight)];
+      return { x: b.x + r.x * k, y: b.y + (r.y - down) * k, w: r.w * k, h: r.h * k };
+    };
+    const see = (some: string[], part: ReturnType<typeof partOf>) => viewFor({ boxes: some.map(box), part, room, most: Math.min(MOST, drawnAt ? drawnAt.width / size.w : 1.6), least: READABLE });
+    const one = look.at.length === 1 ? partOf(look.at[0]) : null;
+    // Too far apart to be read together: the first one.
+    const view = see(ids, one) ?? see(ids.slice(0, 1), look.at.filter((l) => l.id === ids[0]).length === 1 ? partOf(look.at.find((l) => l.id === ids[0])) : null);
+    if (view) void rf.setViewport(view, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 550 });
+  }, [look, layout, room, rf, size, drawnAt]);
+
   const { nodes, edges } = useMemo(() => {
     if (!layout) return { nodes: [], edges: [] };
     const colourOf = (branch: string | null) => (branch ? (layout.branches.indexOf(branch) % 5) + 1 : 0);
@@ -161,11 +200,16 @@ function Canvas({ flow, cards, size, drawnAt, still, onOpen, onMove, onAdd, onRe
     <ReactFlow
       ref={frame}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      minZoom={0.2} maxZoom={1.6} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
+      minZoom={0.2} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={false} elementsSelectable={false}
       panOnScroll={false} proOptions={{ hideAttribution: true }}
+      onMoveStart={(e) => { if (e) onMoved(); }}
+      // Outlines stay as thin as they are, however close it goes.
+      onMove={(_, v) => frame.current?.style.setProperty('--thin', String(1 / Math.max(1, v.zoom)))}
+      onPaneClick={onAway}
       onNodeClick={(_, n) => { if (n.type === 'screen') onOpen(n.id); }}
       onNodesChange={() => {}}
       onNodeDrag={(e, n) => {
+        onMoved();
         setDrag({ id: n.id, x: n.position.x, y: n.position.y, spot: over(e, n.id) });
       }}
       onNodeDragStop={(e, n) => {

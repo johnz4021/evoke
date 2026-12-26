@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Flow, UxState, UxTurn } from '../src/types';
 import { offered, onEvent } from '../src/ux-state';
+import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
 import { bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
 
 const screen = (id: string, branch: string | null = null) => ({ id, name: id, about: '', kind: 'screen', branch });
@@ -72,5 +73,45 @@ describe('the versions of a screen there are to choose from', () => {
   it('are none once one was built, or the screen was changed since', () => {
     expect(names([turn('1', 'a', [['Warm', 'a', true], ['Bold', 'a']]), turn('2', 'a', [], ['a.tsx'])])).toBeNull();
     expect(names([turn('1', 'a', [['Warm', 'a'], ['Bold', 'a']]), turn('2', 'a', [], ['a.tsx'])])).toBeNull();
+  });
+});
+
+describe('where a reply points', () => {
+  it('reads the screens and the things on them out of its links, each once and in order', () => {
+    expect(looksIn('[Search](box:search) has [the button](box:search "Share your invite link"), like [Search](box:search). See [docs](https://example.com).')).toEqual([
+      { id: 'search', part: null }, { id: 'search', part: 'Share your invite link' },
+    ]);
+  });
+
+  it('finds what says the words with the least around them, whatever its quotes and spaces', () => {
+    const texts = ['Friends You’ll see  their steps Invite a friend', 'Invite a friend to Mote', 'Invite a friend', 'Search'];
+    expect(bestMatch(texts, 'invite a friend')).toBe(2);
+    expect(bestMatch(texts, "You'll see their steps")).toBe(0);
+    expect(bestMatch(texts, 'Delete')).toBe(-1);
+    expect(bestMatch(texts, ' ')).toBe(-1);
+  });
+
+  const room = { w: 1000, h: 700 };
+  const box = (x: number, y = 0) => ({ x, y, w: 216, h: 500 });
+  const inView = (v: { x: number; y: number; zoom: number }, r: { x: number; y: number; w: number; h: number }) => r.x * v.zoom + v.x >= 0 && r.y * v.zoom + v.y >= 0 && (r.x + r.w) * v.zoom + v.x <= room.w && (r.y + r.h) * v.zoom + v.y <= room.h;
+  it('goes close to one screen, closer to a part of it, and shows a few together', () => {
+    const one = viewFor({ boxes: [box(2000)], part: null, room, most: 1.8, least: 0.62 })!;
+    expect(inView(one, box(2000))).toBe(true);
+    const button = { x: 2020, y: 420, w: 176, h: 40 };
+    const close = viewFor({ boxes: [box(2000)], part: button, room, most: 1.8, least: 0.62 })!;
+    expect(close.zoom).toBeGreaterThan(one.zoom);
+    expect(inView(close, button)).toBe(true);
+    const both = viewFor({ boxes: [box(0), box(400)], part: null, room, most: 1.8, least: 0.62 })!;
+    expect(inView(both, box(0)) && inView(both, box(400))).toBe(true);
+  });
+
+  it('does not show screens together that are too far apart to be read', () => {
+    expect(viewFor({ boxes: [box(0), box(4000)], part: null, room, most: 1.8, least: 0.62 })).toBeNull();
+  });
+
+  it('moves a drawing only for what is below its top, and never past its end', () => {
+    expect(shiftFor({ x: 0, y: 100, w: 10, h: 40 }, 800, 1600)).toBe(0);
+    expect(shiftFor({ x: 0, y: 1000, w: 10, h: 40 }, 800, 1600)).toBe(620);
+    expect(shiftFor({ x: 0, y: 1550, w: 10, h: 40 }, 800, 1600)).toBe(800);
   });
 });

@@ -179,7 +179,9 @@ A page for working on how an app looks and flows. It shows the part you name as 
 from its code: its colours, fonts, spacing and words, in a phone, a browser or a window. Beside them is
 a conversation with your Claude Code session: open a screen, click anything on it, and ask, wonder or say what should
 change. Claude answers, draws versions you can flip between on the screen, or changes the code and updates the drawing,
-whatever fits, and you can add to what it is doing while it works. Drag screens to reorder them, press + to add one or ×
+whatever fits, and you can add to what it is doing while it works. When a reply
+names a screen or something on one (a button, a line of text), the canvas goes there and outlines it; click its links
+to go from one to the next. Drag screens to reorder them, press + to add one or ×
 to take one out: those stay a plan until you press Build, and "What would this break?" looks at the plan first. Every
 change to the code has an Undo.
 

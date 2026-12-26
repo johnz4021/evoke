@@ -39,7 +39,7 @@ function blockText(b: CodeBlock): string {
 }
 
 /** A reply's links to parts of the map (`[words](box:<id>)`, chips on the page) as their words: the chat has no map. */
-export const plainRefs = (text: string): string => text.replace(/\[([^\]]+)\]\(box:[^)\s]+\)/g, '$1');
+export const plainRefs = (text: string): string => text.replace(/\[([^\]]+)\]\(box:[^)\s]+(?:\s+["“][^"”]*["”])?\)/g, '$1');
 
 /** The checked answer, ready for the chat: the reply, the code its notes point at, and what the map has to act on. */
 export function chatReply(root: string, a: Answer): string {

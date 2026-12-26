@@ -216,7 +216,7 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         await wait(2);
         return done({ concept: say, drawings: { screens: [{ screen, from: picked[0] }] } });
       }
-      if (said.endsWith('?')) return done({ concept: 'It asks for only what the studio needs to reach them. [Pick a time](box:time) comes just before it.' });
+      if (said.endsWith('?')) return done({ concept: /\bflow\b/.test(said) ? 'It reads well: [Pick a time](box:time) leads to [their details](box:details), and [the button](box:details "Finish booking") says what happens.' : 'It asks for only what the studio needs to reach them: [the phone number](box:details "555 0100") is for changes. [Pick a time](box:time) comes just before it.' });
       if (words && to && screen && inDrawing(words)) req.draw?.([{ name: to.slice(0, 40), ...draws(words, to) }]);
       await wait(3);
       const { files, say: concept } = reword(root, req.prompt);

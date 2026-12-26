@@ -38,6 +38,7 @@ describe('a reply for the chat', () => {
 
 describe('links to parts of the map in a reply', () => {
   it('are their words in the chat, which has no map', () => {
+    expect(plainRefs('Press [the button](box:s4 "Finish booking").')).toBe('Press the button.');
     expect(plainRefs('It [announces it](box:s4), see [the docs](https://example.com).')).toBe('It announces it, see [the docs](https://example.com).');
   });
 });

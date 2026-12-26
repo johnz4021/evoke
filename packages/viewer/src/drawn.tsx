@@ -3,12 +3,14 @@
 // page only measures what is in it, to know what can be pointed at.
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { drawingUrl } from './api';
-import { partsOf, type Part } from './drawn-parts';
+import { findPart, partsOf, type Part } from './drawn-parts';
+import { shiftFor, type Rect } from './ux-look';
 
+const NONE: readonly string[] = [];
 /** What a drawing turned out to hold: its whole height (it can be taller than a screen) and its parts. */
 export type Measured = { height: number; parts: Part[] };
 
-function Frame({ v, width, height, whole, shown, onReady }: { v: string; width: number; height: number; whole: boolean; shown: boolean; onReady: (v: string, m: Measured) => void }) {
+function Frame({ v, width, height, whole, shown, onReady }: { v: string; width: number; height: number; whole: boolean; shown: boolean; onReady: (v: string, m: Measured, doc: Document) => void }) {
   const [tall, setTall] = useState(height);
   return (
     <iframe
@@ -21,7 +23,7 @@ function Frame({ v, width, height, whole, shown, onReady }: { v: string; width: 
         const measure = () => {
           const full = Math.max(height, Math.ceil(doc.documentElement.scrollHeight));
           setTall(full);
-          onReady(v, { height: full, parts: partsOf(doc) });
+          onReady(v, { height: full, parts: partsOf(doc) }, doc);
         };
         void doc.fonts.ready.then(measure, measure);
       }}
@@ -31,9 +33,10 @@ function Frame({ v, width, height, whole, shown, onReady }: { v: string; width: 
 
 /**
  * The drawing `v`, as wide as its place. Another drawing takes over once it is there, so a change never blinks.
- * `whole`: all of a screen that scrolls, rather than its top.
+ * `whole`: all of a screen that scrolls, rather than its top. `marks`: things on it a reply names, outlined (`hint`: only
+ * while its link is pointed at); the first is brought into view.
  */
-export function Drawn({ v, width, height, label, whole = false, onMeasured }: { v: string; width: number; height: number; label: string; whole?: boolean; onMeasured?: (v: string, m: Measured) => void }) {
+export function Drawn({ v, width, height, label, whole = false, onMeasured, marks = NONE, hint = null }: { v: string; width: number; height: number; label: string; whole?: boolean; onMeasured?: (v: string, m: Measured) => void; marks?: readonly string[]; hint?: string | null }) {
   const [on, setOn] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -50,20 +53,36 @@ export function Drawn({ v, width, height, label, whole = false, onMeasured }: { 
   }, [width]);
   const latest = useRef(v);
   latest.current = v;
-  const ready = useCallback((which: string, m: Measured) => {
+  const doc = useRef<Document | null>(null);
+  const ready = useCallback((which: string, m: Measured, of: Document) => {
     if (which !== latest.current) return;
+    doc.current = of;
     setOn(which);
     setTall(m.height);
     onMeasured?.(which, m);
   }, [onMeasured]);
   // Back to one that is still on show (an undo before the next was ready): it doesn't load again.
   useEffect(() => { if (on !== v && on === null) setTall(height); }, [on, v, height]);
+  const [found, setFound] = useState<Rect[]>([]);
+  useEffect(() => {
+    const d = doc.current;
+    setFound(d?.body ? [...new Set([...marks, ...(hint ? [hint] : [])])].flatMap((m) => findPart(d, m) ?? []) : []);
+  }, [marks, hint, on, tall]);
+  // What a reply was just said to be about is scrolled to, once; pointing at a link moves nothing.
+  const gone = useRef<readonly string[]>(NONE);
+  useEffect(() => {
+    if (!whole || !marks.length || !found.length || gone.current === marks) return;
+    gone.current = marks;
+    ref.current?.querySelector('.ux-mark')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  }, [whole, marks, found]);
+  const shift = whole ? 0 : shiftFor(found[0] ?? null, height, tall);
   const both = [...new Set([on, v])].filter((x): x is string => !!x);
   return (
     <div ref={ref} className="drawn" role="img" aria-label={label} style={whole ? { height: tall * scale } : undefined}>
-      <div className="drawn-page" style={{ width, transform: `scale(${scale})` }}>
-        {both.map((x) => <Frame key={x} v={x} width={width} height={height} whole={whole} shown={x === on} onReady={ready} />)}
+      <div className="drawn-page" style={{ width, transform: `translateY(${-shift * scale}px) scale(${scale})` }}>
+        {both.map((x) => <Frame key={x} v={x} width={width} height={height} whole={whole || shift > 0} shown={x === on} onReady={ready} />)}
       </div>
+      {found.map((r, i) => <span key={i} className="ux-mark" style={{ left: r.x * scale, top: (r.y - shift) * scale, width: r.w * scale, height: r.h * scale }} />)}
     </div>
   );
 }

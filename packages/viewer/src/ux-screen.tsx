@@ -8,6 +8,7 @@ import type { Part } from './drawn-parts';
 import { RealScreenLink } from './pictures';
 import type { Size } from './ux-flow';
 import { bySize } from './ux-layout';
+import { bestMatch } from './ux-look';
 import type { Pointed } from './ux-state';
 import type { FlowArrow, FlowScreen, ScreenShow } from './types';
 
@@ -46,7 +47,7 @@ export function Flip({ versions: v }: { versions: Versions }) {
   );
 }
 
-export function OpenScreen({ screen, show, drawing, versions, before, busy, broken, next, on, onPoint, onGo, onRedraw }: {
+export function OpenScreen({ screen, show, drawing, versions, before, busy, broken, next, on, marks, hint, onPoint, onGo, onRedraw }: {
   screen: FlowScreen;
   show: ScreenShow | null;
   drawing: { v: string; at: Size; /** The version it is, not in the code. */ version: string | null; stale: boolean; files: readonly string[]; notFound: readonly string[]; /** A screen that isn't built yet. */ planned?: boolean } | null;
@@ -59,6 +60,9 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
   next: { arrow: FlowArrow; to: FlowScreen }[];
   onGo: (id: string) => void;
   on: Pointed | null;
+  /** What on it a reply is about, and what the link they point at names: outlined. */
+  marks: readonly string[];
+  hint: string | null;
   onPoint: (on: Pointed | null) => void;
   onRedraw: () => void;
 }) {
@@ -82,7 +86,8 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
           <div className={`ux-shot${show ? '' : ` ux-shot-drawn ux-in-${at!.frame}`}${drawing?.planned || drawing?.version ? ' ux-shot-planned' : ''}`} style={show ? { aspectRatio: `${shown.width} / ${shown.height}` } : undefined}>
             {show && parts
               ? <img src={past && before && 'capture' in before ? screenUrl({ kind: 'capture', capture: before.capture }) : parts.url} alt={`The screen “${screen.name}”`} draggable={false} className={past ? 'ux-past' : undefined} />
-              : <Drawn v={drawnNow!} width={at!.width} height={at!.height} whole label={`The screen “${screen.name}”, drawn from the code`} onMeasured={onMeasured} />}
+              : <Drawn v={drawnNow!} width={at!.width} height={at!.height} whole label={`The screen “${screen.name}”, drawn from the code`} onMeasured={onMeasured} marks={marks} hint={hint} />}
+            {show && !past && [...marks, ...(hint ? [hint] : [])].flatMap((m) => list[bestMatch(list.map((e) => e.text), m)] ?? []).map((r, i) => <span key={i} className="ux-mark" style={{ left: pct(r.x, shown.width), top: pct(r.y, shown.height), width: pct(r.w, shown.width), height: pct(r.h, shown.height) }} />)}
             {!past && list.map((e, i) => (
               <button
                 key={`${e.x}-${e.y}-${e.w}-${i}`} className={`ux-part${picked === i ? ' on' : ''}`} aria-label={`${kindOf(e.tag)}: ${e.text}`} aria-pressed={picked === i}

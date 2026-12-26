@@ -67,8 +67,8 @@ export function parseBlocks(src: string): Block[] {
   return blocks;
 }
 
-// `code`, **bold** / __bold__, *italic* / _italic_ (not inside words, so snake_case stays), [text](url).
-const INLINE = /(`+)([^`]+?)\1|\*\*(.+?)\*\*|__(.+?)__|\*(?!\s)(.+?)\*|(?<![\w])_(?!\s)(.+?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)/g;
+// `code`, **bold** / __bold__, *italic* / _italic_ (not inside words, so snake_case stays), [text](url), [text](url "title").
+const INLINE = /(`+)([^`]+?)\1|\*\*(.+?)\*\*|__(.+?)__|\*(?!\s)(.+?)\*|(?<![\w])_(?!\s)(.+?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)(?:\s+["“]([^"”]*)["”])?\)/g;
 
 /** Inline formatting within a block. Single line breaks stay line breaks. */
 export function inline(text: string, key = 'i'): ReactNode[] {
@@ -91,7 +91,7 @@ export function inline(text: string, key = 'i'): ReactNode[] {
       const url = m[8]!;
       // Only real web links open; a part of the map (`box:<id>`) is a chip that shows it; anything else (a file path,
       // javascript:) stays as text.
-      if (url.startsWith('box:')) out.push(<MapRef key={k} id={url.slice(4)}>{inline(m[7], k)}</MapRef>);
+      if (url.startsWith('box:')) out.push(<MapRef key={k} id={url.slice(4)} part={m[9]?.trim() || null}>{inline(m[7], k)}</MapRef>);
       else out.push(/^https?:\/\//i.test(url) ? <a key={k} href={url} target="_blank" rel="noreferrer">{inline(m[7], k)}</a> : <span key={k}>{inline(m[7], k)}</span>);
     }
     at = m.index + m[0].length;
