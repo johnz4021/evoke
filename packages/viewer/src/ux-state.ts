@@ -1,7 +1,7 @@
 // What a design page (ux.tsx) knows, and how it changes with what the server says.
 import type { JobInfo } from './api';
 import { DEFAULT_AGENT } from './asking';
-import type { CheckReport, MapMeta, PageAgent, Pictures, ServerEvent, UxState, UxTurn } from './types';
+import type { CheckReport, Flow, FlowView, MapMeta, PageAgent, Pictures, ServerEvent, UxState, UxTurn } from './types';
 
 export type Page = { phase: 'loading' | 'making' | 'ready' | 'failed' | 'missing'; meta: MapMeta | null; question: string; report: CheckReport | null; job: JobInfo | null; error: string | null; ux: UxState | null; pictures: Pictures | null; agent: PageAgent };
 export const START: Page = { phase: 'loading', meta: null, question: '', report: null, job: null, error: null, ux: null, pictures: null, agent: DEFAULT_AGENT };
@@ -28,6 +28,22 @@ export function offered(ux: Pick<UxState, 'edits'>, screen: string): { turn: str
 export const versionsIn = (ux: Pick<UxState, 'edits'> | null): (Showing & { built: boolean })[] =>
   (ux?.edits ?? []).flatMap((e) => e.versions.filter((v) => v.v).map((v) => ({ turn: e.id, name: v.name, screen: v.screen, built: v.built })));
 export const sameVersion = (a: Showing, b: Showing) => a.turn === b.turn && a.name === b.name && a.screen === b.screen;
+
+/** A version of the flow on show in its place: one the agent drew in that turn, or (`turn` null) one of theirs. */
+export type OnFlow = { turn: string | null; name: string };
+type FlowVersion = FlowView & OnFlow;
+const drawnIn = (e: UxTurn): FlowVersion[] => e.flows.filter((v) => !v.built).map((v) => ({ ...v, turn: e.id }));
+const theirs = (ux: Pick<UxState, 'yours'>): FlowVersion[] => ux.yours.map((v) => ({ ...v, turn: null }));
+export const sameFlow = (a: OnFlow, b: OnFlow) => a.turn === b.turn && a.name === b.name;
+/** Every version of the flow there is to look at, theirs first. */
+export const flowsIn = (ux: Pick<UxState, 'yours' | 'edits'>): FlowVersion[] => [...theirs(ux), ...ux.edits.flatMap(drawnIn)];
+/** Those to choose from: theirs, and what was drawn last, or in the turn whose version is on show. */
+export function flowsOffered(ux: Pick<UxState, 'yours' | 'edits' | 'offered'>, on: OnFlow | null): FlowVersion[] {
+  const turn = on?.turn ?? ux.offered;
+  return [...theirs(ux), ...ux.edits.filter((e) => e.id === turn).flatMap(drawnIn)];
+}
+/** A flow without what a version of it takes out, which is only drawn to be seen gone. */
+export const withoutGone = (f: Flow): Flow => ({ screens: f.screens.filter((s) => s.mark !== 'gone'), arrows: f.arrows.filter((a) => a.mark !== 'gone') });
 
 /** The page after something happened on the server. */
 export function onEvent(p: Page, e: ServerEvent, mapId: string): Page {

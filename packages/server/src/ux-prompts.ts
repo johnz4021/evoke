@@ -1,7 +1,7 @@
 // What the agent is told for work asked for on a design map's page (ux.ts): draw the app as its flow of screens, answer
-// what the person says there, say what a planned change to the flow would break, build it, and bring the flow up to date.
+// what the person says there, and bring the flow up to date.
 import type { CheckReport, CodeMap, MapNode } from '@illuminate/core';
-import { planLines, type Flow, type FlowStep } from './flow';
+import type { Flow, NewScreen } from './flow';
 import { DRAWINGS_AFTER, drawingsSection } from './drawing-prompts';
 import type { DrawingSet, Sketch } from './drawings';
 import { evidenceRepairPrompt } from './prompts';
@@ -26,15 +26,15 @@ export const pointedAt = (on: PointedAt): string => {
 };
 
 /** What a message on the page was about. */
-export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string };
-const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
+export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string };
+const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
 /** Something said while the agent is at work, with what it was about. */
 export const saidAbout = (said: string, a: About): string => (aboutText(a) ? `About ${aboutText(a)}: ${said}` : said);
 
-export type Turn = About & { said: string; reply: string; changed: boolean; undone: boolean; versions: { name: string; screen?: string }[] };
+export type Turn = About & { said: string; reply: string; changed: boolean; undone: boolean; versions: { name: string; screen?: string; flow?: boolean }[] };
 const turnLines = (t: Turn): string[] => [
   `- They${aboutText(t) ? `, about ${aboutText(t)}` : ''}: "${t.said}"`,
-  `  You: ${t.reply}${t.versions.length ? ` (You drew ${t.versions.map((v) => `"${v.name}"${v.screen ? ` of "${v.screen}"` : ''}`).join(', ')}.)` : ''}${t.undone ? ' (They undid the change you made to the code.)' : t.changed ? ' (You changed the code.)' : ''}`,
+  `  You: ${t.reply}${t.versions.length ? ` (You drew ${t.versions.map((v) => `"${v.name}"${v.flow ? ' of the flow' : v.screen ? ` of "${v.screen}"` : ''}`).join(', ')}.)` : ''}${t.undone ? ' (They undid the change you made to the code.)' : t.changed ? ' (You changed the code.)' : ''}`,
 ];
 
 /** What they see while the agent works, and what therefore isn't needed. */
@@ -44,9 +44,9 @@ const DRAWN = 'They are looking at drawings of the screens, not at the app runni
 /** What goes back: the reply, and what came of it. */
 const whatToReturn = (o: { edits: boolean; drawn: boolean; versions: boolean }): string[] => [
   '- `concept`: your reply, as Markdown in a narrow column beside the screens. They see the screens, not files, so say things in terms of what is on them. `[words](box:<a screen\'s id>)` links them to that screen, and `[words](box:<a screen\'s id> "<what is on it>")` to something on it: the words it has in the drawing, exactly, or a CSS selector into the drawing for what has none or is larger (an icon, a card). A link takes them there on the canvas and outlines it, and when your reply comes in the canvas moves to what it links.',
-  ...(o.versions ? ['- `versions`: screens as they could be, up to 6, each with a `name` of a few words. `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white.'] : []),
+  ...(o.versions ? ['- `versions`: screens, or the flow, as they could be, up to 6, each with a `name` of a few words. For a screen, `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white. For the flow, give `flow` instead: `arrows`, every way there is in it as it should be (`from` and `to` are screens\' ids; `label` only where it is new or should say something else; `branch`, the name of the way it is on, when that isn\'t the main one), and `screens`, only those the app doesn\'t have: an `id` it keeps once built, `name`, `about`, `branch`, and its drawing as above (`from` can be a screen\'s id here). A screen that is new in another version goes by its id. illuminate compares it with the flow as it is and shows what is new, moved or gone, so don\'t say so yourself.'] : []),
   ...(o.edits ? [] : ['- `edits` and `creates`: you can\'t edit files, so write a change to the code down here and illuminate makes it exactly so. In `edits`, `find` is text copied from the file that occurs exactly once in it and `replace` what goes in its place; `creates` are new files. Read each file before you change it.']),
-  '- `flow`: true when, after your change to the code, the app has a screen more or less, or people get from one to another differently. The flow is then drawn again.',
+  '- `flow`: true when, after your change to the code, the app has a screen more or less, or people get from one to another differently; or, if you built a version of the flow, its name. The flow is then drawn again.',
   ...(o.drawn ? DRAWINGS_AFTER.map((l) => `- ${l}`) : []),
 ];
 
@@ -55,8 +55,8 @@ export function chatPrompt(o: {
   map: CodeMap; flow: Flow; said: string; about: About;
   /** The screen that is open, and where it is in the running app. */
   screen: { id: string; name: string } | null; address: string | null;
-  /** The plan for the flow, not built, in words. */
-  plan: readonly string[];
+  /** Versions of the flow, theirs and yours: what each changes, in words, and the whole of it. */
+  flows: readonly { name: string; theirs: boolean; onShow: boolean; lines: readonly string[]; to: Flow; add: readonly NewScreen[] }[];
   earlier: readonly Turn[]; edits: boolean;
   /** The drawings there are, and whether those are what they see (or the running app). */
   set: DrawingSet | null; drawn: boolean; mapId: string;
@@ -70,19 +70,20 @@ export function chatPrompt(o: {
     `They said: "${o.said}"`,
     ...(open ? [`- They have the screen "${open.name}" (\`${open.id}\`) open${o.address ? `, at ${o.address} in the app` : ''}.`] : o.about.version ? [] : ['- They are looking at the whole flow.']),
     ...(o.about.version ? [`- On show is your version "${o.about.version}".`] : []),
+    ...o.flows.filter((v) => v.onShow).map((v) => `- On show is ${v.theirs ? 'their own' : 'your'} version of the flow, "${v.name}".`),
     ...(o.about.on ? [`- They clicked ${pointedAt(o.about.on)}.`] : []),
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
     '## The app\'s screens',
     ...screensOf(o.map),
     ...arrowsOf(o.flow),
-    ...(o.plan.length ? ['', 'They have planned this for the flow on the canvas, and not had it built (they press Build for that):', ...o.plan.map((l) => `- ${l}`)] : []),
     '',
+    ...flowSection(o.flows),
     ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : []), `The other screens' drawings are in \`.illuminate/drawings/${o.mapId}.json\`.`, ''] : []),
     ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, '```html', v.sketch.html, '```', ...(v.sketch.css ? ['```css', v.sketch.css, '```'] : []), '']),
     '## What you have here',
     o.edits ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
-    ...(o.set ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, and with several they flip between them and pick.${o.edits ? ' `illuminate_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
+    ...(o.set ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own.${o.edits ? ' `illuminate_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
     `- ${o.drawn ? DRAWN : WATCHING}`,
     '',
     '## What to return',
@@ -96,70 +97,38 @@ export const versionsAgainPrompt = (problems: readonly string[]): string => ['il
 const screensOf = (map: CodeMap) => map.nodes.map((n) => `- \`${n.id}\` "${n.name}"${n.branch ? ` (on the way "${n.branch}")` : ''}: ${n.explain?.concept ?? ''} [${n.evidence.map((e) => `${e.file}:${e.line}`).join(', ')}]`);
 const arrowsOf = (flow: Flow) => {
   const name = (id: string) => flow.screens.find((s) => s.id === id)?.name ?? id;
-  return flow.arrows.map((a) => `- "${name(a.from)}" → "${name(a.to)}": ${a.label}`);
+  return flow.arrows.map((a) => `- "${name(a.from)}" (\`${a.from}\`) → "${name(a.to)}" (\`${a.to}\`): ${a.label}`);
 };
 
-/** The plan as the agent needs it: each step, and what each new screen should hold. */
-function planSection(map: CodeMap, flow: Flow, planned: Flow, steps: readonly FlowStep[], withDrawings = false): string[] {
-  const added = steps.filter((s) => s.kind === 'add');
+/** Versions of the flow, as the agent needs them to talk about one, draw another from it or build it. */
+function flowSection(flows: Parameters<typeof chatPrompt>[0]['flows']): string[] {
+  if (!flows.length) return [];
   return [
-    '## The flow as it is',
-    ...screensOf(map),
-    ...arrowsOf(flow),
-    '',
-    '## What they planned, in order',
-    ...planLines(flow, steps).map((l, i) => `${i + 1}. ${l}`),
-    ...added.flatMap((s) => [
+    '## Versions of the flow (on the canvas, not in the code)',
+    ...flows.flatMap((v) => [
+      `"${v.name}", which ${v.theirs ? 'they made on the canvas' : 'you drew'}${v.onShow ? ', on show now' : ''}:`,
+      ...v.lines.map((l) => `- ${l}`),
+      'All of it:',
+      ...arrowsOf(v.to),
+      ...v.add.flatMap((s) => [
+        `The new screen "${s.name}" (id \`${s.id}\`): ${s.about || 'nothing more was said about it.'}`,
+        ...(s.drawing ? ['```html', s.drawing.html, '```', ...(s.drawing.css ? ['```css', s.drawing.css, '```'] : [])] : []),
+      ]),
       '',
-      `The new screen "${s.name}" (id \`${s.screen}\`): ${s.about || 'they said nothing more about it.'}`,
-      ...(s.drawing && withDrawings ? ['They saw this drawing of it (its classes are those of the other drawings):', '```html', s.drawing.html, '```', ...(s.drawing.css ? ['```css', s.drawing.css, '```'] : [])] : []),
     ]),
+    'Built, a new screen is a real one of this app, made the way its others are, and looks like its drawing. Whatever counted on the order before still has to work: what a screen needs from an earlier one, checks that send people back, links and back buttons, "step 2 of 4".',
     '',
-    '## The flow as it should be',
-    ...arrowsOf(planned),
   ];
 }
 
-export function lookPrompt(map: CodeMap, flow: Flow, planned: Flow, steps: readonly FlowStep[]): string {
-  return [
-    'The person is planning a change to the flow of this app on illuminate\'s design page. Nothing has been changed yet. Before they have it built, tell them what it would break or leave odd.',
-    '',
-    ...planSection(map, flow, planned, steps),
-    '',
-    'Read the code of the screens involved and look for what depends on the order: something a screen needs that an earlier one collects, a check that sends people back, a link or a back button to a screen that goes, a "step 2 of 4". Don\'t change anything.',
-    '',
-    'Return `summary`, one or two plain sentences with the answer (say so if nothing breaks), and `notes`: at most 5, each about one screen (`screen` is its id), a sentence saying what would go wrong there and what building it would do about it. Write for someone who designs the app and doesn\'t read code: no file or function names. Leave out what is obvious from the plan, and what you only suppose.',
-  ].join('\n');
-}
-
-export function buildPrompt(o: { map: CodeMap; flow: Flow; planned: Flow; steps: readonly FlowStep[]; edits: boolean; found: string | null; /** They see drawings, not the running app. */ drawn: boolean }): string {
-  return [
-    'The person planned a change to the flow of this app on illuminate\'s design page and pressed Build. Build it now.',
-    '',
-    ...planSection(o.map, o.flow, o.planned, o.steps, true),
-    ...(o.found ? ['', `What you told them it would affect: ${o.found}`] : []),
-    '',
-    '## How',
-    '- A new screen is a real page or step of this app, made the way its other screens are: the same framework, routing, components, styles and tone. Where they saw a drawing of it, build it to look like that.',
-    '- When a screen moves or goes, everything around it still has to work: what it needed from the screens before it, what later ones needed from it, checks that send people back, links, back buttons, "step 2 of 4". Fix what the change breaks.',
-    '- When a screen is taken out, delete its code if nothing else uses it.',
-    '- Build what is planned and nothing more. If something is really theirs to decide, ask them; otherwise pick what fits the app and say so in the report.',
-    '',
-    o.drawn ? DRAWN : WATCHING,
-    '',
-    '## What to return',
-    ...whatToReturn({ edits: o.edits, drawn: o.drawn, versions: false }),
-  ].join('\n');
-}
-
 /** After a change to the code: the flow's boxes and arrows brought up to it. It always shows the app as it is now. */
-export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; steps: readonly FlowStep[]; flow: Flow; /** The agent said the screens, or the ways between them, are others now. */ moved?: boolean; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
+export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; /** The version of the flow that was built: what it changed, and its new screens. */ built: { lines: readonly string[]; add: readonly NewScreen[] } | null; /** The agent said the screens, or the ways between them, are others now. */ moved?: boolean; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
   const off = o.report.summary.unconfirmed > 0;
   return [
     'Now bring the flow on the design page up to the code as it is.',
     '',
     `Files written: ${o.written.join(', ') || 'none found'}.`,
-    ...(o.steps.length ? ['', 'What was planned (you know what you built):', ...planLines(o.flow, o.steps).map((l) => `- ${l}`), 'A new screen keeps the id it was planned under: ' + (o.steps.flatMap((s) => (s.kind === 'add' ? [`"${s.name}" is \`${s.screen}\``] : [])).join(', ') || 'none planned') + '.'] : []),
+    ...(o.built ? ['', 'What the version you built changes (you know what you built):', ...o.built.lines.map((l) => `- ${l}`), ...(o.built.add.length ? [`A new screen keeps the id it has there: ${o.built.add.map((s) => `"${s.name}" is \`${s.id}\``).join(', ')}.`] : [])] : []),
     ...(o.moved ? ['', 'You said the app now has other screens or other ways between them: draw those in. A new screen you have already named in what you returned keeps that id.'] : []),
     ...(off ? ['', 'A program re-read the code and can\'t find what these cite any more:', ...evidenceRepairPrompt(o.report).split('\n').filter((l) => l.startsWith('- '))] : []),
     ...(o.quoted?.length ? ['', `These name something on a screen that was just changed, so their words may be out of date: ${o.quoted.map((id) => `\`${id}\``).join(', ')}.`] : []),

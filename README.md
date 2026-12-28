@@ -90,8 +90,17 @@ one, but quieter"), and press **Go with this one** when it's right. Until then y
 
 ### Change the flow itself
 
-Drag a screen to another place, press **+** between two screens to add one, or **×** to take one out. That stays a plan until
-you press **Build**. **What would this break?** has Claude look at the plan first.
+Ask "could this be shorter?" and Claude can draw the whole flow another way. What's new is dashed, and what goes is faint
+underneath.
+
+You can change it yourself too, and that becomes a version called **Yours**:
+
+- Drag a screen to another place.
+- Press **+** to add a screen, or **×** to take out a screen or an arrow.
+- Pull the **→** on a screen's right side to another screen to connect them, or to empty space to start a new path.
+
+Flip between **Now**, **Yours** and Claude's versions, ask about any of them ("like mine, but shorter"), and press **Go with
+this one** to have it built. After that you see the flow as it is now.
 
 ### Find your way around
 
@@ -106,7 +115,7 @@ on its left and right.
 - **The screens are drawings, not screenshots.** They come close, but they show how the app looks and flows, not whether
   it works. Names, dates and numbers on them can be made up. illuminate looks up the words in your code and says which
   it couldn't find.
-- **It changes your code** when you ask for a change or press Build. Undo needs a git repo with at least one commit, and works
+- **It changes your code** when you ask for a change or press **Go with this one**. Undo needs a git repo with at least one commit, and works
   until you stop illuminate.
 - **Privacy:** the page runs on your own machine and only your machine can open it. Claude Code reads your code as it always
   does, and illuminate sends it nowhere else. Claude is told to leave secret files (`.env`, keys) alone.

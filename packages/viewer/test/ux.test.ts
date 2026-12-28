@@ -1,7 +1,7 @@
 // The design page: where its screens and the places between them go, and how it follows the server.
 import { describe, expect, it } from 'vitest';
 import type { Flow, UxState, UxTurn } from '../src/types';
-import { offered, onEvent } from '../src/ux-state';
+import { flowsOffered, offered, onEvent, withoutGone } from '../src/ux-state';
 import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
 import { beside, bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
 
@@ -73,6 +73,14 @@ describe('laying out the flow', () => {
     expect(spotFor(spots, 'c', { x: at.x, y: at.y - 2000 })).toBeNull();
   });
 
+  it('gives a way a row of its own where another one goes on through the gap it comes in by', () => {
+    const flow: Flow = { screens: [screen('a'), screen('b'), screen('c'), screen('x', 'Full'), screen('y', 'Friend')], arrows: [arrow('a', 'b'), arrow('b', 'c'), arrow('a', 'x', 'Full'), arrow('x', 'c', 'Full'), arrow('b', 'y', 'Friend')] };
+    const l = layoutFlow(flow);
+    expect(l.boxes.y!.y).toBeGreaterThan(l.boxes.x!.y);
+    // One turn down and one in: no way round.
+    expect(l.arrows.find((r) => r.id === 'b-y')!.at.y).toBe(l.boxes.y!.y + CARD.h / 2);
+  });
+
   it('puts small parts of a screen over the big ones around them', () => {
     expect(bySize([{ w: 10, h: 10 }, { w: 100, h: 100 }]).map((p) => p.w)).toEqual([100, 10]);
   });
@@ -81,7 +89,7 @@ describe('laying out the flow', () => {
 describe('following the server', () => {
   const page = { phase: 'ready' as const, meta: null, question: 'q', report: null, job: null, error: null, ux: null, pictures: null, agent: { name: 'Claude', asks: 'page' as const } } as unknown as Parameters<typeof onEvent>[0];
   it('takes its own events and no other map\'s, and shows a job until it is over', () => {
-    const ux = { steps: [] } as unknown as UxState;
+    const ux = { yours: [] } as unknown as UxState;
     expect(onEvent(page, { type: 'ux', mapId: 'm', ux }, 'm').ux).toBe(ux);
     expect(onEvent(page, { type: 'ux', mapId: 'other', ux }, 'm')).toBe(page);
     const on = onEvent(page, { type: 'job', mapId: 'm', job: 'ask', status: 'started', question: 'x', at: 1 }, 'm');
@@ -92,7 +100,7 @@ describe('following the server', () => {
 
 describe('the versions of a screen there are to choose from', () => {
   const turn = (id: string, box: string | null, versions: [name: string, screen: string | null, built?: boolean][], files: string[] = []) =>
-    ({ id, kind: 'message', box, name: '', said: '', at: 0, status: 'done', undoable: false, files, versions: versions.map(([name, screen, built]) => ({ name, screen, v: `v-${name}`, built: !!built })) }) as UxTurn;
+    ({ id, kind: 'message', box, name: '', said: '', at: 0, status: 'done', undoable: false, files, flows: [], versions: versions.map(([name, screen, built]) => ({ name, screen, v: `v-${name}`, built: !!built })) }) as UxTurn;
   const names = (edits: UxTurn[], screen = 'a') => offered({ edits }, screen)?.versions.map((v) => v.name) ?? null;
 
   it('are those of the last turn that drew it, through whatever is only said after', () => {
@@ -103,6 +111,36 @@ describe('the versions of a screen there are to choose from', () => {
   it('are none once one was built, or the screen was changed since', () => {
     expect(names([turn('1', 'a', [['Warm', 'a', true], ['Bold', 'a']]), turn('2', 'a', [], ['a.tsx'])])).toBeNull();
     expect(names([turn('1', 'a', [['Warm', 'a'], ['Bold', 'a']]), turn('2', 'a', [], ['a.tsx'])])).toBeNull();
+  });
+});
+
+describe('versions of the flow', () => {
+  // As the server marks them: b taken out, n put in its place.
+  const NEW: Flow = {
+    screens: [screen('a'), { ...screen('n'), mark: 'new' }, { ...screen('b'), mark: 'gone' }, screen('c'), screen('x', 'Full')],
+    arrows: [arrow('a', 'x', 'Full'), { ...arrow('a', 'n'), mark: 'new' }, { ...arrow('n', 'c'), mark: 'new' }, { ...arrow('a', 'b'), mark: 'gone' }, { ...arrow('b', 'c'), mark: 'gone' }],
+  };
+  it('keep what is gone in sight, where nothing can be put', () => {
+    const l = layoutFlow(NEW);
+    expect(l.arrows.filter((a) => a.mark === 'gone').map((a) => a.id)).toContain('a-b');
+    // The flow it leaves reads as if it had never been there: it is under it.
+    const clean = layoutFlow(withoutGone(NEW));
+    for (const id of ['a', 'n', 'c']) expect(l.boxes[id]).toEqual(clean.boxes[id]);
+    expect(l.boxes.b!.y).toBeGreaterThan(l.boxes.a!.y);
+    expect(l.spots.filter((s) => s.after === 'b' && !s.before)).toEqual([]);
+    const gone = l.spots.find((s) => s.id === 'on-a-b')!;
+    expect(gone.gone).toBe(true);
+    expect(spotFor([gone], 'c', gone)).toBeNull();
+    expect(withoutGone(NEW).screens.map((s) => s.id)).toEqual(['a', 'n', 'c', 'x']);
+  });
+
+  it('to choose from are theirs, and those drawn last or that they opened', () => {
+    const view = (name: string, built = false) => ({ name, built, flow: NEW, lines: [], sketches: {}, undrawn: {} });
+    const edits = [{ id: '1', flows: [view('Short')] }, { id: '2', flows: [view('Long'), view('Same', true)] }] as unknown as UxTurn[];
+    const names = (on: Parameters<typeof flowsOffered>[1], offered: string | null = '2') => flowsOffered({ yours: [view('Yours')], edits, offered }, on).map((v) => v.name);
+    expect(names(null)).toEqual(['Yours', 'Long']);
+    expect(names({ turn: '1', name: 'Short' })).toEqual(['Yours', 'Short']);
+    expect(names(null, null)).toEqual(['Yours']);
   });
 });
 

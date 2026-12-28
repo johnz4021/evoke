@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, LOOK_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/booking-app', import.meta.url));
 
@@ -123,7 +123,7 @@ function wanted(prompt: string) {
 }
 function reword(root: string, prompt: string): { files: string[]; say: string } {
   const { words, to } = wanted(prompt);
-  if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …” about something you clicked on, “show me options” on a screen, and questions.' };
+  if (!words || !to) return { files: [], say: 'The stand-in for Claude only knows “make this say …” about something you clicked on, “show me options” on a screen, “make it shorter” about the flow, and questions.' };
   return change(root, words, to);
 }
 function change(root: string, words: string, to: string): { files: string[]; say: string } {
@@ -132,14 +132,14 @@ function change(root: string, words: string, to: string): { files: string[]; say
   return files.length ? { files, say: `It now says **${to}** instead of “${words}”.` } : { files, say: `“${words}” comes from the sample data, so there was nothing in the code to change.` };
 }
 
-/** Builds the planned flow: its screens in the order the prompt gives, new ones written, gone ones deleted. */
-function build(root: string, prompt: string) {
+/** The version of the flow on show, as the prompt gives it. */
+const onShow = (prompt: string) => /^"(.+?)", which .*, on show now:\n([\s\S]*?)\n\n/m.exec(prompt);
+/** Builds a version of the flow: its screens in the order it has them, new ones written, gone ones deleted. */
+function build(root: string, version: string) {
   const flow = /^(\s*')[\s\S]*?(?=^];)/m;
   const list = [...readFileSync(join(root, 'src/flow.js'), 'utf8').matchAll(/^ {2}'([\w-]+)',$/gm)].map((m) => m[1]!);
-  const idOf = new Map([...prompt.matchAll(/^- `([\w-]+)` "(.+?)"/gm)].map((m) => [m[2]!, m[1]!]));
-  const added = [...prompt.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\): (.*)$/gm)].map((m) => ({ name: m[1]!, id: m[2]!, about: m[3]! }));
-  for (const a of added) idOf.set(a.name, a.id);
-  const arrows = [...prompt.slice(prompt.indexOf('## The flow as it should be')).matchAll(/^- "(.+?)" → "(.+?)": /gm)].map((m) => [idOf.get(m[1]!)!, idOf.get(m[2]!)!] as const).filter(([, to]) => to !== 'full');
+  const added = [...version.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\): (.*)$/gm)].map((m) => ({ name: m[1]!, id: m[2]!, about: m[3]! }));
+  const arrows = [...version.matchAll(/^- ".+?" \(`([\w-]+)`\) → ".+?" \(`([\w-]+)`\): /gm)].map((m) => [m[1]!, m[2]!] as const).filter(([, to]) => to !== 'full');
   const steps = [arrows.map(([from]) => from).find((id) => !arrows.some(([, to]) => to === id))!];
   for (let to = arrows.find(([from]) => from === steps[0])?.[1]; to && !steps.includes(to); to = arrows.find(([from]) => from === to)?.[1]) steps.push(to);
   const main = join(root, 'src/main.jsx');
@@ -187,20 +187,27 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
       const ids = [...req.prompt.matchAll(/^- `([\w-]+)` "/gm)].map((m) => m[1]!);
       return done({ ...(req.prompt.includes('`look`, once') && !req.prompt.includes('The look there is already') ? { look: look(root) } : {}), screens: ids.map((id) => bookingDrawing(root, id)) });
     }
-    if (req.schema === LOOK_SCHEMA) {
-      await wait(3);
-      return done({ summary: 'Nothing breaks. One screen would read a little oddly.', notes: [{ screen: 'booked', text: 'It says “Your details” come first. Building it would fix the order.' }] });
-    }
     if (req.schema === DESIGN_REPORT_SCHEMA || req.schema === DESIGN_FIX_SCHEMA) {
       await say('Reading src/screens');
-      if (req.prompt.includes('pressed Build')) {
-        for (const m of req.prompt.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)) planned.set(m[2]!, { name: m[1]! });
-        build(root, req.prompt);
+      const said = /^They said: "(.*)"$/m.exec(req.prompt)?.[1] ?? '';
+      const version = onShow(req.prompt);
+      if (version && said.startsWith('Go with')) {
+        for (const m of version[2]!.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)) planned.set(m[2]!, { name: m[1]! });
+        build(root, version[2]!);
         await wait(2);
-        return done({ concept: 'The flow now goes the way you planned it.' });
+        return done({ concept: `The app now goes the way “${version[1]}” does.`, flow: version[1] });
+      }
+      if (/\b(shorter|fewer|steps)\b/.test(said)) {
+        await wait(2);
+        return done({
+          concept: 'Two ways to make it shorter: **One page** asks for the time and their details together, **Details later** lets them book first.',
+          versions: [
+            { name: 'One page', flow: { arrows: [{ from: 'services', to: 'when-and-who' }, { from: 'when-and-who', to: 'booked', label: 'taps Finish booking' }], screens: [{ id: 'when-and-who', name: 'When, and who', about: 'The free times, with a name and a phone number under them.', from: 'time', edits: [{ find: '>Pick a time<', replace: '>When, and who<' }] }] } },
+            { name: 'Details later', flow: { arrows: [{ from: 'services', to: 'time' }, { from: 'services', to: 'full' }, { from: 'time', to: 'booked', label: 'picks a time' }, { from: 'booked', to: 'details', label: 'taps Add your details' }] } },
+          ],
+        });
       }
       const { words, to } = wanted(req.prompt);
-      const said = /^They said: "(.*)"$/m.exec(req.prompt)?.[1] ?? '';
       const screen = /They have the screen ".+?" \(`([\w-]+)`\)/.exec(req.prompt)?.[1];
       const h1 = screen && /<h1>([^<{]+)<\/h1>/.exec(readFileSync(join(root, `src/screens/${screen}.jsx`), 'utf8'))?.[1];
       const versions = h1 ? { Warmer: `Nearly there: ${h1.toLowerCase()}`, Bolder: `${h1}!` } : null;

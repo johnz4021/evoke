@@ -1,7 +1,7 @@
 // The page for working on an app's design (`/ux/<id>`): its screens, drawn from their code, in the order people go
 // through them, and beside them the conversation about them (ux-chat.tsx). Two levels: the flow, where screens are
-// moved, added and taken out (a plan until it is built), and one screen, opened, where anything on it can be pointed at.
-// What the agent draws takes the screen's place there, to look at and choose from. Nobody has to run the app or switch
+// moved, added, joined and taken out, and one screen, opened, where anything on it can be pointed at. On both, what the
+// agent draws takes the place of what is there, to look at and choose from; so does the flow as they change it. Nobody has to run the app or switch
 // to it to look; where it can be run, its real screens can take the drawings' place.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, connect, pageUrl } from './api';
@@ -13,13 +13,13 @@ import { screenOf } from './screen';
 import { StopButton } from './stop';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
-import { FlowCanvas, Looks, NotYet, type CardState } from './ux-flow';
+import { FlowCanvas, Looks, NotYet, type CardState, type FlowEdit } from './ux-flow';
 import { beside, cardFor, type Spot } from './ux-layout';
 import { Chat } from './ux-chat';
 import { Flip, OpenScreen, type Versions } from './ux-screen';
-import type { UxState, UxTurn } from './types';
+import type { Flow, UxState, UxTurn } from './types';
 import { looksIn, type Look } from './ux-look';
-import { offered, onEvent, sameVersion, START, versionsIn, type Page, type Pointed, type Showing } from './ux-state';
+import { flowsIn, flowsOffered, offered, onEvent, sameFlow, sameVersion, START, versionsIn, withoutGone, type OnFlow, type Page, type Pointed, type Showing } from './ux-state';
 
 /** What the live screens are doing, in the top bar. */
 function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedraw: () => void }) {
@@ -35,31 +35,6 @@ function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedr
 
 /** What to show of a screen from before its last change. */
 const beforeOf = (e: UxTurn | undefined) => (e?.before ? { capture: e.before } : e?.drawnBefore ? { drawn: e.drawnBefore } : null);
-
-/** The planned changes to the flow: what they are, what they'd break, and Build (then they're listed as a change). */
-function PlanBar({ mapId, ux, still, onStill, onError }: { mapId: string; ux: UxState; still: boolean; onStill: (v: boolean) => void; onError: (m: string) => void }) {
-  const go = (what: 'unstep' | 'look' | 'build', body?: Record<string, unknown>) => void api.ux(mapId, what, body).catch((e: Error) => onError(e.message));
-  const look = ux.look;
-  return (
-    <section className="ux-plan" aria-label="Planned changes to the flow">
-      <div className="ux-plan-head">
-        <h2>{ux.steps.length === 1 ? '1 planned change' : `${ux.steps.length} planned changes`}</h2>
-        <button className="link-btn small" aria-pressed={still} onClick={() => onStill(!still)}>{still ? 'Show with the changes' : 'Show as it is now'}</button>
-      </div>
-      <ol className="ux-lines">
-        {ux.steps.map((s, i) => <li key={s.id}>{ux.lines[i]}<button className="link-btn small" onClick={() => go('unstep', { step: s.id })} aria-label={`Forget: ${ux.lines[i]}`}>Forget it</button></li>)}
-      </ol>
-      {look && (look.state === 'working'
-        ? <p className="muted small" role="status"><i className="building-dot" aria-hidden="true" /> Reading the code around these screens</p>
-        : <div className="ux-look"><p>{look.state === 'failed' ? `That couldn’t be checked: ${look.text}` : look.text}</p>{look.notes.filter((n) => !n.screen).map((n, i) => <p key={i}>{n.text}</p>)}</div>)}
-      <div className="btns">
-        <button className="btn primary" onClick={() => go('build')}>Build</button>
-        {!look && <button className="btn" onClick={() => go('look')}>What would this break?</button>}
-        <button className="link-btn small" onClick={() => go('unstep')}>Forget all of it</button>
-      </div>
-    </section>
-  );
-}
 
 /** Name a new screen and say what is on it; or, later, say it differently. */
 function ScreenForm({ title, name: was = '', about: said = '', done, onSave, onCancel }: { title: string; name?: string; about?: string; done: string; onSave: (name: string, about: string) => Promise<unknown>; onCancel: () => void }) {
@@ -77,17 +52,26 @@ function ScreenForm({ title, name: was = '', about: said = '', done, onSave, onC
   );
 }
 
+/** "after “Pick a time”": where a new screen goes. */
+const placeOf = (at: Spot, flow: Flow) => {
+  const name = (id: string | null) => `“${flow.screens.find((s) => s.id === id)?.name ?? ''}”`;
+  return at.after && at.before ? `between ${name(at.after)} and ${name(at.before)}` : at.after ? `after ${name(at.after)}` : `before ${name(at.before)}`;
+};
+/** The flow on show: a version of it, or as it is. */
+const shownFlow = (ux: UxState, way: OnFlow | null) => (way && flowsIn(ux).find((v) => sameFlow(v, way))?.flow) || ux.flow;
+
 export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () => void }) {
   const [p, setP] = useState<Page>(START);
   const [open, setOpenScreen] = useState<string | null>(null);
   const [showing, setShowing] = useState<Showing | null>(null);
+  // The version of the flow on show; null: the flow as it is.
+  const [way, setWay] = useState<OnFlow | null>(null);
   const [on, setOn] = useState<Pointed | null>(null);
   // What a reply is about, outlined where it is; the canvas goes there when `look` is another object.
   const [look, setLook] = useState<{ at: readonly Look[] } | null>(null);
   const [hint, setHint] = useState<Look | null>(null);
   const setOpen = useCallback((id: string | null, version: Showing | null = null) => { setOpenScreen(id); setShowing(version); setOn(null); setLook(null); }, []);
   const [adding, setAdding] = useState<Spot | null>(null);
-  const [still, setStill] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(() => {
@@ -125,6 +109,17 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     else setShowing((was) => (was && !all.some((v) => sameVersion(v, was) && !v.built) ? null : was));
   }, [p.ux, open]);
 
+  // So does the flow, once a version of it is drawn, or they changed something in it; one that is built, or gone, makes room for the flow as it is.
+  const seenFlows = useRef<OnFlow[] | null>(null);
+  useEffect(() => {
+    if (!p.ux) return;
+    const all = flowsIn(p.ux);
+    const fresh = all.find((v) => !!seenFlows.current && (!open || v.turn === null) && !seenFlows.current.some((s) => sameFlow(s, v)));
+    seenFlows.current = all;
+    if (fresh) setWay({ turn: fresh.turn, name: fresh.name });
+    else setWay((was) => (was && !all.some((v) => sameFlow(v, was)) ? null : was));
+  }, [p.ux, open]);
+
   // A reply came in while they look at the flow: the canvas goes to what it links to, unless they have moved it since
   // they last said something. With a screen open they stay on it, and what it names there is outlined.
   const moved = useRef(false);
@@ -134,16 +129,14 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     const now = p.ux.edits.filter((e) => e.reply);
     const fresh = replied.current ? now.filter((e) => !replied.current!.has(e.id) && e.status !== 'failed').at(-1) : undefined;
     replied.current = new Set(now.map((e) => e.id));
-    if (!fresh || adding || (!open && (showing || moved.current))) return;
-    const at = looksIn(fresh.reply!).filter((l) => (open ? l.id === open && l.part : p.ux!.planned.screens.some((s) => s.id === l.id)));
+    if (!fresh || adding || (!open && (showing || moved.current || fresh.flows.length))) return;
+    const at = looksIn(fresh.reply!).filter((l) => (open ? l.id === open && l.part : shownFlow(p.ux!, way).screens.some((s) => s.id === l.id)));
     if (at.length) setLook({ at });
-  }, [p.ux, open, showing, adding]);
+  }, [p.ux, open, showing, way, adding]);
 
   const ux = p.ux;
-  const planning = !!ux?.steps.length;
-  useEffect(() => { if (!planning) setStill(false); }, [planning]);
-  const flow = ux ? (still ? ux.flow : ux.planned) : null;
-  const added = useMemo(() => new Map((ux?.steps ?? []).flatMap((s) => (s.kind === 'add' ? [[s.screen, s] as const] : []))), [ux?.steps]);
+  const view = useMemo(() => (ux && way ? flowsIn(ux).find((v) => sameFlow(v, way)) ?? null : null), [ux, way]);
+  const flow = view?.flow ?? ux?.flow ?? null;
   const coming = waitingFor(p.pictures);
   const drawings = ux?.drawings ?? null;
   const drawing = p.pictures?.state === 'working';
@@ -155,19 +148,20 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     const active = ux.edits.find((e) => e.status === 'working');
     const writing = !!p.job?.building?.files.length;
     for (const s of flow.screens) {
-      const step = added.get(s.id);
+      // Not in the app: only in the version of the flow on show.
+      const fresh = view && s.mark === 'new' ? view : null;
       const shot = screenOf(p.report, s.id);
       const show = shot?.kind === 'capture' ? shot : null;
-      const busy = active?.box === s.id && writing ? 'Changing it' : step?.drawn === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
-      const drawn = step ? ux.sketches[step.id] : active?.versions.findLast((v) => v.screen === s.id && v.v)?.v ?? ux.drawings?.screens[s.id]?.v;
+      const busy = active?.box === s.id && writing ? 'Changing it' : fresh?.undrawn[s.id] === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
+      const drawn = fresh ? fresh.sketches[s.id] : active?.versions.findLast((v) => v.screen === s.id && v.v)?.v ?? ux.drawings?.screens[s.id]?.v;
       out[s.id] = {
-        show, drawn: drawn ?? null, stale: !step && !show && !ux.edits.some((e) => e.status === 'working') && !!ux.drawings?.screens[s.id]?.stale, busy,
-        empty: step ? (step.drawn === 'failed' ? 'It couldn’t be drawn. It can still be built.' : s.about || 'Not drawn yet') : 'Not drawn yet',
-        broken: ux.live.broken[s.id] ?? null, note: still ? null : ux.look?.notes.find((n) => n.screen === s.id)?.text ?? null,
+        show, drawn: drawn ?? null, stale: !fresh && !show && !ux.edits.some((e) => e.status === 'working') && !!ux.drawings?.screens[s.id]?.stale, busy,
+        empty: fresh ? (fresh.undrawn[s.id] === 'failed' ? 'It couldn’t be drawn. It can still be built.' : s.about || 'Not drawn yet') : 'Not drawn yet',
+        broken: ux.live.broken[s.id] ?? null,
       };
     }
     return out;
-  }, [ux, flow, added, coming, p.report, still, p.job?.building]);
+  }, [ux, flow, view, coming, p.report, p.job?.building]);
 
   // Under a drawing of a screen: the real one instead, where the app can be run.
   const runnable = p.pictures?.state === 'available' || (p.pictures?.state === 'failed' && !!p.pictures.real);
@@ -178,6 +172,11 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const onOpen = useCallback((id: string) => { setOpen(id); if (look?.at.some((l) => l.id === id && l.part)) setLook(look); }, [setOpen, look]);
   // A link keeps them where they are: on the flow the canvas goes to it, on a screen that screen is the one shown.
   const onLook = useCallback((at: Look) => {
+    // Only in another version of the flow: that one is put on show.
+    if (ux && !shownFlow(ux, way).screens.some((s) => s.id === at.id)) {
+      const has = [...flowsOffered(ux, null), ...flowsIn(ux).reverse()].find((v) => v.flow.screens.some((s) => s.id === at.id));
+      if (has) setWay({ turn: has.turn, name: has.name });
+    }
     if (showing && !open) setOpen(null);
     else if (open && open !== at.id) setOpen(at.id);
     // Something only the screen as it is now has, while a version of it is on show: back to that.
@@ -187,7 +186,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     }
     setHint(null);
     setLook({ at: [at] });
-  }, [open, showing, setOpen]);
+  }, [ux, way, open, showing, setOpen]);
   const looks = useMemo(() => ({ on: look?.at ?? [], hint }), [look, hint]);
   const marks = useMemo(() => (look?.at ?? []).flatMap((l) => (l.id === open && l.part ? [l.part] : [])), [look, open]);
   const hinted = hint && hint.id === open ? hint.part : null;
@@ -197,25 +196,26 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const onSend = useCallback(() => { setLook(null); moved.current = false; }, []);
   const onSent = useCallback(() => setOn(null), []);
   const onShow = useCallback((v: Showing, built: boolean) => setOpen(v.screen, built && v.screen ? null : v), [setOpen]);
-  const onMove = useCallback((screen: string, s: Spot) => void api.ux(mapId, 'step', { kind: 'move', screen, after: s.after, before: s.before }).catch(fail), [mapId]);
-  const onRemove = useCallback((screen: string) => void api.ux(mapId, 'step', { kind: 'remove', screen }).catch(fail), [mapId]);
+  const onWay = useCallback((f: OnFlow | null) => { setOpen(null); setWay(f); }, [setOpen]);
+  // By hand: in the version on show when it is theirs, else in a new one of theirs, which then goes on show.
+  const onEdit = useCallback((e: FlowEdit) => void api.ux(mapId, 'flow', { on: way?.name, ...e }).catch(fail), [mapId, way]);
 
   const chat = asksInChat(p.agent);
-  const screen = open && ux ? ux.planned.screens.find((s) => s.id === open) ?? null : null;
+  const screen = open && flow ? flow.screens.find((s) => s.id === open) ?? null : null;
   const near = useMemo(() => {
-    const planned = ux?.planned;
-    if (!planned || !open) return { from: [], to: [] };
-    const at = beside(planned, open);
-    const all = (arrows: typeof at.to, end: 'from' | 'to') => arrows.flatMap((arrow) => { const s = planned.screens.find((x) => x.id === arrow[end]); return s ? [{ arrow, screen: s }] : []; });
+    if (!flow || !open) return { from: [], to: [] };
+    const there = withoutGone(flow);
+    const at = there.screens.some((s) => s.id === open) ? beside(there, open) : { from: [], to: [] };
+    const all = (arrows: typeof at.to, end: 'from' | 'to') => arrows.flatMap((arrow) => { const s = there.screens.find((x) => x.id === arrow[end]); return s ? [{ arrow, screen: s }] : []; });
     return { from: all(at.from, 'from'), to: all(at.to, 'to') };
-  }, [ux?.planned, open]);
-  const plannedStep = screen ? added.get(screen.id) ?? null : null;
+  }, [flow, open]);
+  const isNew = !!view && screen?.mark === 'new';
   const working = !!ux?.edits.some((e) => e.status === 'working' || e.status === 'waiting');
-  const building = !!ux?.edits.some((e) => e.kind === 'build' && (e.status === 'working' || e.status === 'waiting'));
+  const building = !!ux?.edits.some((e) => e.go && (e.status === 'working' || e.status === 'waiting'));
   const lastEdit = screen ? [...(ux?.edits ?? [])].reverse().find((e) => e.box === screen.id && e.status === 'done' && beforeOf(e)) : undefined;
   const shot = screen ? cards[screen.id]?.show : null;
-  const now = screen && !plannedStep ? drawings?.screens[screen.id] : undefined;
-  const sketch = plannedStep ? ux?.sketches[plannedStep.id] : undefined;
+  const now = screen && !isNew ? drawings?.screens[screen.id] : undefined;
+  const sketch = isNew ? view!.sketches[screen!.id] : undefined;
   const was = beforeOf(lastEdit);
   // The same as it is now, or a picture where there are drawings now (or the other way round): nothing to compare.
   const before = was && ('capture' in was ? (shot?.kind === 'capture' && shot.capture !== was.capture ? was : null) : (!shot && now && now.v !== was.drawn ? was : null));
@@ -224,13 +224,20 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const shownTurn = showing && ux ? ux.edits.find((e) => e.id === showing.turn) : undefined;
   const choice = shownTurn ? { turn: shownTurn.id, versions: shownTurn.versions.filter((v) => v.screen === showing!.screen && v.v) } : screen && ux ? offered(ux, screen.id) : null;
   const version = showing ? choice?.versions.find((v) => v.name === showing.name) ?? null : null;
-  const say = (said: string) => void api.ux(mapId, 'message', { box: screen?.id ?? null, showing: version?.name, said }).catch(fail);
-  const versions: Versions | null = choice && !(plannedStep && choice.versions.every((v) => v.v === sketch)) ? {
-    names: choice.versions.map((v) => v.name), now: version?.name ?? null, is: screen ? (plannedStep ? 'As planned' : 'Now') : null,
+  const say = (said: string) => void api.ux(mapId, 'message', { box: screen?.id ?? null, showing: version?.name, flow: view?.name, said }).catch(fail);
+  const versions: Versions | null = choice && !(isNew && choice.versions.every((v) => v.v === sketch)) ? {
+    names: choice.versions.map((v) => v.name), now: version?.name ?? null, is: screen ? (isNew ? 'As it is drawn' : 'Now') : null,
     show: (name) => { setOn(null); setShowing(name === null ? null : { turn: choice.turn, name, screen: screen?.id ?? null }); },
     use: !version || chat || ux?.edits.some((e) => e.id === choice.turn && e.status === 'working') ? null
-      : plannedStep ? () => void api.ux(mapId, 'take', { edit: choice.turn, name: version.name }).then(() => setShowing(null), fail)
+      : isNew ? () => void api.ux(mapId, 'take', { edit: choice.turn, name: version.name, flow: view!.name }).then(() => setShowing(null), fail)
       : () => say(`Go with “${version.name}”.`),
+  } : null;
+  const flows = ux ? flowsOffered(ux, way) : [];
+  const ways: Versions | null = flows.length ? {
+    names: flows.map((v) => v.name), now: view?.name ?? null, is: 'Now',
+    show: (name) => { const v = flows.find((f) => f.name === name); setWay(v ? { turn: v.turn, name: v.name } : null); },
+    use: !view || chat || building || ux?.edits.some((e) => e.id === way?.turn && e.status === 'working') ? null : () => void api.ux(mapId, 'message', { flow: view.name, go: true, said: `Go with “${view.name}”.` }).catch(fail),
+    discard: view && way?.turn === null && !building && !chat ? () => void api.ux(mapId, 'discard', { flow: view.name }).catch(fail) : null,
   } : null;
   const loose = !screen && version ? { id: '', name: version.name, about: '', kind: 'screen', branch: null } : null;
 
@@ -268,20 +275,21 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
             <>
               <div className="ux-flow" hidden={!!screen || !!loose}>
                 <Looks.Provider value={looks}>
-                  <FlowCanvas flow={flow} cards={cards} size={size} drawnAt={drawnAt} still={still || building || chat} look={look} onOpen={onOpen} onMove={onMove} onAdd={setAdding} onRemove={onRemove} onMoved={onMoved} onAway={onAway} />
+                  <FlowCanvas flow={flow} cards={cards} size={size} drawnAt={drawnAt} still={building || chat} look={look} onOpen={onOpen} onAdd={setAdding} onEdit={onEdit} onMoved={onMoved} onAway={onAway} />
                 </Looks.Provider>
+                {ways && <Flip versions={ways} of="the flow" />}
                 {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} design />}
-                {adding && !chat && <ScreenForm title="Add a screen" done="Add it" onCancel={() => setAdding(null)} onSave={(name, about) => api.ux(mapId, 'step', { kind: 'add', name, about, after: adding.after, before: adding.before })} />}
+                {adding && !chat && <ScreenForm title={`Add a screen ${placeOf(adding, flow)}`} done="Add it" onCancel={() => setAdding(null)} onSave={(name, about) => api.ux(mapId, 'flow', { on: way?.name, do: 'add', name, about, after: adding.after, before: adding.before })} />}
               </div>
-              {screen && (plannedStep ? (
+              {screen && (isNew ? (
                 <div className="ux-screen">
                   <div className="ux-screen-scroll">
                     {versions && <Flip versions={versions} />}
                     <div className={`ux-planned${drawnAt ? ` ux-planned-${drawnAt.frame}` : ''}`}>
                       {(version?.v ?? sketch) && drawnAt
-                        ? <div className={`ux-shot ux-shot-drawn ux-shot-planned ux-in-${drawnAt.frame}`}><Drawn v={(version?.v ?? sketch)!} width={drawnAt.width} height={drawnAt.height} whole label={`“${plannedStep.name}”, as it would look`} marks={marks} hint={hinted} />{plannedStep.drawn === 'working' && <span className="ux-chip ux-chip-busy ux-chip-big"><i className="building-dot" aria-hidden="true" />Drawing it again</span>}</div>
-                        : <NotYet waiting={plannedStep.drawn === 'working'}>{plannedStep.drawn === 'working' ? 'Drawing it…' : 'It couldn’t be drawn. It can still be built from what you say.'}</NotYet>}
-                      <ScreenForm key={plannedStep.id} title="Not built yet" name={plannedStep.name} about={plannedStep.about} done="Draw it again" onCancel={() => setOpen(null)} onSave={(name, about) => api.ux(mapId, 'describe', { step: plannedStep.id, name, about })} />
+                        ? <div className={`ux-shot ux-shot-drawn ux-shot-planned ux-in-${drawnAt.frame}`}><Drawn v={(version?.v ?? sketch)!} width={drawnAt.width} height={drawnAt.height} whole label={`“${screen.name}”, as it would look`} marks={marks} hint={hinted} />{view!.undrawn[screen.id] === 'working' && <span className="ux-chip ux-chip-busy ux-chip-big"><i className="building-dot" aria-hidden="true" />Drawing it again</span>}</div>
+                        : <NotYet waiting={view!.undrawn[screen.id] === 'working'}>{view!.undrawn[screen.id] === 'working' ? 'Drawing it…' : view!.undrawn[screen.id] ? 'It couldn’t be drawn. It can still be built from what you say.' : 'Not drawn yet'}</NotYet>}
+                      <ScreenForm key={`${view!.name} ${screen.id}`} title="Not built yet" name={screen.name} about={screen.about} done={sketch ? 'Draw it again' : 'Draw it'} onCancel={() => setOpen(null)} onSave={(name, about) => api.ux(mapId, 'describe', { flow: view!.name, screen: screen.id, name, about })} />
                     </div>
                   </div>
                 </div>
@@ -305,11 +313,10 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
         </main>
         {ux && p.phase === 'ready' && (
           <aside className="ux-side" aria-label={`What you and ${p.agent.name} say about it`}>
-            {planning && !chat && !building && <PlanBar mapId={mapId} ux={ux} still={still} onStill={setStill} onError={setError} />}
             <Chat
-              mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} drawnAt={drawnAt} screen={screen} on={on} showing={showing}
+              mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} drawnAt={drawnAt} card={size} screen={screen} on={on} showing={showing} way={way}
               closed={chat ? `Nothing can be said on this page yet: it isn’t connected to a ${p.agent.name} chat.${p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}` : null}
-              onLook={onLook} onPoint={setHint} onShow={onShow} onClear={() => setOn(null)} onSend={onSend} onSent={onSent} onError={setError}
+              onLook={onLook} onPoint={setHint} onShow={onShow} onWay={onWay} onClear={() => setOn(null)} onSend={onSend} onSent={onSent} onError={setError}
             />
           </aside>
         )}

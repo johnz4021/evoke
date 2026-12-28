@@ -123,11 +123,6 @@ export const RawSketches = z.object({
   screens: z.array(z.object({ node: z.string(), screen: Screen })).max(14).default([]),
 });
 
-/** On a design map (ux.ts): what a planned change to the flow would break, screen by screen. */
-export const RawLook = z.object({
-  summary: z.string().min(1).max(600),
-  notes: z.array(z.object({ screen: z.string(), text: z.string().min(1).max(400) })).max(5).default([]),
-});
 /** Changes to a drawing's HTML. `all`: everywhere it is, not only in one place. */
 const DrawingEdits = z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40);
 /**
@@ -160,17 +155,28 @@ export const RawDrawings = z.object({
     .default([]),
 });
 export type RawDrawings = z.output<typeof RawDrawings>;
-/** A screen as it could be, drawn to be looked at: nothing of it is in the code. */
-export const RawVersion = z.object({
-  name: z.string().min(1).max(40),
-  /** The screen it is a version of; left out for one the app doesn't have. */
-  screen: z.string().min(1).optional(),
+/** How something is drawn: whole, or as changes to another drawing. */
+const Drawing = {
   /** Another version's name, to start from that one instead of the screen as it is drawn. */
   from: z.string().min(1).optional(),
   html: z.string().min(1).optional(),
   edits: DrawingEdits.optional(),
   css: z.string().optional(),
   light: z.boolean().optional(),
+};
+/** The flow as it could be: every way there is in it, and the screens the app doesn't have. What differs, flow.ts works out. */
+const RawFlow = z.object({
+  arrows: z.array(z.object({ from: z.string().min(1), to: z.string().min(1), label: z.string().max(80).optional(), branch: z.string().max(60).optional() })).min(1).max(80),
+  screens: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/, 'use letters, digits, _ . -'), name: z.string().min(1).max(60), about: z.string().max(1000).default(''), branch: z.string().max(60).optional(), ...Drawing })).max(12).default([]),
+});
+/** A screen, or the flow, as it could be, drawn to be looked at: nothing of it is in the code. */
+export const RawVersion = z.object({
+  name: z.string().min(1).max(40),
+  /** It is a version of the flow, not of a screen. */
+  flow: RawFlow.optional(),
+  /** The screen it is a version of; left out for one the app doesn't have. */
+  screen: z.string().min(1).optional(),
+  ...Drawing,
 });
 export type RawVersion = z.output<typeof RawVersion>;
 export const RawVersions = z.array(RawVersion).min(1).max(6);
@@ -180,8 +186,8 @@ const DesignReply = z.object({
   versions: z.array(RawVersion).max(6).optional(),
   /** What looks different now that the code was changed. */
   drawings: RawDrawings.optional(),
-  /** The code now has other screens, or other ways between them. */
-  flow: z.boolean().optional(),
+  /** The code now has other screens, or other ways between them; or the name of the version of the flow that was built. */
+  flow: z.union([z.boolean(), z.string().min(1)]).optional(),
 });
 export const RawDesignReport = DesignReply;
 /** The same where the agent can't edit files: it writes the change down. */
@@ -194,7 +200,6 @@ export const CHANGE_REPORT_SCHEMA = toSchema(RawChangeReport);
 export const APP_PLAN_SCHEMA = toSchema(AppPlan);
 export const SKETCHES_SCHEMA = toSchema(RawSketches);
 export const FIX_SCHEMA = toSchema(RawFix);
-export const LOOK_SCHEMA = toSchema(RawLook);
 export const DRAWINGS_SCHEMA = toSchema(RawDrawings);
 export const DESIGN_REPORT_SCHEMA = toSchema(RawDesignReport);
 export const DESIGN_FIX_SCHEMA = toSchema(RawDesignFix);
@@ -208,7 +213,6 @@ const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
   [APP_PLAN_SCHEMA, AppPlan],
   [SKETCHES_SCHEMA, RawSketches],
   [FIX_SCHEMA, RawFix],
-  [LOOK_SCHEMA, RawLook],
   [DRAWINGS_SCHEMA, RawDrawings],
   [DESIGN_REPORT_SCHEMA, RawDesignReport],
   [DESIGN_FIX_SCHEMA, RawDesignFix],

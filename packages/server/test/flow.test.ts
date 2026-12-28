@@ -1,11 +1,11 @@
-// The design page's parts that are only code: a plan laid over the flow, citations moved after small changes, and
+// The design page's parts that are only code: versions of the flow compared with it, citations moved after small changes, and
 // putting files back.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { addStep, planLines, withPlan, type Flow, type FlowStep } from '../src/flow';
+import { changeLines, changeOf, edited, isNothing, NO_CHANGE, shownIn, withChange, type Flow, type FlowChange, type FlowEdit } from '../src/flow';
 import { movedTo } from '../src/reanchor';
 import { rememberTree, takeBack, writtenSince } from '../src/takeback';
 
@@ -14,36 +14,100 @@ const flow = (ways: string): Flow => {
   return { screens: [...new Set(arrows.flatMap((a) => [a.from, a.to]))].map((id) => ({ id, name: id.toUpperCase(), about: '', kind: 'screen', branch: null })), arrows };
 };
 const ways = (f: Flow) => f.arrows.map((a) => a.from + a.to).sort().join(' ');
-const plan = (f: Flow, ...steps: FlowStep[]) => steps.reduce<FlowStep[]>((all, s) => {
-  const r = addStep(f, all, s);
-  if ('problem' in r) throw new Error(r.problem);
-  return r.steps;
-}, []);
-const move = (screen: string, after: string | null, before: string | null): FlowStep => ({ id: `m${screen}${after}${before}`, kind: 'move', screen, after, before });
-const add = (screen: string, after: string | null, before: string | null): FlowStep => ({ id: `a${screen}`, kind: 'add', screen, name: screen.toUpperCase(), about: '', after, before });
+const by = (f: Flow, ...edits: FlowEdit[]) => edits.reduce<FlowChange>((c, e) => {
+  const r = edited(f, c, e);
+  if (typeof r === 'string') throw new Error(r);
+  return r;
+}, NO_CHANGE);
+const move = (screen: string, after: string | null, before: string | null): FlowEdit => ({ do: 'move', screen, after, before });
+const add = (id: string, after: string | null, before: string | null): FlowEdit => ({ do: 'add', id, name: id.toUpperCase(), about: '', after, before });
+const marks = (f: Flow, c: FlowChange) => Object.fromEntries(shownIn(f, c).screens.flatMap((s) => (s.mark ? [[s.id, s.mark]] : [])));
+const lines = (f: Flow, c: FlowChange, mark: 'new' | 'gone') => shownIn(f, c).arrows.filter((a) => a.mark === mark).map((a) => a.from + a.to).sort().join(' ');
+/** As the agent draws one: only the ways, all of them. */
+const drawn = (f: Flow, to: string, extra: string[] = []) => {
+  const arrows = to.split(' ').map((w) => ({ from: w[0]!, to: w[1]! }));
+  const ids = [...new Set(arrows.flatMap((a) => [a.from, a.to]))];
+  return changeOf(f, { screens: ids.map((id) => ({ id, branch: null })), arrows }, extra.map((id) => ({ id, name: id.toUpperCase(), about: '', branch: null })));
+};
 
-describe('a plan for the flow', () => {
+describe('a version of the flow, compared with the flow as it is', () => {
+  it('marks what is new, moved and gone, whoever drew it', () => {
+    const f = flow('ab bc cd');
+    expect(marks(f, drawn(f, 'ax xb bd', ['x']))).toEqual({ x: 'new', c: 'gone' });
+    expect(changeLines(f, drawn(f, 'ax xb bd', ['x']))).toEqual(['Add "X" between "A" and "B"', 'Take out "C"']);
+    // One screen explains it, not every one it passed.
+    expect(marks(f, drawn(f, 'ad db bc'))).toEqual({ d: 'moved' });
+    // Only going another way moves nothing.
+    expect(marks(f, drawn(f, 'ab bc cd bd'))).toEqual({});
+    expect(changeLines(f, drawn(f, 'ab bc cd bd'))).toEqual(['"B" leads to "D"']);
+    expect(isNothing(f, drawn(f, 'ab bc cd'))).toBe(true);
+  });
+
+  it('shows a way that is gone only where nothing there says so already', () => {
+    const f = flow('ab bc cd ad');
+    expect(lines(f, drawn(f, 'ab bc cd'), 'gone')).toBe('ad');
+    expect(changeLines(f, drawn(f, 'ab bc cd'))).toEqual(['"A" no longer leads to "D"']);
+    expect(lines(f, drawn(f, 'ab bx xc cd ad', ['x']), 'gone')).toBe('');
+    expect(lines(flow('ab bc cd'), drawn(flow('ab bc cd'), 'ac cb bd'), 'gone')).toBe('');
+    expect(lines(f, drawn(f, 'ac cd ad'), 'gone')).toBe('ab bc');
+  });
+
+  it('takes other words on a way as a change, and no words as the way there is', () => {
+    const f = flow('ab bc');
+    const to = (label?: string) => changeOf(f, { screens: f.screens, arrows: [{ from: 'a', to: 'b', ...(label ? { label } : {}) }, { from: 'b', to: 'c' }] });
+    expect(isNothing(f, to())).toBe(true);
+    expect(isNothing(f, to('AB '))).toBe(true);
+    expect(changeLines(f, to('swipes'))).toEqual(['"A" leads to "B" another way: swipes']);
+    expect(withChange(f, to('swipes')).arrows.map((a) => a.label).sort()).toEqual(['bc', 'swipes']);
+  });
+
+  it('still lies right over a flow that changed underneath it', () => {
+    const c = drawn(flow('ab bc'), 'ax xb bc', ['x']);
+    // A screen more, which it never knew of, is not one it takes out.
+    expect(ways(withChange(flow('ab bc cd'), c))).toBe('ax bc cd xb');
+    expect(marks(flow('ab bc cd'), c)).toEqual({ x: 'new' });
+    // Built: nothing left of it.
+    expect(isNothing(flow('ax xb bc'), c)).toBe(true);
+  });
+});
+
+describe('changing the flow by hand', () => {
   it('moves, adds and takes out screens, joining what was around them', () => {
     const f = flow('ab bc cd');
-    expect(ways(withPlan(f, plan(f, move('c', 'a', 'b'))).flow)).toBe('ac bd cb');
-    expect(ways(withPlan(f, plan(f, add('x', 'b', 'c'))).flow)).toBe('ab bx cd xc');
-    expect(ways(withPlan(f, plan(f, { id: 'r', kind: 'remove', screen: 'b' })).flow)).toBe('ac cd');
-    expect(ways(withPlan(f, plan(f, add('x', 'd', null))).flow)).toBe('ab bc cd dx');
+    expect(ways(withChange(f, by(f, move('c', 'a', 'b'))))).toBe('ac bd cb');
+    expect(marks(f, by(f, move('c', 'a', 'b')))).toEqual({ c: 'moved' });
+    expect(marks(f, by(f, move('b', 'c', 'd')))).toEqual({ b: 'moved' });
+    expect(ways(withChange(f, by(f, add('x', 'b', 'c'))))).toBe('ab bx cd xc');
+    expect(ways(withChange(f, by(f, { do: 'remove', screen: 'b' })))).toBe('ac cd');
+    expect(changeLines(f, by(f, { do: 'remove', screen: 'b' }))).toEqual(['Take out "B"']);
+    expect(ways(withChange(f, by(f, add('x', 'd', null))))).toBe('ab bc cd dx');
   });
 
-  it('folds steps together: moved back is no change, a planned screen taken out is forgotten', () => {
-    const f = flow('ab bc cd');
-    expect(plan(f, move('c', 'a', 'b'), move('c', 'b', 'd'))).toEqual([]);
-    expect(plan(f, add('x', 'b', 'c'), { id: 'r', kind: 'remove', screen: 'x' })).toEqual([]);
-    expect(plan(f, move('c', 'a', 'b'), move('c', 'd', null))).toHaveLength(1);
-  });
-
-  it('drops the steps the code has made impossible, and says each in words', () => {
+  it('starts another way from a screen that leads somewhere already, and joins and parts any two', () => {
     const f = flow('ab bc');
-    const steps = plan(f, add('x', 'a', 'b'), move('c', 'a', 'x'));
-    expect(planLines(f, steps)).toEqual(['Add "X" between "A" and "B"', 'Move "C" between "A" and "X"']);
-    expect(withPlan(flow('ac'), steps).steps).toEqual([]);
-    expect(addStep(f, [], move('zz', 'a', 'b'))).toHaveProperty('problem');
+    const fork = by(f, add('x', 'a', null));
+    expect(ways(withChange(f, fork))).toBe('ab ax bc');
+    expect(withChange(f, fork).screens.find((s) => s.id === 'x')!.branch).toBe('X');
+    const back = by(f, add('x', 'a', null), { do: 'connect', from: 'x', to: 'c' });
+    expect(ways(withChange(f, back))).toBe('ab ax bc xc');
+    expect(ways(withChange(f, by(f, { do: 'disconnect', from: 'b', to: 'c' })))).toBe('ab');
+    expect(changeLines(f, by(f, { do: 'disconnect', from: 'b', to: 'c' }))).toEqual(['"B" no longer leads to "C"']);
+    expect(edited(f, NO_CHANGE, { do: 'connect', from: 'a', to: 'b' })).toContain('already');
+  });
+
+  it('is no change once it is put back', () => {
+    const f = flow('ab bc cd');
+    expect(isNothing(f, by(f, move('c', 'a', 'b'), move('c', 'b', 'd')))).toBe(true);
+    expect(isNothing(f, by(f, add('x', 'b', 'c'), { do: 'remove', screen: 'x' }))).toBe(true);
+    expect(isNothing(f, by(f, { do: 'remove', screen: 'b' }, { do: 'restore', screen: 'b' }))).toBe(true);
+    expect(isNothing(f, by(f, { do: 'disconnect', from: 'b', to: 'c' }, { do: 'connect', from: 'b', to: 'c' }))).toBe(true);
+  });
+
+  it('says why something can\'t be', () => {
+    const f = flow('ab bc');
+    expect(edited(f, NO_CHANGE, move('zz', 'a', 'b'))).toContain('any more');
+    expect(edited(f, NO_CHANGE, add('x', 'c', 'a'))).toContain('doesn\'t lead to');
+    expect(edited(flow('ab'), by(flow('ab'), { do: 'remove', screen: 'a' }), { do: 'remove', screen: 'b' })).toContain('only screen');
   });
 });
 

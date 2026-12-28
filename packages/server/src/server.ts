@@ -1038,20 +1038,18 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       pictures.choose(stored, body.real);
       return json(res, 202, { ok: true });
     }
-    // A design page (ux.ts): change something on a screen, plan a change to the flow, build it, undo what was built.
+    // A design page (ux.ts): say something about it, change the flow by hand, undo what was built.
     if (mapId && parts[2] === 'ux' && parts.length === 4 && m === 'POST') {
       const body = await readBody(req);
       const text = (v: unknown) => (typeof v === 'string' ? v : '');
       const what: Record<string, () => void> = {
         message: () => ux.message(mapId, body),
-        take: () => ux.take(mapId, text(body.edit), text(body.name)),
+        take: () => ux.take(mapId, text(body.edit), text(body.name), text(body.flow)),
         undo: () => ux.undo(mapId, text(body.edit)),
         drop: () => ux.drop(mapId, text(body.edit)),
-        step: () => ux.step(mapId, body),
-        describe: () => ux.describe(mapId, text(body.step), body),
-        unstep: () => ux.unstep(mapId, text(body.step) || null),
-        look: () => ux.look(mapId),
-        build: () => ux.build(mapId),
+        flow: () => ux.flow(mapId, body),
+        describe: () => ux.describe(mapId, body),
+        discard: () => ux.discard(mapId, text(body.flow)),
         focus: () => live.focus(mapId, text(body.box) || null),
       };
       const run = what[parts[3] ?? ''];

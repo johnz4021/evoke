@@ -34,15 +34,16 @@ function useParts(capture: string | null): (ScreenParts & { url: string }) | nul
 type Shown = { id: string; width: number; height: number; elements: Part[] };
 
 /** What there is to flip between, and which is on show (null: the screen as it is, which goes by `is`). `use` settles on that one. */
-export type Versions = { names: string[]; now: string | null; is: string | null; show: (name: string | null) => void; use: (() => void) | null };
-export function Flip({ versions: v }: { versions: Versions }) {
+export type Versions = { names: string[]; now: string | null; is: string | null; show: (name: string | null) => void; use: (() => void) | null; /** Throws the one on show away: only their own. */ discard?: (() => void) | null };
+export function Flip({ versions: v, of = 'this screen' }: { versions: Versions; of?: string }) {
   return (
     <div className="ux-flip">
-      <div role="group" aria-label="Versions of this screen">
+      <div role="group" aria-label={`Versions of ${of}`}>
         {v.is && <button aria-pressed={v.now === null} onClick={() => v.show(null)}>{v.is}</button>}
         {v.names.map((n) => <button key={n} aria-pressed={v.now === n} onClick={() => v.show(n)}>{n}</button>)}
       </div>
       {v.use && v.now !== null && <button className="btn primary" onClick={v.use}>Go with this one</button>}
+      {v.discard && v.now !== null && <button className="link-btn small" onClick={v.discard}>Throw it away</button>}
     </div>
   );
 }

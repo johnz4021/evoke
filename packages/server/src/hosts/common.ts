@@ -77,13 +77,13 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
   {
     name: 'illuminate_draw',
-    description: 'For a request from the design page: show the person a screen as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
+    description: 'For a request from the design page: show the person a screen, or the whole flow, as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
     annotations: local('Draw on the design page'),
     inputSchema: {
       type: 'object',
       properties: {
         request_id: { type: 'string', description: 'The request you are working on.' },
-        versions: { type: 'array', items: { type: 'object' }, description: 'Up to 6, each as `versions` in that request\'s output: `name`, `screen`, and `edits` or `html`; `from`, `css`, `light` where needed.' },
+        versions: { type: 'array', items: { type: 'object' }, description: 'Up to 6, each as `versions` in that request\'s output: `name`, and for a screen `screen` and `edits` or `html` (`from`, `css`, `light` where needed), or for the flow `flow` (`arrows`, all of them, and the new `screens`).' },
       },
       required: ['request_id', 'versions'],
     },

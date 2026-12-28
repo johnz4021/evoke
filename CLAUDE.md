@@ -589,7 +589,7 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     before its code is written: the agent's choice now (it was always drawn first, then built, as two requests). They
     take the screen's place, flipped between (`Flip`, `offered` in `ux-state.ts`); Go with this one is only the next
     message. `from` starts from another version, or says which one was built. One can also be of a screen the app
-    doesn't have; of a planned screen, a single one becomes how it is planned.
+    doesn't have, or of the whole flow (next).
   - *Where a reply points* (`ux-look.ts`, `Looks` in `ux-flow.tsx`, `findPart` in `drawn-parts.ts`): a link in a reply names
     a screen (`box:<id>`) or something on it (`box:<id> "<its words, or a selector>"`), found in the drawing by code: what
     says those words with the least around it, the whole button and not its label; not found, the link is to the screen.
@@ -598,9 +598,18 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     When a reply comes in the canvas goes to all it links to together, or to the first when they are too far apart to be
     read (`READABLE`); not if they moved the canvas since sending (`moved`). With a screen open nothing but its named
     parts are outlined. Only the agent's own links decide where to look.
-  - *The plan* (`flow.ts`): adding, moving or taking out a screen on the canvas is laid over the flow until Build, since
-    moving one screen can break its neighbours. What would this break? asks the agent about the plan and changes
-    nothing. A planned screen is drawn as it would look.
+  - *Versions of the flow* (`flow.ts`; `flow` on `RawVersion`): the agent sends the flow as it should be (its arrows, and any
+    new screens drawn), with the same tool as any version, and code compares it with the flow as it is and marks what is
+    new, moved or gone (`changeOf`, `shownIn`). What code worked out is told back to the agent (`Drew.shown`). It is stored
+    as the difference (`FlowChange`), laid over the current flow each time, so it still fits when the code changes under
+    it. The person's own changes (`FlowEdit`: drag a screen, + to add, × to take out a screen or an arrow, ↩ to put back,
+    pull the → on a screen to another one to connect them or to empty space for a new path) make a version too, "Yours",
+    which the agent sees and can draw from; changing one of the agent's starts a "Yours" and leaves the agent's alone.
+    Flipped between like a screen's versions, one Go with this one. What is gone is laid out under the new flow, so that
+    reads as it would be. Once one is built only the flow as it is now shows, with no Before / After, and the ones it was
+    compared with go (they were drawn against a flow that is no more); Undo brings them back. It replaced a plan with its
+    own Build button and a What would this break? button: two ways of proposing, one of them only the person's. The maps'
+    proposal format isn't used: those are claims about code, one mark a box, and hold one change at a time.
   - *Drawn screens* (`core/src/drawing.ts`, `server/src/drawings.ts`, `drawing-prompts.ts`, `drawn.tsx` and `drawn-parts.ts`
     in the viewer): at first only a running Next.js or Vite app could be shown, and anything else (a React Native app, the
     first one it was tried on) got the yellow wireframes, which said nothing about how it looks. So the agent draws every
@@ -618,8 +627,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     screen that can't be reached any more is asked about, once for each state of the code. Whatever borrows the running
     copy (`hold`) brings in what was just written first, or a screen just built "doesn't exist" yet.
   - *The flow follows too* (`follow` in `ux.ts`): citations that only moved or got new words are fixed by code
-    (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a Build, when the agent says the flow changed (`flow`), or when its
-    names or labels quote the words that were clicked. No proposals or Before / After here: it shows the app as it is now.
+    (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a version of the flow is built, when the agent says the flow changed (`flow`), or when its
+    names or labels quote the words that were clicked.
   - *Undo* (`takeback.ts`) puts back exactly the files a change wrote, refusing when they changed since. Newest first
     where changes share a file. In memory only, and it needs a git repo with a commit.
   - Tests: `test/ux.test.ts` on a small booking app (`test/booking.ts`), with a stand-in agent that really edits its
@@ -637,6 +646,10 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     in 10 s and changed nothing; "it still feels cold, what could it be?" got three drawn versions in 89 s; "this one but
     quieter" a new one in 18 s; Go with this one was built in 41 s, "make this say…" in 7 s. Asked to show a change
     while building, it drew first, and took in what was said meanwhile.
+    Versions of the flow were tried with it on the booking app (2026-12-28): "it feels like a lot of steps…" got a reply and
+    a version with two screens made one, unasked, in 27 s; "like mine, but with your one page" was drawn from "Yours" in
+    26 s, keeping its new screen and arrow; building it took 136 s and the flow another 129 s to catch up; Undo put back the
+    code, the flow and "Yours".
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

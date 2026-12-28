@@ -1,8 +1,8 @@
 // @illuminate/server: map making, answering and fixing with Claude, plus the local server the viewer talks to.
 export type { Pictures } from './pictures';
-export type { Flow, FlowArrow, FlowScreen, FlowStep } from './flow';
+export type { Flow, FlowArrow, FlowScreen } from './flow';
 export type { LiveState } from './live';
-export type { FlowLook, UxEdit, UxState, UxTurn } from './ux';
+export type { FlowView, UxEdit, UxState, UxTurn } from './ux';
 export type { DrawingsState } from './drawings';
 export { DEFAULT_MODEL, progressOf, sdkAgent, secretGuard, type Agent, type AgentRequest, type AgentResponse, type Asking, type Now, type Progress, type Running } from './agent';
 export { answer, type Answer, type AnswerOptions, type RefStatus, type Selection } from './explainer';

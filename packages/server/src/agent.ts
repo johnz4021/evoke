@@ -52,6 +52,8 @@ export type Running = { kind: 'command' | 'left' | 'helper'; what: string; since
 /** The agent stopped before handing its work in: the person stopped it (on the page, or in its own program), or it couldn't go on. */
 export class AgentStopped extends Error {}
 
+/** What came of putting drawings on the page. */
+export type Drew = { problems: string[]; shown: string[] };
 export type AgentRequest = {
   prompt: string;
   /** What this is for, in a few plain words ("Making the map for …"). Shown when the request is handed to Claude Code. */
@@ -69,8 +71,8 @@ export type AgentRequest = {
   edits?: boolean;
   /** What the person has said about this work since it started and the agent hasn't heard yet. Taking it counts as passing it on. */
   said?: () => string[];
-  /** The agent can put drawings on the page while it works on this (the design page): takes them, and returns what is wrong with them. */
-  draw?: (versions: unknown) => string[];
+  /** The agent can put drawings on the page while it works on this (the design page): takes them, and returns what is wrong with them, and what else there is to say about those now on show. */
+  draw?: (versions: unknown) => Drew;
   signal?: AbortSignal;
 };
 export type AgentResponse = { output: unknown; sessionId: string | null; cost: number | null };

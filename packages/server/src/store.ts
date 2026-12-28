@@ -5,8 +5,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseMap, slugify, type CodeMap } from '@illuminate/core';
 import type { Answer } from './explainer';
-import type { FlowStep } from './flow';
-import type { UxEdit } from './ux';
+import type { FlowVersion, UxEdit } from './ux';
 
 export type MapMeta = {
   id: string;
@@ -35,8 +34,8 @@ export type MapMeta = {
 };
 /** Where a proposed fix stands. Undo isn't saved: it needs the files as they were, which only the running server has. */
 export type SavedFix = { status: 'proposed' | 'applied' | 'rejected'; edgeId?: string | null; closed?: string[] };
-/** What is planned and what was done on a map made for design work (`meta.ux`). */
-export type SavedUx = { steps: FlowStep[]; edits: UxEdit[] };
+/** The person's own versions of the flow, and what was said and done, on a map made for design work (`meta.ux`). */
+export type SavedUx = { yours: FlowVersion[]; edits: UxEdit[] };
 export type StoredMap = { meta: MapMeta; map: CodeMap; answers?: Answer[]; fixes?: Record<string, SavedFix>; ux?: SavedUx };
 
 const ID = /^[a-z0-9-]{1,80}$/;
@@ -76,7 +75,7 @@ export function createStore(root: string) {
         : [];
       const fixes = raw.fixes && typeof raw.fixes === 'object' && !Array.isArray(raw.fixes) ? (raw.fixes as Record<string, SavedFix>) : {};
       const list = <T extends { id: string }>(x: T[] | undefined): T[] => (Array.isArray(x) ? x.filter((i) => i && typeof i.id === 'string') : []);
-      return { meta: raw.meta, map: parsed.map, answers, fixes, ...(raw.meta.ux ? { ux: { steps: list(raw.ux?.steps), edits: list(raw.ux?.edits) } } : {}) };
+      return { meta: raw.meta, map: parsed.map, answers, fixes, ...(raw.meta.ux ? { ux: { yours: (Array.isArray(raw.ux?.yours) ? raw.ux.yours : []).filter((v) => typeof v?.name === 'string' && [v.change?.add, v.change?.gone, v.change?.link, v.change?.cut].every(Array.isArray)), edits: list(raw.ux?.edits) } } : {}) };
     },
     save(stored: StoredMap): void {
       ensure();

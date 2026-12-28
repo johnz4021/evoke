@@ -14,7 +14,7 @@
 //
 // Once handed over, a request ends when the agent submits it or gives up, when its own program says it stopped
 // (`AtWork.stopped`, from the hosts' hooks), or when the person stops it on the map (`halt`).
-import { AgentStopped, type Agent, type AgentRequest, type AgentResponse, type Asking, type Now } from './agent';
+import { AgentStopped, type Agent, type AgentRequest, type AgentResponse, type Asking, type Drew, type Now } from './agent';
 import { CLAUDE_CODE, type AgentHost } from './host';
 import { validatorFor } from './schemas';
 
@@ -45,8 +45,8 @@ export type AtWork = {
   now(now: Now | null): void;
   /** Takes what the person has said about this work that the agent hasn't heard yet. */
   said(): string[];
-  /** Puts what it drew on the page, for a request that shows drawings; returns what is wrong with them. */
-  draw?: (versions: unknown) => string[];
+  /** Puts what it drew on the page, for a request that shows drawings; returns what came of it. */
+  draw?: (versions: unknown) => Drew;
   /** It stopped without handing this in; `why` is a sentence for the person. */
   stopped(why: string): void;
 };

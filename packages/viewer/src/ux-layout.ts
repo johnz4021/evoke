@@ -25,10 +25,10 @@ const OUTSIDE = 64;
 /** How near a place the pointer has to be, in the flow's own pixels. */
 const NEAR = 220;
 
-export type Spot = { id: string; after: string | null; before: string | null; x: number; y: number };
+export type Spot = { id: string; after: string | null; before: string | null; x: number; y: number; /** On a way that is gone: nothing goes there. */ gone?: true };
 export type FlowLayout = {
   boxes: Record<string, Box>;
-  arrows: { id: string; from: string; to: string; label: string; branch: string | null; planned: boolean; d: string; at: { x: number; y: number }; /** The run its words sit on goes across, not down. */ level: boolean; /** It goes back to a screen they have been on. */ back: boolean }[];
+  arrows: { id: string; from: string; to: string; label: string; branch: string | null; mark: 'new' | 'gone' | null; d: string; at: { x: number; y: number }; /** The run its words sit on goes across, not down. */ level: boolean; /** It goes back to a screen they have been on. */ back: boolean }[];
   spots: Spot[];
   /** The other ways, in the order they get their colours. */
   branches: string[];
@@ -41,7 +41,7 @@ function joined(arrows: Flow['arrows']): Flow['arrows'] {
     const i = out.findIndex((b) => b.from === a.from && b.to === a.to);
     const had = out[i];
     if (!had) out.push(a);
-    else out[i] = { ...(had.branch && !a.branch ? a : had), label: [...new Set([had.label, a.label].filter(Boolean))].join(', or '), planned: had.planned && a.planned };
+    else out[i] = { ...(had.branch && !a.branch ? a : had), label: [...new Set([had.label, a.label].filter(Boolean))].join(', or '), mark: had.mark === a.mark ? had.mark : undefined };
   }
   return out;
 }
@@ -75,8 +75,8 @@ function columnsOf(ids: readonly string[], ways: readonly Way[], isMain: (id: st
 function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<string, number>, wayOf: (id: string) => string | null): Map<string, number> {
   const row = new Map<string, number>();
   const taken = new Set<string>();
-  /** The columns a row is spoken for in: a way's own, and those between them, where its arrows run. */
-  const free = (r: number, cols: readonly number[]) => cols.every((c) => !taken.has(`${r} ${c}`));
+  /** The columns a row is spoken for in: a way's own, those between them, and the gaps (a half) its arrows come in and go on through; what is on the main way's line only goes straight on. */
+  const free = (r: number, cols: readonly number[]) => cols.every((c) => (r === 0 && !Number.isInteger(c)) || !taken.has(`${r} ${c}`));
   const put = (part: readonly string[], from: number) => {
     // Two screens of one way in one column: the second goes on the next row.
     const own = new Map<string, number>();
@@ -88,8 +88,10 @@ function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<s
     }
     const spans = rows.map((on) => {
       const cs = on.map((id) => col.get(id)!);
-      const first = Math.min(...cs);
-      return Array.from({ length: Math.max(...cs) - first + 1 }, (_, i) => first + i);
+      const [a, b] = [Math.min(...cs), Math.max(...cs)];
+      const enters = ways.some((w) => on.includes(w.to) && !on.includes(w.from) && col.get(w.from)! < a);
+      const leaves = ways.some((w) => on.includes(w.from) && !on.includes(w.to) && col.get(w.to)! > b);
+      return [...Array.from({ length: b - a + 1 }, (_, i) => a + i), ...(enters ? [a - 0.5] : []), ...(leaves ? [b + 0.5] : [])];
     });
     let r = from;
     while (!spans.every((s, i) => free(r + i, s))) r++;
@@ -126,12 +128,24 @@ function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<s
 }
 
 const waysIn = (flow: Flow) => {
+  const gone = new Set(flow.screens.filter((s) => s.mark === 'gone').map((s) => s.id));
   // With every screen on some way or other there is no main path to hang them from: all of it is.
-  const main = flow.screens.some((s) => !s.branch);
-  const wayOf = (id: string) => (main ? flow.screens.find((s) => s.id === id)?.branch ?? null : null);
+  const main = flow.screens.some((s) => !s.branch && !gone.has(s.id));
+  const wayOf = (id: string) => (gone.has(id) ? GONE : main ? flow.screens.find((s) => s.id === id)?.branch ?? null : null);
   const ids = flow.screens.map((s) => s.id);
-  return { main, wayOf, ids, col: columnsOf(ids, flow.arrows, (id) => !wayOf(id)) };
+  const col = columnsOf(ids.filter((id) => !gone.has(id)), flow.arrows.filter((a) => a.mark !== 'gone' && !gone.has(a.from) && !gone.has(a.to)), (id) => !wayOf(id));
+  // What a version takes out goes under the flow as it leaves it, each a step after what led there: it makes no room for itself.
+  const left = [...gone];
+  while (left.length) {
+    const led = (id: string) => flow.arrows.filter((a) => a.to === id && col.has(a.from)).map((a) => col.get(a.from)! + 1);
+    const next = left.find((id) => led(id).length) ?? left[0]!;
+    col.set(next, Math.max(0, ...led(next).slice(0, 1)));
+    left.splice(left.indexOf(next), 1);
+  }
+  return { main, wayOf, ids, col };
 };
+/** The way that screens a version takes out are on, for where they go. */
+const GONE = '\u0000gone';
 
 /** The screens beside one, as on the flow: those people come to it from (not those that go back to it), and where they go from it. */
 export function beside(flow: Flow, id: string): { from: Flow['arrows']; to: Flow['arrows'] } {
@@ -164,8 +178,9 @@ function meet(a: Seg, b: Seg): { along: number; cross: boolean } {
  */
 export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
   if (!flow.screens.length) return { boxes: {}, arrows: [], spots: [], branches: [] };
-  const ways = joined(flow.arrows).filter((a) => a.from !== a.to);
   const { main, wayOf, ids, col } = waysIn(flow);
+  // From one that is gone back to where the flow is now says nothing more, and would only run across it.
+  const ways = joined(flow.arrows).filter((a) => a.from !== a.to && !(a.mark === 'gone' && wayOf(a.from) === GONE && col.get(a.to)! <= col.get(a.from)!));
   const row = rowsOf(ids, ways, col, wayOf);
   const rows = Math.max(...row.values()) + 1;
   const X = (c: number) => c * (card.w + GAP);
@@ -175,12 +190,13 @@ export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
   /** Nothing stands on this row between these columns. */
   const open = (r: number, from: number, to: number) => !ids.some((id) => row.get(id) === r && col.get(id)! > from && col.get(id)! < to);
 
-  const ends: Spot[] = flow.screens.flatMap((s) => {
+  const live = flow.arrows.filter((a) => a.mark !== 'gone');
+  const ends: Spot[] = flow.screens.filter((s) => s.mark !== 'gone').flatMap((s) => {
     const b = boxes[s.id]!;
     const y = b.y + b.h / 2;
     return [
-      ...(flow.arrows.some((a) => a.from === s.id) ? [] : [{ id: `after-${s.id}`, after: s.id, before: null, x: b.x + b.w + OUTSIDE, y }]),
-      ...(flow.arrows.some((a) => a.to === s.id) ? [] : [{ id: `before-${s.id}`, after: null, before: s.id, x: b.x - OUTSIDE, y }]),
+      ...(live.some((a) => a.from === s.id) ? [] : [{ id: `after-${s.id}`, after: s.id, before: null, x: b.x + b.w + OUTSIDE, y }]),
+      ...(live.some((a) => a.to === s.id) ? [] : [{ id: `before-${s.id}`, after: null, before: s.id, x: b.x - OUTSIDE, y }]),
     ];
   });
 
@@ -269,13 +285,13 @@ export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
   const arrows = ways.map((a) => {
     const { path, back } = laid.find((l) => l.way === a)!;
     const [d] = cornered(path.points, 18);
-    return { id: a.id, from: a.from, to: a.to, label: a.label, branch: a.branch, planned: !!a.planned, d, at: { x: path.label[0], y: path.label[1] }, level: path.level, back };
+    return { id: a.id, from: a.from, to: a.to, label: a.label, branch: a.branch, mark: a.mark ?? null, d, at: { x: path.label[0], y: path.label[1] }, level: path.level, back };
   });
   // The other ways get their colours from left to right, where they leave.
-  const named = [...flow.screens.map((s) => ({ way: s.branch, at: col.get(s.id)! })), ...ways.map((a) => ({ way: a.branch, at: col.get(a.from)! + 0.5 }))].filter((n) => n.way).sort((a, b) => a.at - b.at);
+  const named = [...flow.screens.filter((s) => s.mark !== 'gone').map((s) => ({ way: s.branch, at: col.get(s.id)! })), ...ways.filter((a) => a.mark !== 'gone').map((a) => ({ way: a.branch, at: col.get(a.from)! + 0.5 }))].filter((n) => n.way).sort((a, b) => a.at - b.at);
   return {
     boxes, arrows, branches: main ? [...new Set(named.map((n) => n.way!))] : [],
-    spots: [...arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y })), ...ends],
+    spots: [...arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y, ...(a.mark === 'gone' ? { gone: true as const } : {}) })), ...ends],
   };
 }
 
@@ -283,7 +299,7 @@ export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
 export function spotFor(spots: readonly Spot[], screen: string, at: { x: number; y: number }): Spot | null {
   let best: { spot: Spot; far: number } | null = null;
   for (const spot of spots) {
-    if (spot.after === screen || spot.before === screen) continue;
+    if (spot.gone || spot.after === screen || spot.before === screen) continue;
     const far = Math.hypot(spot.x - at.x, spot.y - at.y);
     if (far <= NEAR && (!best || far < best.far)) best = { spot, far };
   }

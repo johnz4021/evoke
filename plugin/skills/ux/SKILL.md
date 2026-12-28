@@ -1,6 +1,6 @@
 ---
 name: ux
-description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person talks with you beside them, points at things on a screen, and drags, adds or takes out screens, and the screens update as you change the code. Use when the user wants to see or rework the UX of an existing app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "redesign onboarding"). For how the code works, use illuminate instead.
+description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person talks with you beside them, points at things on a screen, and compares versions of a screen or of the whole flow, and the screens update as you change the code. Use when the user wants to see or rework the UX of an existing app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "redesign onboarding"). For how the code works, use illuminate instead.
 ---
 
 # illuminate: the design page
@@ -26,7 +26,8 @@ request, call `illuminate_listen` in Claude Code and leave it running. In Codex,
 
 - What they say on the page comes to you with what they were looking at and pointed at. It is a conversation like the one
   in the terminal: answer, draw or change the code as you judge best, submit, and listen again.
-- `illuminate_draw` puts a version of a screen on their canvas straight away, in the middle of your work.
+- `illuminate_draw` puts a version of a screen, or of the whole flow, on their canvas straight away, in the middle of your
+  work. They can change the flow by hand too: that is a version called "Yours", and it comes with what they say.
 - Don't start the app, a simulator or a browser, or take screenshots, to check your work. They are looking at the page.
 - Don't commit. Each change has an Undo on the page, which puts the files back.
 - Say as little as you can in the terminal: they are on the page.

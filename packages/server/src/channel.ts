@@ -335,8 +335,9 @@ export function createChannel(o: ChannelOptions) {
         case 'illuminate_draw': {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
           if (!at?.draw) return text(at ? 'This request has no canvas to draw on. Return what it asks for.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
-          const problems = at.draw(args.versions);
-          return problems.length ? text(`Not shown yet. Put these right and draw them again:\n${problems.map((p) => `- ${p}`).join('\n')}`, true) : text('It is on the canvas. Carry on with the request.');
+          const { problems, shown } = at.draw(args.versions);
+          if (problems.length) return text(`Not shown yet. Put these right and draw them again:\n${problems.map((p) => `- ${p}`).join('\n')}`, true);
+          return text(['It is on the canvas. Carry on with the request.', ...shown].join('\n'));
         }
         case 'illuminate_screens': {
           const root = rootOf(args.repo);
