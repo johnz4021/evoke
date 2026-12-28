@@ -197,6 +197,19 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         await wait(2);
         return done({ concept: `The app now goes the way “${version[1]}” does.`, flow: version[1] });
       }
+      const picked = [...(/^- They picked \d+ screens on the canvas: (.*)\.$/m.exec(req.prompt)?.[1] ?? '').matchAll(/"(.+?)" \(`([\w-]+)`\)/g)].map((m) => ({ name: m[1]!, id: m[2]! }));
+      if (picked.length && !said.endsWith('?')) {
+        await wait(2);
+        // The screens they picked, made one.
+        const all = version?.[2] ?? /## The app's screens\n([\s\S]*?)\n\n/.exec(req.prompt)![1]!;
+        const into = (id: string) => (picked.some((s) => s.id === id) ? 'joined' : id);
+        const ways = [...all.matchAll(/^- ".+?" \(`([\w-]+)`\) → ".+?" \(`([\w-]+)`\): (.*)$/gm)].map((m) => ({ from: into(m[1]!), to: into(m[2]!), label: m[3]! }));
+        const names = picked.map((s) => s.name);
+        return done({
+          concept: `Here they are as one screen: ${names.join(', ')}.`,
+          versions: [{ name: said.slice(0, 40), flow: { arrows: ways.filter((w, i) => w.from !== w.to && ways.findIndex((x) => x.from === w.from && x.to === w.to) === i), screens: [{ id: 'joined', name: names.join(' and '), about: 'What was on each of them, together.', html: `<div class="page">${BAR}<main>${names.map((n) => `<h1>${n}</h1>`).join('')}<button>Continue</button></main></div>` }] } }],
+        });
+      }
       const place = /^- They said it at a place on the canvas: (.*)\.$/m.exec(req.prompt)?.[1];
       if (place && !said.endsWith('?')) {
         await wait(2);
@@ -233,11 +246,11 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         await wait(2);
         return done({ concept: 'Two ways to go: **Warmer** talks to them, **Bolder** is louder. I\'d go with Warmer.', versions: Object.entries(versions).map(([name, w]) => ({ name, ...draws(h1!, w) })) });
       }
-      const picked = versions && Object.entries(versions).find(([name]) => said.includes(`“${name}”`));
-      if (picked) {
-        const { say } = change(root, h1!, picked[1]);
+      const chosen = versions && Object.entries(versions).find(([name]) => said.includes(`“${name}”`));
+      if (chosen) {
+        const { say } = change(root, h1!, chosen[1]);
         await wait(2);
-        return done({ concept: say, drawings: { screens: [{ screen, from: picked[0] }] } });
+        return done({ concept: say, drawings: { screens: [{ screen, from: chosen[0] }] } });
       }
       if (said.endsWith('?')) return done({ concept: /\bflow\b/.test(said) ? 'It reads well: [Pick a time](box:time) leads to [their details](box:details), and [the button](box:details "Finish booking") says what happens.' : 'It asks for only what the studio needs to reach them: [the phone number](box:details "555 0100") is for changes. [Pick a time](box:time) comes just before it.' });
       if (words && to && screen && inDrawing(words)) req.draw?.([{ name: to.slice(0, 40), ...draws(words, to) }]);

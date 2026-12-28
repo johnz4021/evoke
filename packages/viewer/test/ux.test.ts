@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { askAt } from '../src/ask-here';
 import type { Flow, UxState, UxTurn } from '../src/types';
-import { flowsOffered, offered, onEvent, withoutGone } from '../src/ux-state';
+import { askedText, pick, flowsOffered, offered, onEvent, withoutGone } from '../src/ux-state';
 import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
 import { beside, bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
 
@@ -72,6 +72,13 @@ describe('laying out the flow', () => {
     expect(spotFor(spots, 'c', { x: at.x + 20, y: at.y - 20 })?.id).toBe('on-a-b');
     expect(spotFor(spots, 'a', at)?.id).not.toBe('on-a-b');
     expect(spotFor(spots, 'c', { x: at.x, y: at.y - 2000 })).toBeNull();
+  });
+
+  it('puts what a version takes out under everything that stays', () => {
+    const gone = (id: string) => ({ ...screen(id), mark: 'gone' as const });
+    const l = layoutFlow({ screens: [screen('a'), screen('b'), gone('x'), gone('y'), screen('full', 'Full')], arrows: [arrow('a', 'b'), { ...arrow('a', 'x'), mark: 'gone' }, { ...arrow('x', 'y'), mark: 'gone' }, arrow('a', 'full', 'Full')] });
+    expect(l.boxes.full!.y).toBeLessThan(l.boxes.x!.y);
+    expect(l.boxes.x!.y).toBe(l.boxes.y!.y);
   });
 
   it('gives a way a row of its own where another one goes on through the gap it comes in by', () => {
@@ -148,10 +155,36 @@ describe('versions of the flow', () => {
 describe('saying something at a place in the flow', () => {
   it('opens under the place, over it where there is no room under, and always inside the canvas', () => {
     const room = { w: 1000, h: 600 };
-    expect(askAt({ x: 500, y: 200 }, room)).toEqual({ left: 340, top: 222 });
-    expect(askAt({ x: 500, y: 560 }, room)).toEqual({ left: 340, bottom: 62 });
-    expect(askAt({ x: 990, y: 200 }, room).left).toBe(668);
-    expect(askAt({ x: -50, y: -80 }, room)).toEqual({ left: 12, top: 12 });
+    const at = (x: number, y: number, w = 0, h = 0) => askAt({ x, y, w, h }, room);
+    expect(at(500, 200)).toEqual({ left: 340, top: 222 });
+    expect(at(500, 560)).toEqual({ left: 340, bottom: 62 });
+    expect(at(990, 200).left).toBe(668);
+    expect(at(-50, -80)).toEqual({ left: 12, top: 12 });
+    // Screens they picked: clear of all of them, beside them when they fill the height.
+    expect(at(100, 200, 400, 200)).toEqual({ left: 140, top: 422 });
+    expect(at(100, 250, 400, 200)).toEqual({ left: 140, bottom: 372 });
+    expect(at(100, 50, 400, 500)).toEqual({ left: 522, top: 225 });
+    expect(at(500, 50, 400, 500)).toEqual({ left: 158, top: 225 });
+    expect(at(20, 50, 960, 500)).toEqual({ left: 340, bottom: 12 });
+  });
+});
+
+describe('picking screens in the flow', () => {
+  it('adds and takes out with a click, adds with a drag, and says what is picked', () => {
+    const one = pick(null, ['a'], true);
+    expect(one).toEqual({ picked: ['a'] });
+    expect(pick(one, ['b'], true)).toEqual({ picked: ['a', 'b'] });
+    expect(pick(one, ['a'], true)).toBeNull();
+    expect(pick(one, ['a', 'c'], false)).toEqual({ picked: ['a', 'c'] });
+    // In place of a place between two screens.
+    expect(pick({ id: 'on-a-b', after: 'a', before: 'b', x: 0, y: 0 }, ['c'], true)).toEqual({ picked: ['c'] });
+    const flow: Flow = { screens: ['a', 'b', 'c', 'd', 'e'].map((id) => screen(id)), arrows: [arrow('a', 'b')] };
+    const name = (id: string) => `“${flow.screens.find((s) => s.id === id)!.name}”`;
+    expect(askedText({ picked: ['a'] }, flow)).toBe(name('a'));
+    expect(askedText({ picked: ['a', 'b'] }, flow)).toBe(`2 screens: ${name('a')}, ${name('b')}`);
+    expect(askedText({ picked: ['a', 'b', 'c', 'd', 'e'] }, flow)).toBe(`5 screens: ${name('a')}, ${name('b')}, ${name('c')} and 2 more`);
+    expect(askedText({ id: 'way-a', after: 'a', before: null, x: 0, y: 0 }, flow)).toBe(`Another way from ${name('a')}`);
+    expect(askedText({ id: 'end-b', after: 'b', before: null, x: 0, y: 0 }, flow)).toBe(`After ${name('b')}`);
   });
 });
 

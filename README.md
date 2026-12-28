@@ -102,6 +102,9 @@ You can change it yourself too, and that becomes a version called **Yours**:
 For anything else, press **+** where you mean and say it there: "ask if they're bringing a friend", "do we need this step?",
 "people drop off here". Pull a **→** into empty space to say what happens if people go another way.
 
+To talk about several screens at once, **Shift-click** them, or hold Shift and drag a box around them: "make these one",
+"this part drags".
+
 Flip between **Now**, **Yours** and Claude's versions, ask about any of them ("like mine, but shorter"), and press **Go with
 this one** to have it built. After that you see the flow as it is now.
 

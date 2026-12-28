@@ -25,9 +25,10 @@ export const pointedAt = (on: PointedAt): string => {
   return `the ${what[on.tag] ?? 'text'} “${on.text}”`;
 };
 
+export type Picked = { id: string; name: string };
 /** What a message on the page was about. */
-export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string };
-const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.place ? `the place ${a.place}` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
+export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string; /** The screens they had picked. */ picked?: readonly Picked[] };
+const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.place ? `the place ${a.place}` : '', a.picked ? a.picked.map((s) => `"${s.name}"`).join(' and ') : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
 /** Something said while the agent is at work, with what it was about. */
 export const saidAbout = (said: string, a: About): string => (aboutText(a) ? `About ${aboutText(a)}: ${said}` : said);
 
@@ -72,6 +73,7 @@ export function chatPrompt(o: {
     ...(o.about.version ? [`- On show is your version "${o.about.version}".`] : []),
     ...o.flows.filter((v) => v.onShow).map((v) => `- On show is ${v.theirs ? 'their own' : 'your'} version of the flow, "${v.name}".`),
     ...(o.about.place ? [`- They said it at a place on the canvas: ${o.about.place}.`] : []),
+    ...(o.about.picked ? [`- They picked ${o.about.picked.length === 1 ? 'a screen' : `${o.about.picked.length} screens`} on the canvas: ${o.about.picked.map((s) => `"${s.name}" (\`${s.id}\`)`).join(', ')}.`] : []),
     ...(o.about.on ? [`- They clicked ${pointedAt(o.about.on)}.`] : []),
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
@@ -80,7 +82,7 @@ export function chatPrompt(o: {
     ...arrowsOf(o.flow),
     '',
     ...flowSection(o.flows),
-    ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : []), `The other screens' drawings are in \`.illuminate/drawings/${o.mapId}.json\`.`, ''] : []),
+    ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : (o.about.picked ?? []).map((s) => s.id)), `The other screens' drawings are in \`.illuminate/drawings/${o.mapId}.json\`.`, ''] : []),
     ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, '```html', v.sketch.html, '```', ...(v.sketch.css ? ['```css', v.sketch.css, '```'] : []), '']),
     '## What you have here',
     o.edits ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',

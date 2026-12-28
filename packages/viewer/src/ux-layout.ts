@@ -111,6 +111,8 @@ function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<s
     for (const at of part) for (const w of ways) for (const o of [w.from === at ? w.to : null, w.to === at ? w.from : null]) if (o && wayOf(o) === wayOf(id) && left.delete(o)) part.push(o);
     parts.push(ids.filter((i) => part.includes(i)));
   }
+  // What is gone goes last, under everything that stays.
+  let under = 0;
   // Of those that leave from the same place, one that comes back to the main way is nearer to it: its arrow crosses less.
   while (parts.length) {
     const about = parts.map((part) => {
@@ -119,10 +121,12 @@ function rowsOf(ids: readonly string[], ways: readonly Way[], col: ReadonlyMap<s
       const cols = part.map((id) => col.get(id)!);
       // Before the main way starts, or after it ends: on its line.
       const inLine = (leaves.length > 0 || joins.length > 0) && (Math.max(...cols) < first || Math.min(...cols) > last);
-      return { part, start: Math.min(...cols), rank: inLine ? 0 : leaves.length ? 1 : joins.length ? 2 : 3, joins: joins.some((w) => col.get(w.to)! > col.get(w.from)!), from: inLine ? 0 : Math.max(1, ...leaves.slice(0, 1).map((w) => row.get(w.from)!)) };
+      const gone = wayOf(part[0]!) === GONE;
+      return { part, gone, start: Math.min(...cols), rank: gone ? 4 : inLine ? 0 : leaves.length ? 1 : joins.length ? 2 : 3, joins: joins.some((w) => col.get(w.to)! > col.get(w.from)!), from: inLine ? 0 : Math.max(1, ...leaves.slice(0, 1).map((w) => row.get(w.from)!)) };
     }).sort((a, b) => a.rank - b.rank || a.start - b.start || Number(b.joins) - Number(a.joins))[0]!;
     parts.splice(parts.indexOf(about.part), 1);
-    put(about.part, about.from);
+    if (about.gone) under ||= Math.max(0, ...row.values()) + 1;
+    put(about.part, about.gone ? under : about.from);
   }
   return row;
 }

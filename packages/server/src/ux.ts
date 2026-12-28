@@ -1,7 +1,7 @@
 // A map made for design work (`meta.ux`): its page shows the app as its flow of screens, drawn from its code
 // (drawings.ts), beside a conversation with the agent. Two things come from the person:
-// - what the person says there (`message`), about a screen, something they clicked on it, a place between two screens, or
-//   the whole flow. It is one
+// - what the person says there (`message`), about a screen, something they clicked on it, a place between two screens,
+//   several screens they picked, or the whole flow. It is one
 //   request, and what to do about it is the agent's own judgement, as it would be in a terminal: answer, draw versions
 //   of a screen or of the flow to look at, change the code, or any of these together. Nothing here sorts messages or
 //   decides for it; this file only sees what came back: which files were written (then there is an Undo, and the flow
@@ -27,7 +27,7 @@ import { reanchor } from './reanchor';
 import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawVersions, type RawVersion } from './schemas';
 import type { StoredMap } from './store';
 import { heldThen, rememberTree, takeBack, writtenSince, type Stood, type Written } from './takeback';
-import { chatPrompt, redrawPrompt, saidAbout, versionsAgainPrompt, type About, type PointedAt, type Turn } from './ux-prompts';
+import { chatPrompt, redrawPrompt, saidAbout, versionsAgainPrompt, type About, type Picked, type PointedAt, type Turn } from './ux-prompts';
 
 /** A screen as it could be, drawn by the agent for a message: not in the code. `screen`: null for one the app doesn't have. */
 export type UxVersion = { name: string; screen: string | null; sketch: Sketch; /** The turn in which the code was made to look like it. */ built?: string };
@@ -48,11 +48,13 @@ export type UxEdit = {
   flow?: string;
   /** Where in the flow they said it, and that in words. */
   place?: Place & { text: string };
+  /** The screens they had picked in the flow. */
+  picked?: Picked[];
   /** They pressed Go with this one, on that version of the flow. */
   go?: true;
   said: string;
   /** What they added while the agent was on it. `unheard`: it stopped before it got to it. */
-  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; place?: Place & { text: string }; unheard?: true }[];
+  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; place?: Place & { text: string }; picked?: Picked[]; unheard?: true }[];
   at: number;
   status: 'waiting' | 'working' | 'done' | 'failed' | 'undone';
   /** What the agent said. */
@@ -434,7 +436,7 @@ export function createUx(d: UxDeps) {
     return true;
   }
 
-  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow' | 'place'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}), ...(e.place ? { place: e.place.text } : {}) });
+  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow' | 'place' | 'picked'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}), ...(e.place ? { place: e.place.text } : {}), ...(e.picked ? { picked: e.picked } : {}) });
   /** What the agent is asked for a message: what was said, about what, and the conversation it is part of. */
   function messagePrompt(mapId: string, edit: UxEdit, had: DrawingSet | null): string {
     const stored = need(mapId);
@@ -586,7 +588,7 @@ export function createUx(d: UxDeps) {
     },
 
     /** Something the person says: heard by the agent at its next step when it is at work here, else a turn of its own. */
-    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; place?: unknown; go?: unknown; said?: unknown }) {
+    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; place?: unknown; picked?: unknown; go?: unknown; said?: unknown }) {
       const stored = need(mapId);
       const said = short(body.said, 4000);
       if (!said) throw new UxError(400, 'Say something first.');
@@ -600,9 +602,13 @@ export function createUx(d: UxDeps) {
       const showing = short(body.showing, 40);
       const spot = body.place && typeof body.place === 'object' ? (body.place as Record<string, unknown>) : null;
       const at = spot && { after: idOf(spot.after), before: idOf(spot.before) };
-      const text = at && placeIn(withChange(flowOf(stored.map), flowNamed(stored, flow ?? '')?.change ?? NO_CHANGE), at);
+      const there = withChange(flowOf(stored.map), flowNamed(stored, flow ?? '')?.change ?? NO_CHANGE);
+      const text = at && placeIn(there, at);
       if (at && !text) throw new UxError(409, 'The screen this is about isn\'t in the flow any more.');
-      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}), ...(at && text ? { place: { ...at, text } } : {}) };
+      const ids = Array.isArray(body.picked) ? body.picked : [];
+      const picked = there.screens.filter((s) => ids.includes(s.id)).map(({ id, name }) => ({ id, name }));
+      if (picked.length < new Set(ids).size) throw new UxError(409, 'One of the screens this is about isn\'t in the flow any more.');
+      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}), ...(at && text ? { place: { ...at, text } } : {}), ...(picked.length ? { picked } : {}) };
       const now = working === mapId ? saved(stored).edits.find((e) => e.status === 'working' && mine.has(e.id)) : undefined;
       if (now && d.pass(mapId, saidAbout(said, aboutOf(what)))) return change(mapId, (s) => ({ edits: s.edits.map((e) => (e.id === now.id ? { ...e, also: [...(e.also ?? []), what] } : e)) }));
       ask(mapId, { id: newId('ed'), kind: 'message', ...what, ...(flow && body.go === true ? { go: true as const } : {}), at: Date.now(), status: 'waiting' });

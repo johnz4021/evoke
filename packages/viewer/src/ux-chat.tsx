@@ -20,15 +20,20 @@ import { workingOn } from './working';
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
 type Place = { after: string | null; before: string | null; text: string };
-/** What a message was about: the screen, the version of it on show, what was clicked, or the place in the flow. */
-function AboutLine({ about: a, known, onLook }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string; flow?: string; place?: Place }; known: (id: string | null) => boolean; onLook: (at: Look, ...more: Look[]) => void }) {
-  if (!a.box && !a.on && !a.showing && !a.flow && !a.place) return null;
+/** What a message was about: the screen, the version of it on show, what was clicked, or the place in the flow or the screens picked in it. */
+function AboutLine({ about: a, known, onLook }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string; flow?: string; place?: Place; picked?: { id: string; name: string }[] }; known: (id: string | null) => boolean; onLook: (at: Look, ...more: Look[]) => void }) {
+  if (!a.box && !a.on && !a.showing && !a.flow && !a.place && !a.picked) return null;
   const parts: ReactNode[] = [];
   if (a.flow) parts.push(`“${a.flow}”`);
   if (a.place) {
     const [first, second] = [a.place.after, a.place.before].flatMap((id) => (id && known(id) ? [{ id, part: null }] : []));
     const text = a.place.text[0]!.toUpperCase() + a.place.text.slice(1);
     parts.push(first ? <button className="linklike" onClick={() => onLook(first, ...(second ? [second] : []))}>{text}</button> : text);
+  }
+  if (a.picked) {
+    const names = a.picked.map((s) => s.name).join(', ');
+    const [first, ...rest] = a.picked.filter((s) => known(s.id)).map((s) => ({ id: s.id, part: null }));
+    parts.push(first ? <button className="linklike" onClick={() => onLook(first, ...rest)}>{names}</button> : names);
   }
   if (a.box) parts.push(known(a.box) ? <button className="linklike" onClick={() => onLook({ id: a.box!, part: a.on?.text ?? null })}>{a.name}</button> : a.name);
   if (a.showing) parts.push(`“${a.showing}”`);
@@ -96,7 +101,7 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, onLook,
   );
 }
 
-export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing, way, closed, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
+export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing, way, asked, closed, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
   mapId: string; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card;
   /** The screen that is open. */
   screen: { id: string; name: string } | null;
@@ -105,6 +110,8 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
   showing: Showing | null;
   /** The version of the flow on show. */
   way: OnFlow | null;
+  /** The place or the screens in the flow they are saying something about: this box's messages are about it too. */
+  asked: { text: string; body: Record<string, unknown> } | null;
   /** Why nothing can be said here, when that is so. */
   closed: string | null;
   /** Go to what a link names; and light it while the link is pointed at. */
@@ -146,11 +153,11 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
     if (!said || sending) return;
     setSending(true);
     onSend();
-    api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, flow: way?.name, said })
+    api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, flow: way?.name, ...asked?.body, said })
       .then(() => { setText(''); if (box.current) box.current.style.height = 'auto'; onSent(); }, (e: Error) => onError(e.message))
       .finally(() => setSending(false));
   };
-  const about = [way && `“${way.name}”`, screen?.name, showing && `“${showing.name}”`].filter(Boolean).join(' · ');
+  const about = [way && `“${way.name}”`, screen?.name, showing && `“${showing.name}”`, asked?.text].filter(Boolean).join(' · ');
   return (
     <section className="ux-chat" aria-label="Conversation">
       <div className="ux-turns" ref={list}>

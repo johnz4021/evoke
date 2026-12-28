@@ -95,6 +95,14 @@
 .ux-ask-line path { fill: none; stroke: var(--ai); stroke-width: 1.5; stroke-dasharray: 6 5; }
 .ux-ask-line circle { fill: var(--ai); }
 
+/* What they picked, as clear as what a reply is about; and the box drawn around some. */
+.ux-picked { outline: calc(3px * var(--thin, 1)) solid var(--ai); outline-offset: calc(4px * var(--thin, 1)); }
+.ux-band { position: absolute; z-index: 8; pointer-events: none; border: 1.5px solid var(--ai); border-radius: 4px; background: color-mix(in srgb, var(--ai) 10%, transparent); }
+.ux-tips { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 5; margin: 0; max-width: calc(100% - 340px); min-width: 240px; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; font-size: 13px; line-height: 1.4; color: var(--muted); background: var(--surface); border: 1px solid var(--line); border-radius: 18px; }
+.ux-tips button { border: 0; background: none; color: inherit; font-size: 16px; line-height: 1; padding: 4px 8px; cursor: pointer; }
+.ux-tips button:hover { color: var(--ink); }
+.ux-flow:has(.pictures-bar.ask) .ux-tips { display: none; }
+
 /* ---------- a new screen, and versions of the flow ---------- */
 .ux-flow > .ux-flip { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 7; width: max-content; max-width: calc(100% - 40px); }
 .ux-form { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 8; width: min(520px, calc(100% - 32px)); max-height: calc(100% - 40px); overflow-y: auto; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 14px 18px; display: grid; gap: 10px; }

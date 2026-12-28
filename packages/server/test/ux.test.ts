@@ -401,6 +401,23 @@ describe('versions of the flow', () => {
     expect(marks(m.ux.edits[1].flows[0].flow)).toEqual({ 'ask-us': 'new', full: 'gone' });
   });
 
+  it('can start from the screens they picked, which Claude gets with their drawings', async () => {
+    const id = await design();
+    expect((await ux(id, 'message', { picked: ['time', 'nowhere'], said: 'make these one' })).status).toBe(409);
+    await ux(id, 'message', { picked: ['details', 'time'], said: 'make these one' });
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    // In the flow's order, whatever they clicked first.
+    expect(m.ux.edits[0]).toMatchObject({ box: null, picked: [{ id: 'time', name: 'Pick a time' }, { id: 'details', name: 'Your details' }] });
+    expect(marks(m.ux.edits[0].flows[0].flow)).toEqual({ joined: 'new', time: 'gone', details: 'gone' });
+    const last = () => asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(last()).toContain('- They picked 2 screens on the canvas: "Pick a time" (`time`), "Your details" (`details`).');
+    expect(last()).toContain('`details` "Your details":\n```html');
+    expect(last()).not.toContain('`booked` "Booked":\n```html');
+    await ux(id, 'message', { said: 'is that better?' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    expect(last()).toContain('- They, about "Pick a time" and "Your details": "make these one"');
+  });
+
   it('tell Claude what it drew comes to, and what in it can\'t be', async () => {
     const base = bookingAgent(root, { asked });
     const id = await design(async (req) => {

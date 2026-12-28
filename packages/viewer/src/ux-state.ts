@@ -1,6 +1,7 @@
 // What a design page (ux.tsx) knows, and how it changes with what the server says.
 import type { JobInfo } from './api';
 import { DEFAULT_AGENT } from './asking';
+import type { Spot } from './ux-layout';
 import type { CheckReport, Flow, FlowView, MapMeta, PageAgent, Pictures, ServerEvent, UxState, UxTurn } from './types';
 
 export type Page = { phase: 'loading' | 'making' | 'ready' | 'failed' | 'missing'; meta: MapMeta | null; question: string; report: CheckReport | null; job: JobInfo | null; error: string | null; ux: UxState | null; pictures: Pictures | null; agent: PageAgent };
@@ -44,6 +45,28 @@ export function flowsOffered(ux: Pick<UxState, 'yours' | 'edits' | 'offered'>, o
 }
 /** A flow without what a version of it takes out, which is only drawn to be seen gone. */
 export const withoutGone = (f: Flow): Flow => ({ screens: f.screens.filter((s) => s.mark !== 'gone'), arrows: f.arrows.filter((a) => a.mark !== 'gone') });
+
+/** What they are about to say something about in the flow: a place in it, or the screens they picked. */
+export type Asked = Spot | { picked: readonly string[] };
+/** That in words, each screen's name in quotes. */
+export function askedText(at: Asked, flow: Flow): string {
+  const name = (id: string | null) => `“${flow.screens.find((s) => s.id === id)?.name ?? ''}”`;
+  if ('picked' in at) {
+    const [n, names] = [at.picked.length, at.picked.map(name)];
+    return n === 1 ? names[0]! : `${n} screens: ${n > 4 ? `${names.slice(0, 3).join(', ')} and ${n - 3} more` : names.join(', ')}`;
+  }
+  if (at.after && at.before) return `Between ${name(at.after)} and ${name(at.before)}`;
+  if (at.before) return `Before ${name(at.before)}`;
+  return `${flow.arrows.some((a) => a.from === at.after && a.mark !== 'gone') ? 'Another way from' : 'After'} ${name(at.after)}`;
+}
+/** The same, as a message carries it. */
+export const askedBody = (at: Asked) => ('picked' in at ? { picked: at.picked } : { place: { after: at.after, before: at.before } });
+/** What they picked once these are too, or no longer: null when nothing is left. */
+export function pick(was: Asked | null, ids: readonly string[], toggle: boolean): Asked | null {
+  const had = was && 'picked' in was ? was.picked : [];
+  const next = toggle ? [...had.filter((id) => !ids.includes(id)), ...ids.filter((id) => !had.includes(id))] : [...new Set([...had, ...ids])];
+  return next.length ? { picked: next } : null;
+}
 
 /** The page after something happened on the server. */
 export function onEvent(p: Page, e: ServerEvent, mapId: string): Page {

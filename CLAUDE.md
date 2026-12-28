@@ -614,7 +614,12 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     end of the flow opens a small box there, and so does an arrow pulled into empty space (another way from that screen).
     What is typed is a message like any other, which goes with the place, and what comes of it is the agent's judgement. It
     was a form for adding a screen (its name, what is on it), which had people decide that a screen is the answer before
-    saying what they meant. Exact things stay by hand: dragging, connecting, taking out.
+    saying what they meant. Exact things stay by hand: dragging, connecting, taking out. The same box opens beside screens
+    they picked (Shift and a click, or a drag beside them; `picked` on a message, `Asked` in `ux-state.ts`), and the agent
+    gets those screens' drawings too. No buttons for what to do with them (merge, delete): saying it covers that. What is
+    typed in the box beside the canvas meanwhile is about the same thing. One line at the foot of the flow says so
+    (`ux-tips.tsx`), until they have picked some once or closed it. Notes left on the canvas were left out: a second place
+    to keep track of, beside the conversation.
   - *Drawn screens* (`core/src/drawing.ts`, `server/src/drawings.ts`, `drawing-prompts.ts`, `drawn.tsx` and `drawn-parts.ts`
     in the viewer): at first only a running Next.js or Vite app could be shown, and anything else (a React Native app, the
     first one it was tried on) got the yellow wireframes, which said nothing about how it looks. So the agent draws every
@@ -658,6 +663,8 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     Said at a place (same day): "do people need this step?" got an answer and nothing else, in 18 s; "ask if they are bringing
     a friend" was built, in 44 s; "none of these days work for me", on an arrow pulled out of the times, got a drawn way on
     of two screens and a version of the screen it leaves from, in 39 s.
+    About picked screens: "this part drags" on three got them drawn as one, in 31 s; "do these two feel like the same app?"
+    got a comparison of the two and a version of one of them, in 99 s.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip
