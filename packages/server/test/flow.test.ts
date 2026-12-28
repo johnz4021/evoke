@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { changeLines, changeOf, edited, isNothing, NO_CHANGE, shownIn, withChange, type Flow, type FlowChange, type FlowEdit } from '../src/flow';
+import { changeLines, changeOf, edited, isNothing, NO_CHANGE, placeIn, shownIn, withChange, type Flow, type FlowChange, type FlowEdit } from '../src/flow';
 import { movedTo } from '../src/reanchor';
 import { rememberTree, takeBack, writtenSince } from '../src/takeback';
 
@@ -20,7 +20,6 @@ const by = (f: Flow, ...edits: FlowEdit[]) => edits.reduce<FlowChange>((c, e) =>
   return r;
 }, NO_CHANGE);
 const move = (screen: string, after: string | null, before: string | null): FlowEdit => ({ do: 'move', screen, after, before });
-const add = (id: string, after: string | null, before: string | null): FlowEdit => ({ do: 'add', id, name: id.toUpperCase(), about: '', after, before });
 const marks = (f: Flow, c: FlowChange) => Object.fromEntries(shownIn(f, c).screens.flatMap((s) => (s.mark ? [[s.id, s.mark]] : [])));
 const lines = (f: Flow, c: FlowChange, mark: 'new' | 'gone') => shownIn(f, c).arrows.filter((a) => a.mark === mark).map((a) => a.from + a.to).sort().join(' ');
 /** As the agent draws one: only the ways, all of them. */
@@ -72,24 +71,22 @@ describe('a version of the flow, compared with the flow as it is', () => {
 });
 
 describe('changing the flow by hand', () => {
-  it('moves, adds and takes out screens, joining what was around them', () => {
+  it('moves and takes out screens, joining what was around them', () => {
     const f = flow('ab bc cd');
     expect(ways(withChange(f, by(f, move('c', 'a', 'b'))))).toBe('ac bd cb');
     expect(marks(f, by(f, move('c', 'a', 'b')))).toEqual({ c: 'moved' });
     expect(marks(f, by(f, move('b', 'c', 'd')))).toEqual({ b: 'moved' });
-    expect(ways(withChange(f, by(f, add('x', 'b', 'c'))))).toBe('ab bx cd xc');
     expect(ways(withChange(f, by(f, { do: 'remove', screen: 'b' })))).toBe('ac cd');
     expect(changeLines(f, by(f, { do: 'remove', screen: 'b' }))).toEqual(['Take out "B"']);
-    expect(ways(withChange(f, by(f, add('x', 'd', null))))).toBe('ab bc cd dx');
+    expect(ways(withChange(f, by(f, move('b', 'd', null))))).toBe('ac cd db');
   });
 
   it('starts another way from a screen that leads somewhere already, and joins and parts any two', () => {
     const f = flow('ab bc');
-    const fork = by(f, add('x', 'a', null));
-    expect(ways(withChange(f, fork))).toBe('ab ax bc');
-    expect(withChange(f, fork).screens.find((s) => s.id === 'x')!.branch).toBe('X');
-    const back = by(f, add('x', 'a', null), { do: 'connect', from: 'x', to: 'c' });
-    expect(ways(withChange(f, back))).toBe('ab ax bc xc');
+    const fork = by(f, move('c', 'a', null));
+    expect(ways(withChange(f, fork))).toBe('ab ac');
+    expect(withChange(f, fork).screens.find((s) => s.id === 'c')!.branch).toBe(f.screens.find((s) => s.id === 'c')!.name);
+    expect(ways(withChange(f, by(f, move('c', 'a', null), { do: 'connect', from: 'b', to: 'c' })))).toBe('ab ac bc');
     expect(ways(withChange(f, by(f, { do: 'disconnect', from: 'b', to: 'c' })))).toBe('ab');
     expect(changeLines(f, by(f, { do: 'disconnect', from: 'b', to: 'c' }))).toEqual(['"B" no longer leads to "C"']);
     expect(edited(f, NO_CHANGE, { do: 'connect', from: 'a', to: 'b' })).toContain('already');
@@ -98,15 +95,25 @@ describe('changing the flow by hand', () => {
   it('is no change once it is put back', () => {
     const f = flow('ab bc cd');
     expect(isNothing(f, by(f, move('c', 'a', 'b'), move('c', 'b', 'd')))).toBe(true);
-    expect(isNothing(f, by(f, add('x', 'b', 'c'), { do: 'remove', screen: 'x' }))).toBe(true);
+    expect(isNothing(f, edited(f, drawn(f, 'ab bx xc cd', ['x']), { do: 'remove', screen: 'x' }) as FlowChange)).toBe(true);
     expect(isNothing(f, by(f, { do: 'remove', screen: 'b' }, { do: 'restore', screen: 'b' }))).toBe(true);
     expect(isNothing(f, by(f, { do: 'disconnect', from: 'b', to: 'c' }, { do: 'connect', from: 'b', to: 'c' }))).toBe(true);
+  });
+
+  it('says in words where a place is', () => {
+    const f = flow('ab bc');
+    const name = (id: string) => f.screens.find((s) => s.id === id)!.name;
+    expect(placeIn(f, { after: 'a', before: 'b' })).toBe(`between “${name('a')}” and “${name('b')}”`);
+    expect(placeIn(f, { after: 'c', before: null })).toBe(`after “${name('c')}”`);
+    expect(placeIn(f, { after: 'a', before: null })).toBe(`on another way from “${name('a')}”`);
+    expect(placeIn(f, { after: null, before: 'a' })).toBe(`before “${name('a')}”`);
+    expect([placeIn(f, { after: 'zz', before: null }), placeIn(f, { after: null, before: null })]).toEqual([null, null]);
   });
 
   it('says why something can\'t be', () => {
     const f = flow('ab bc');
     expect(edited(f, NO_CHANGE, move('zz', 'a', 'b'))).toContain('any more');
-    expect(edited(f, NO_CHANGE, add('x', 'c', 'a'))).toContain('doesn\'t lead to');
+    expect(edited(f, NO_CHANGE, move('b', 'c', 'a'))).toContain('doesn\'t lead to');
     expect(edited(flow('ab'), by(flow('ab'), { do: 'remove', screen: 'a' }), { do: 'remove', screen: 'b' })).toContain('only screen');
   });
 });

@@ -185,11 +185,20 @@ export function changeLines(flow: Flow, c: FlowChange): string[] {
   ];
 }
 
+/** "between “Pick a time” and “Your details”": where in a flow that is. Null when it is nowhere in it. */
+export function placeIn(flow: Pick<Flow, 'screens' | 'arrows'>, at: Place): string | null {
+  const name = (id: string | null) => flow.screens.find((s) => s.id === id)?.name;
+  const [after, before] = [name(at.after), name(at.before)];
+  if ((at.after && !after) || (at.before && !before) || (!after && !before)) return null;
+  if (after && before) return `between “${after}” and “${before}”`;
+  if (before) return `before “${before}”`;
+  return flow.arrows.some((a) => a.from === at.after) ? `on another way from “${after}”` : `after “${after}”`;
+}
+
 // ---------------------------------------------------------------- changing it by hand
 /** Between which two screens something goes: after one, before the other; at the start, the end or on a way of its own one is missing. */
 export type Place = { after: string | null; before: string | null };
 export type FlowEdit =
-  | ({ do: 'add'; id: string; name: string; about: string } & Place)
   | ({ do: 'move'; screen: string } & Place)
   | { do: 'remove' | 'restore'; screen: string }
   | ({ do: 'connect' | 'disconnect' } & Way);
@@ -234,11 +243,9 @@ function placed(flow: Flow, now: Drawn, screen: FlowScreen, at: Place): Drawn | 
 /** A version with one more thing changed by hand; or why it can't be. */
 export function edited(flow: Flow, change: FlowChange, e: FlowEdit): FlowChange | string {
   const now = withChange(flow, change);
-  const known = e.do === 'add' ? [...change.add, { id: e.id, name: e.name, about: e.about, branch: null }] : change.add;
-  const done = (to: Drawn | string, dragged = change.moved ?? []) => (typeof to === 'string' ? to : changeOf(flow, to, known, dragged));
+  const done = (to: Drawn | string, dragged = change.moved ?? []) => (typeof to === 'string' ? to : changeOf(flow, to, change.add, dragged));
   const at = (id: string) => now.screens.find((s) => s.id === id);
   switch (e.do) {
-    case 'add': return done(placed(flow, now, { id: e.id, name: e.name, about: e.about, kind: 'screen', branch: null }, e));
     case 'move': {
       const screen = at(e.screen);
       if (!screen) return 'That screen isn\'t in the flow any more.';

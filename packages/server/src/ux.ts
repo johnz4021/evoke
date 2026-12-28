@@ -1,11 +1,12 @@
 // A map made for design work (`meta.ux`): its page shows the app as its flow of screens, drawn from its code
 // (drawings.ts), beside a conversation with the agent. Two things come from the person:
-// - what the person says there (`message`), about a screen, something they clicked on it, or the whole flow. It is one
+// - what the person says there (`message`), about a screen, something they clicked on it, a place between two screens, or
+//   the whole flow. It is one
 //   request, and what to do about it is the agent's own judgement, as it would be in a terminal: answer, draw versions
 //   of a screen or of the flow to look at, change the code, or any of these together. Nothing here sorts messages or
 //   decides for it; this file only sees what came back: which files were written (then there is an Undo, and the flow
 //   and the drawings are brought up to the code) and what was drawn;
-// - what they change in the flow themselves (`flow`: add a screen, move one, take one out, join two), which makes a
+// - what they change in the flow themselves (`flow`: move a screen, take one out, join two), which makes a
 //   version of the flow like the agent's own ("Yours"), looked at and settled on the same way.
 // Drawings say so when the code changed elsewhere. Where the person chose to see the running app, its pictures follow the
 // code by themselves (live.ts). The flow follows it too: after a change, citations that only got new words are moved by
@@ -18,7 +19,7 @@ import { drawPlannedPrompt } from './drawing-prompts';
 import type { Drawings, DrawingSet, DrawingsState, Sketch } from './drawings';
 import { AgentStopped, type Agent, type Drew } from './agent';
 import { applyFix, proposeFix } from './fixes';
-import { changeLines, changeOf, edited, flowOf, isNothing, NO_CHANGE, shownIn, withChange, type Flow, type FlowChange, type FlowEdit, type NewScreen } from './flow';
+import { changeLines, changeOf, edited, flowOf, isNothing, NO_CHANGE, placeIn, shownIn, withChange, type Flow, type FlowChange, type FlowEdit, type NewScreen, type Place } from './flow';
 import type { Live, LiveState } from './live';
 import { applyPatch } from './maker';
 import { patchRepairPrompt } from './prompts';
@@ -45,11 +46,13 @@ export type UxEdit = {
   /** The version that was on show, and that of the flow. */
   showing?: string;
   flow?: string;
+  /** Where in the flow they said it, and that in words. */
+  place?: Place & { text: string };
   /** They pressed Go with this one, on that version of the flow. */
   go?: true;
   said: string;
   /** What they added while the agent was on it. `unheard`: it stopped before it got to it. */
-  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; unheard?: true }[];
+  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; place?: Place & { text: string }; unheard?: true }[];
   at: number;
   status: 'waiting' | 'working' | 'done' | 'failed' | 'undone';
   /** What the agent said. */
@@ -93,6 +96,7 @@ const MOST_EDITS = 60;
 const MOST_YOURS = 6;
 type RawReply = z.output<typeof RawDesignReport>;
 const newId = (prefix: string) => `${prefix}-${crypto.randomBytes(4).toString('hex')}`;
+const idOf = (v: unknown) => (typeof v === 'string' && v ? v : null);
 const short = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 export type UxDeps = {
@@ -430,7 +434,7 @@ export function createUx(d: UxDeps) {
     return true;
   }
 
-  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}) });
+  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow' | 'place'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}), ...(e.place ? { place: e.place.text } : {}) });
   /** What the agent is asked for a message: what was said, about what, and the conversation it is part of. */
   function messagePrompt(mapId: string, edit: UxEdit, had: DrawingSet | null): string {
     const stored = need(mapId);
@@ -582,7 +586,7 @@ export function createUx(d: UxDeps) {
     },
 
     /** Something the person says: heard by the agent at its next step when it is at work here, else a turn of its own. */
-    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; go?: unknown; said?: unknown }) {
+    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; place?: unknown; go?: unknown; said?: unknown }) {
       const stored = need(mapId);
       const said = short(body.said, 4000);
       if (!said) throw new UxError(400, 'Say something first.');
@@ -594,9 +598,13 @@ export function createUx(d: UxDeps) {
       const given = body.on && typeof body.on === 'object' ? (body.on as Record<string, unknown>) : null;
       const on = given && short(given.text, 200) ? { tag: short(given.tag, 20) || 'text', text: short(given.text, 200) } : null;
       const showing = short(body.showing, 40);
-      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}) };
-      const at = working === mapId ? saved(stored).edits.find((e) => e.status === 'working' && mine.has(e.id)) : undefined;
-      if (at && d.pass(mapId, saidAbout(said, aboutOf(what)))) return change(mapId, (s) => ({ edits: s.edits.map((e) => (e.id === at.id ? { ...e, also: [...(e.also ?? []), what] } : e)) }));
+      const spot = body.place && typeof body.place === 'object' ? (body.place as Record<string, unknown>) : null;
+      const at = spot && { after: idOf(spot.after), before: idOf(spot.before) };
+      const text = at && placeIn(withChange(flowOf(stored.map), flowNamed(stored, flow ?? '')?.change ?? NO_CHANGE), at);
+      if (at && !text) throw new UxError(409, 'The screen this is about isn\'t in the flow any more.');
+      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}), ...(at && text ? { place: { ...at, text } } : {}) };
+      const now = working === mapId ? saved(stored).edits.find((e) => e.status === 'working' && mine.has(e.id)) : undefined;
+      if (now && d.pass(mapId, saidAbout(said, aboutOf(what)))) return change(mapId, (s) => ({ edits: s.edits.map((e) => (e.id === now.id ? { ...e, also: [...(e.also ?? []), what] } : e)) }));
       ask(mapId, { id: newId('ed'), kind: 'message', ...what, ...(flow && body.go === true ? { go: true as const } : {}), at: Date.now(), status: 'waiting' });
     },
 
@@ -629,7 +637,7 @@ export function createUx(d: UxDeps) {
       const back = takeBack(d.root, m.written);
       if (!back.ok) throw new UxError(409, `It couldn't be undone: ${back.problems.join('; ')}.`);
       memory.delete(id);
-      d.drawings.restore(mapId, m.drawings);
+      d.drawings.restore(mapId, m.drawings, m.map.nodes.map((n) => n.id));
       // The screens keep the pictures they have (live.ts takes them again), and one that comes back gets its last one.
       const had = new Map(stored.map.nodes.map((n) => [n.id, n.screen]));
       const map: CodeMap = { ...m.map, nodes: m.map.nodes.map((n) => (had.get(n.id) ? { ...n, screen: had.get(n.id) } : n)) };
@@ -648,21 +656,14 @@ export function createUx(d: UxDeps) {
     flow(mapId: string, body: Record<string, unknown>) {
       const stored = need(mapId);
       const flow = flowOf(stored.map);
-      const id = (v: unknown) => (typeof v === 'string' && v ? v : null);
       const on = short(body.on, 40);
       const from = flowNamed(stored, on);
       if (on && !from) throw new UxError(404, 'That version of the flow isn\'t here any more.');
       if (on && saved(stored).edits.some((e) => e.go && e.flow === on && mine.has(e.id))) throw new UxError(409, 'It is being built right now.');
-      const place = { after: id(body.after), before: id(body.before) };
+      const place = { after: idOf(body.after), before: idOf(body.before) };
       const [screen, ends] = [String(body.screen ?? ''), { from: String(body.from ?? ''), to: String(body.to ?? '') }];
       let e: FlowEdit;
       switch (body.do) {
-        case 'add': {
-          const name = short(body.name, 60);
-          if (!name) throw new UxError(400, 'Give the new screen a name.');
-          e = { do: 'add', id: newId('screen'), name, about: short(body.about, 1000), ...place };
-          break;
-        }
         case 'move': e = { do: 'move', screen, ...place }; break;
         case 'remove': case 'restore': e = { do: body.do, screen }; break;
         case 'connect': case 'disconnect': e = { do: body.do, ...ends }; break;
@@ -677,7 +678,6 @@ export function createUx(d: UxDeps) {
       if (!own && yours.length >= MOST_YOURS) throw new UxError(409, 'There are a lot of your own versions here. Throw one away first.');
       const now: FlowVersion = { name, change: next };
       change(mapId, () => ({ yours: isNothing(flow, next) ? yours.filter((v) => v.name !== name) : own ? yours.map((v) => (v.name === name ? now : v)) : [...yours, now] }));
-      if (e.do === 'add') void draw(mapId, name, e.id);
     },
     /** Say something else about a new screen in a version of the flow; it is drawn again. */
     describe(mapId: string, body: Record<string, unknown>) {

@@ -26,8 +26,8 @@ export const pointedAt = (on: PointedAt): string => {
 };
 
 /** What a message on the page was about. */
-export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string };
-const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
+export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string };
+const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.place ? `the place ${a.place}` : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
 /** Something said while the agent is at work, with what it was about. */
 export const saidAbout = (said: string, a: About): string => (aboutText(a) ? `About ${aboutText(a)}: ${said}` : said);
 
@@ -71,6 +71,7 @@ export function chatPrompt(o: {
     ...(open ? [`- They have the screen "${open.name}" (\`${open.id}\`) open${o.address ? `, at ${o.address} in the app` : ''}.`] : o.about.version ? [] : ['- They are looking at the whole flow.']),
     ...(o.about.version ? [`- On show is your version "${o.about.version}".`] : []),
     ...o.flows.filter((v) => v.onShow).map((v) => `- On show is ${v.theirs ? 'their own' : 'your'} version of the flow, "${v.name}".`),
+    ...(o.about.place ? [`- They said it at a place on the canvas: ${o.about.place}.`] : []),
     ...(o.about.on ? [`- They clicked ${pointedAt(o.about.on)}.`] : []),
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),

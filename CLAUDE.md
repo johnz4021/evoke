@@ -602,14 +602,19 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     new screens drawn), with the same tool as any version, and code compares it with the flow as it is and marks what is
     new, moved or gone (`changeOf`, `shownIn`). What code worked out is told back to the agent (`Drew.shown`). It is stored
     as the difference (`FlowChange`), laid over the current flow each time, so it still fits when the code changes under
-    it. The person's own changes (`FlowEdit`: drag a screen, + to add, × to take out a screen or an arrow, ↩ to put back,
-    pull the → on a screen to another one to connect them or to empty space for a new path) make a version too, "Yours",
+    it. The person's own changes (`FlowEdit`: drag a screen, × to take out a screen or an arrow, ↩ to put back,
+    pull the → on a screen to another one to connect them) make a version too, "Yours",
     which the agent sees and can draw from; changing one of the agent's starts a "Yours" and leaves the agent's alone.
     Flipped between like a screen's versions, one Go with this one. What is gone is laid out under the new flow, so that
     reads as it would be. Once one is built only the flow as it is now shows, with no Before / After, and the ones it was
     compared with go (they were drawn against a flow that is no more); Undo brings them back. It replaced a plan with its
     own Build button and a What would this break? button: two ways of proposing, one of them only the person's. The maps'
     proposal format isn't used: those are claims about code, one mark a box, and hold one change at a time.
+  - *Saying something at a place* (`ask-here.tsx`; `place` on a message, `placeIn` in `flow.ts`): + on an arrow or at an
+    end of the flow opens a small box there, and so does an arrow pulled into empty space (another way from that screen).
+    What is typed is a message like any other, which goes with the place, and what comes of it is the agent's judgement. It
+    was a form for adding a screen (its name, what is on it), which had people decide that a screen is the answer before
+    saying what they meant. Exact things stay by hand: dragging, connecting, taking out.
   - *Drawn screens* (`core/src/drawing.ts`, `server/src/drawings.ts`, `drawing-prompts.ts`, `drawn.tsx` and `drawn-parts.ts`
     in the viewer): at first only a running Next.js or Vite app could be shown, and anything else (a React Native app, the
     first one it was tried on) got the yellow wireframes, which said nothing about how it looks. So the agent draws every
@@ -650,6 +655,9 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     a version with two screens made one, unasked, in 27 s; "like mine, but with your one page" was drawn from "Yours" in
     26 s, keeping its new screen and arrow; building it took 136 s and the flow another 129 s to catch up; Undo put back the
     code, the flow and "Yours".
+    Said at a place (same day): "do people need this step?" got an answer and nothing else, in 18 s; "ask if they are bringing
+    a friend" was built, in 44 s; "none of these days work for me", on an arrow pulled out of the times, got a drawn way on
+    of two screens and a version of the screen it leaves from, in 39 s.
 - **Code** (`core/src/code.ts`, `viewer/src/code.tsx`, `code.css`, `editor.ts`): selecting a box or arrow lists its
   cited lines as chips, each ✓ once checked; clicking one opens its code right under it (one at a time, nothing
   remembered, so each box starts as its list), headed by the function's name and Open in your editor, since the chip

@@ -197,6 +197,22 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         await wait(2);
         return done({ concept: `The app now goes the way “${version[1]}” does.`, flow: version[1] });
       }
+      const place = /^- They said it at a place on the canvas: (.*)\.$/m.exec(req.prompt)?.[1];
+      if (place && !said.endsWith('?')) {
+        await wait(2);
+        // A screen for it there, in the version on show or the flow as it is.
+        const ways = [...(version?.[2] ?? /## The app's screens\n([\s\S]*?)\n\n/.exec(req.prompt)![1]!).matchAll(/^- "(.+?)" \(`([\w-]+)`\) → "(.+?)" \(`([\w-]+)`\): (.*)$/gm)].map((m) => ({ names: [m[1], m[3]], from: m[2]!, to: m[4]!, label: m[5]! }));
+        const [first, second] = [...place.matchAll(/“(.+?)”/g)].map((m) => m[1]!);
+        const idOf = (name: string | undefined) => ways.flatMap((w) => (w.names[0] === name ? [w.from] : w.names[1] === name ? [w.to] : []))[0];
+        const [after, before] = place.startsWith('before') ? [undefined, idOf(first)] : [idOf(first), idOf(second)];
+        const id = said.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30);
+        const arrows = [...ways.filter((w) => !(w.from === after && w.to === before)).map(({ from, to, label }) => ({ from, to, label })), ...(after ? [{ from: after, to: id }] : []), ...(before ? [{ from: id, to: before }] : [])];
+        const known = version ? [...version[2]!.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)].map((m) => ({ id: m[2]!, name: m[1]! })) : [];
+        return done({
+          concept: `Here it is with a screen for that, ${place}.`,
+          versions: [{ name: said.slice(0, 40), flow: { arrows, screens: [...known, { id, name: said, about: said, html: `<div class="page">${BAR}<main><h1>${said}</h1><button>Continue</button></main></div>` }] } }],
+        });
+      }
       if (/\b(shorter|fewer|steps)\b/.test(said)) {
         await wait(2);
         return done({

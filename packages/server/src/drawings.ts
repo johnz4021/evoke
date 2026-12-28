@@ -334,9 +334,9 @@ export function createDrawings(o: {
     },
     /** All of a map's drawings, to go back to. */
     keep: (mapId: string) => get(mapId),
-    restore(mapId: string, set: DrawingSet | null) {
-      // Screens drawn since keep their drawing.
-      put(mapId, set && { ...set, screens: { ...get(mapId)?.screens, ...set.screens } });
+    /** `there`: the screens there are again. One drawn since keeps its drawing; one that is gone loses it, or it would pass for that of a screen built later under the same name. */
+    restore(mapId: string, set: DrawingSet | null, there: readonly string[]) {
+      put(mapId, set && { ...set, screens: Object.fromEntries(Object.entries({ ...get(mapId)?.screens, ...set.screens }).filter(([id]) => there.includes(id))) });
     },
     /** The name of a drawing that isn't one of the map's screens (a planned one), to fetch it by. */
     name(mapId: string, s: Sketch): string | null {

@@ -1,5 +1,6 @@
 // The design page: where its screens and the places between them go, and how it follows the server.
 import { describe, expect, it } from 'vitest';
+import { askAt } from '../src/ask-here';
 import type { Flow, UxState, UxTurn } from '../src/types';
 import { flowsOffered, offered, onEvent, withoutGone } from '../src/ux-state';
 import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
@@ -141,6 +142,16 @@ describe('versions of the flow', () => {
     expect(names(null)).toEqual(['Yours', 'Long']);
     expect(names({ turn: '1', name: 'Short' })).toEqual(['Yours', 'Short']);
     expect(names(null, null)).toEqual(['Yours']);
+  });
+});
+
+describe('saying something at a place in the flow', () => {
+  it('opens under the place, over it where there is no room under, and always inside the canvas', () => {
+    const room = { w: 1000, h: 600 };
+    expect(askAt({ x: 500, y: 200 }, room)).toEqual({ left: 340, top: 222 });
+    expect(askAt({ x: 500, y: 560 }, room)).toEqual({ left: 340, bottom: 62 });
+    expect(askAt({ x: 990, y: 200 }, room).left).toBe(668);
+    expect(askAt({ x: -50, y: -80 }, room)).toEqual({ left: 12, top: 12 });
   });
 });
 

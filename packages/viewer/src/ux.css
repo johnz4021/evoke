@@ -80,9 +80,20 @@
 .ux-cut:hover { border-color: var(--dead); color: var(--dead); }
 .ux-way-gone .ux-label { opacity: 0.5; text-decoration: line-through; }
 .ux-still .ux-cut { display: none; }
-.ux-still .ux-add { visibility: hidden; }
+.ux-mute .ux-add { visibility: hidden; }
 .ux-open .ux-add { border-color: var(--ai); color: var(--ai); }
+.ux-asked .ux-add { background: var(--ai); border-color: var(--ai); color: var(--surface); }
 .ux-target .ux-add { background: var(--lamp); border-color: var(--ink); color: #1e2421; transform: scale(1.7); }
+
+/* ---------- saying something at a place in the flow ---------- */
+.ux-ask { position: absolute; z-index: 9; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); padding: 10px 12px 12px; display: grid; gap: 8px; }
+.ux-ask p { margin: 0; font-size: 13px; line-height: 1.35; color: var(--muted); padding-right: 24px; position: relative; }
+.ux-ask p strong { font-weight: 500; color: var(--ink); }
+.ux-ask .ux-say-clear { position: absolute; right: -4px; top: -4px; }
+.ux-ask .btn { justify-self: end; }
+.ux-ask-line { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; }
+.ux-ask-line path { fill: none; stroke: var(--ai); stroke-width: 1.5; stroke-dasharray: 6 5; }
+.ux-ask-line circle { fill: var(--ai); }
 
 /* ---------- a new screen, and versions of the flow ---------- */
 .ux-flow > .ux-flip { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 7; width: max-content; max-width: calc(100% - 40px); }
@@ -92,8 +103,8 @@
 /* The one question before anything can be shown: in the middle, under the empty screens. */
 .ux .pictures-bar.ask { left: 50%; right: auto; top: auto; bottom: 28px; transform: translateX(-50%); width: min(520px, calc(100% - 32px)); }
 .ux-form label { display: grid; gap: 4px; font-size: 13px; font-weight: 500; }
-.ux-form input, .ux-form textarea, .ux-say textarea { font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; resize: none; width: 100%; }
-.ux-form ::placeholder, .ux-say ::placeholder { color: var(--muted); opacity: 1; }
+.ux-form input, .ux-form textarea, .ux-say textarea, .ux-ask textarea { font: inherit; font-size: 14px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 9px; padding: 8px 11px; resize: none; width: 100%; }
+.ux-form ::placeholder, .ux-say ::placeholder, .ux-ask ::placeholder { color: var(--muted); opacity: 1; }
 
 /* ---------- a screen, opened ---------- */
 .ux-screen { position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); }

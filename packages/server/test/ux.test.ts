@@ -308,27 +308,30 @@ describe('the conversation', () => {
 });
 
 describe('versions of the flow', () => {
-  const friend = { do: 'add', name: 'Bring a friend', about: 'a second person at half price', after: 'time', before: 'details' };
+  /** Said on the arrow between two screens: the stand-in draws a version with a screen for it there. */
+  const friend = { place: { after: 'time', before: 'details' }, said: 'Bring a friend' };
+  const added = 'bring-a-friend';
   const ways = (f: any) => f.arrows.filter((a: any) => a.mark !== 'gone').map((a: any) => `${a.from}>${a.to}`);
   const marks = (f: any) => Object.fromEntries(f.screens.flatMap((s: any) => (s.mark ? [[s.id, s.mark]] : [])));
   const go = (id: string, name: string) => ux(id, 'message', { flow: name, go: true, said: `Go with “${name}”.` });
 
-  it('are made by hand on the canvas; settled on, the app and the flow go that way, and Undo brings them back', async () => {
+  it('are made by hand on the canvas, from one Claude drew; settled on, the app and the flow go that way, and Undo brings them back', async () => {
     const id = await design();
-    expect((await ux(id, 'flow', friend)).status).toBe(202);
-    await ux(id, 'flow', { on: 'Yours', do: 'move', screen: 'details', after: 'services', before: 'time' });
-    let m = await until(id, (x) => Object.keys(x.ux.yours[0]?.sketches ?? {}).length);
+    expect((await ux(id, 'message', friend)).status).toBe(202);
+    await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    await ux(id, 'flow', { on: friend.said, do: 'move', screen: 'details', after: 'services', before: 'time' });
+    let m = await get(id);
     const mine = m.ux.yours[0];
-    const [added] = Object.keys(mine.sketches);
-    expect(marks(mine.flow)).toEqual({ [added!]: 'new', details: 'moved' });
+    expect(Object.keys(mine.sketches)).toEqual([added]);
+    expect(marks(mine.flow)).toEqual({ [added]: 'new', details: 'moved' });
     expect(mine.lines).toEqual(['Add "Bring a friend" between "Pick a time" and "Booked"', 'Move "Your details" between "Choose a service" and "Pick a time"']);
     // The app, and its flow, are as they were.
     expect(code('src/flow.js')).not.toContain(added);
     expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
 
     await go(id, 'Yours');
-    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && x.report.screens[added!]);
-    const prompt = asked.find((r) => r.schema === DESIGN_REPORT_SCHEMA)!.prompt;
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && quiet(x) && x.report.screens[added]);
+    const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
     expect(prompt).toContain('On show is their own version of the flow, "Yours".');
     expect(prompt).toContain('- Move "Your details" between "Choose a service" and "Pick a time"');
     expect(prompt).toContain('<h1>Bring a friend</h1>');
@@ -337,10 +340,10 @@ describe('versions of the flow', () => {
     expect(m.ux.yours).toEqual([]);
     expect(m.report.summary.unconfirmed).toBe(0);
     expect(m.ux.flow.screens.find((s: any) => s.id === added)).toMatchObject({ name: 'Bring a friend' });
-    expect(await words(m, added!)).toContain('Continue');
+    expect(await words(m, added)).toContain('Continue');
     expect(m.map.nodes.some((n: any) => n.proposed || n.removed)).toBe(false);
 
-    await ux(id, 'undo', { edit: m.ux.edits[0].id });
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
     m = await until(id, quiet);
     expect(existsSync(join(root, `src/screens/${added}.jsx`))).toBe(false);
     expect(m.ux.yours[0].lines).toEqual(mine.lines);
@@ -365,7 +368,7 @@ describe('versions of the flow', () => {
     expect(m.ux.yours).toMatchObject([{ name: 'Yours' }]);
     expect(marks(m.ux.yours[0].flow)).toEqual({ details: 'moved', full: 'gone' });
     // What they do to the flow as it is then is another one of theirs, and Claude is told of both.
-    await ux(id, 'flow', friend);
+    await ux(id, 'flow', { do: 'connect', from: 'full', to: 'services' });
     await ux(id, 'message', { flow: 'Yours 2', said: 'is this better?' });
     m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
     const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
@@ -383,27 +386,43 @@ describe('versions of the flow', () => {
     expect([m.ux.yours.length, m.ux.offered, m.ux.edits[0].flows.length]).toEqual([2, turn.id, 2]);
   });
 
+  it('can start from something said at a place in the flow, which Claude is told', async () => {
+    const id = await design();
+    await ux(id, 'message', { place: { after: 'time', before: 'details' }, said: 'do we need this step?' });
+    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    expect(m.ux.edits[0]).toMatchObject({ box: null, place: { after: 'time', before: 'details', text: 'between “Pick a time” and “Your details”' }, flows: [] });
+    // Another way out of a screen, in the version that is on show.
+    await ux(id, 'flow', { do: 'remove', screen: 'full' });
+    await ux(id, 'message', { flow: 'Yours', place: { after: 'time', before: null }, said: 'Ask us' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(prompt).toContain('- They said it at a place on the canvas: on another way from “Pick a time”.');
+    expect(prompt).toContain('the place between “Pick a time” and “Your details”: "do we need this step?"');
+    expect(marks(m.ux.edits[1].flows[0].flow)).toEqual({ 'ask-us': 'new', full: 'gone' });
+  });
+
   it('tell Claude what it drew comes to, and what in it can\'t be', async () => {
     const base = bookingAgent(root, { asked });
-    let named = '';
     const id = await design(async (req) => {
-      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      if (req.schema !== DESIGN_REPORT_SCHEMA || req.prompt.includes('at a place on the canvas')) return base(req);
       const draw = (flow: unknown, name = 'Short') => req.draw!([{ name, flow }]);
       expect(draw({ arrows: [{ from: 'services', to: 'nowhere' }] }).problems[0]).toContain('no screen `nowhere`');
       expect(draw({ arrows: [{ from: 'services', to: 'time' }], screens: [{ id: 'time', name: 'Time' }] }).problems[0]).toContain('a screen the app has');
       expect(draw({ arrows: [{ from: 'services', to: 'booked' }] }, 'Yours').problems[0]).toContain('a version they made');
       expect(draw({ arrows: [{ from: 'services', to: 'time' }, { from: 'time', to: 'details' }, { from: 'details', to: 'booked' }, { from: 'services', to: 'full' }] }).problems[0]).toContain('nothing in it differs');
-      // Their own new screen, by its id.
-      const r = draw({ arrows: [{ from: 'services', to: named }, { from: named, to: 'booked' }] });
+      // A screen that is new in another version, by its id.
+      const r = draw({ arrows: [{ from: 'services', to: added }, { from: added, to: 'booked' }] });
       expect(r).toEqual({ problems: [], shown: [expect.stringContaining('Add "Bring a friend" between "Choose a service" and "Booked"; Take out "Pick a time"')] });
       return { output: { concept: 'Like yours, without the rest.' }, sessionId: 's', cost: 0 };
     });
-    await ux(id, 'flow', friend);
-    named = (await until(id, (x) => Object.keys(x.ux.yours[0]?.sketches ?? {}).length)).ux.yours[0].flow.screens.find((s: any) => s.mark === 'new').id;
-    await ux(id, 'message', { said: 'like mine, but only that' });
-    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
-    expect(m.ux.edits[0].reply).toBe('Like yours, without the rest.');
-    expect(Object.keys(m.ux.edits[0].flows[0].sketches)).toEqual([named]);
+    await ux(id, 'message', friend);
+    await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    // Has to be theirs for its name to be taken.
+    await ux(id, 'flow', { do: 'remove', screen: 'full' });
+    await ux(id, 'message', { said: 'like that, but only that' });
+    const m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    expect(m.ux.edits[1].reply).toBe('Like yours, without the rest.');
+    expect(Object.keys(m.ux.edits[1].flows[0].sketches)).toEqual([added]);
   });
 
   it('are gone when nothing differs any more, or when they are thrown away', async () => {
@@ -424,23 +443,26 @@ describe('versions of the flow', () => {
       if (req.schema === DRAWINGS_SCHEMA && req.prompt.includes('It isn\'t built') && !late) await new Promise<void>((r) => { late = r; });
       return base(req);
     });
-    await ux(id, 'flow', friend);
+    await ux(id, 'message', friend);
+    await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    await ux(id, 'flow', { on: friend.said, do: 'remove', screen: 'full' });
+    await ux(id, 'describe', { flow: 'Yours', screen: added, name: friend.said, about: 'at half price' });
     await go(id, 'Yours');
-    let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.ux.yours.length && quiet(x));
+    let m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.ux.yours.length && quiet(x));
     // The first drawing arrives with its version already built: there is nothing to put it on.
     late!();
     await new Promise((r) => setTimeout(r, 100));
-    await ux(id, 'undo', { edit: m.ux.edits[0].id });
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
     m = await until(id, (x) => Object.keys(x.ux.yours[0]?.sketches ?? {}).length);
     expect(m.ux.yours[0].undrawn).toEqual({});
   });
 
   it('are pictured from the code just built, without waiting for the next look at the files', async () => {
     const id = await design(undefined, true, 60_000);
-    await ux(id, 'flow', friend);
-    const added = (await get(id)).ux.yours[0].flow.screens.find((s: any) => s.mark === 'new').id;
-    await go(id, 'Yours');
-    const m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job && x.pictures?.state !== 'working' && x.ux.flow.screens.some((s: any) => s.id === added));
+    await ux(id, 'message', friend);
+    await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    await go(id, friend.said);
+    const m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job && x.pictures?.state !== 'working' && x.ux.flow.screens.some((s: any) => s.id === added));
     expect(m.pictures).toBeNull();
     expect(await words(m, added)).toContain('Continue');
   });
@@ -458,8 +480,9 @@ describe('versions of the flow', () => {
   it('refuse what makes no sense, and keep nothing of it', async () => {
     const id = await design();
     expect((await go(id, 'Yours')).status).toBe(404);
-    expect((await ux(id, 'flow', { do: 'add', name: '', after: 'time' })).status).toBe(400);
-    expect((await ux(id, 'flow', { do: 'add', name: 'X', after: 'booked', before: 'services' })).status).toBe(409);
+    expect((await ux(id, 'message', { place: { after: 'nowhere', before: null }, said: 'Something here' })).status).toBe(409);
+    expect((await ux(id, 'flow', { do: 'something' })).status).toBe(400);
+    expect((await ux(id, 'flow', { do: 'move', screen: 'full', after: 'booked', before: 'services' })).status).toBe(409);
     expect((await get(id)).ux.yours).toEqual([]);
   });
 });
@@ -612,24 +635,25 @@ describe('screens drawn from the code', () => {
     const base = bookingAgent(root, { asked });
     let names = ['With a photo'];
     const id = await drawn(async (req) => {
-      if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
+      if (req.schema !== DESIGN_REPORT_SCHEMA || req.prompt.includes('at a place on the canvas')) return base(req);
       asked.push(req);
       const screen = /They have the screen "Bring a friend" \(`([\w-]+)`\)/.exec(req.prompt)![1]!;
       return { output: { concept: 'Drawn.', versions: names.map((name) => ({ name, screen, edits: [{ find: '</h1>', replace: `</h1><p>${name}</p>` }] })) }, sessionId: 's', cost: 0 };
     });
-    await ux(id, 'flow', { do: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
-    const made = (x: any) => Object.entries<string>(x.ux.yours[0]?.sketches ?? {})[0];
+    const flow = 'Bring a friend';
+    await ux(id, 'message', { place: { after: 'time', before: 'details' }, said: flow });
+    const made = (x: any) => Object.entries<string>(x.ux.edits[0]?.flows[0]?.sketches ?? {})[0];
     const drawing = async (x: any) => (await page(made(x)![1])).html;
-    let m = await until(id, made);
+    let m = await until(id, (x) => made(x) && !x.job);
     const [screen] = made(m)!;
-    await ux(id, 'message', { box: screen, flow: 'Yours', said: 'add a photo' });
-    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
+    await ux(id, 'message', { box: screen, flow, said: 'add a photo' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
     expect(await drawing(m)).toContain('With a photo');
     names = ['A', 'B'];
-    await ux(id, 'message', { box: screen, flow: 'Yours', said: 'two more' });
-    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && !x.job);
+    await ux(id, 'message', { box: screen, flow, said: 'two more' });
+    m = await until(id, (x) => x.ux.edits[2]?.status === 'done' && !x.job);
     expect(await drawing(m)).not.toContain('<p>B</p>');
-    expect((await ux(id, 'take', { edit: m.ux.edits[1].id, name: 'B', flow: 'Yours' })).status).toBe(202);
+    expect((await ux(id, 'take', { edit: m.ux.edits[2].id, name: 'B', flow })).status).toBe(202);
     expect(await drawing(await get(id))).toContain('<p>B</p>');
   });
 
@@ -645,14 +669,18 @@ describe('screens drawn from the code', () => {
 
   it('keep the drawing of a new screen once it is built', async () => {
     const id = await drawn();
-    await ux(id, 'flow', { do: 'add', name: 'Bring a friend', about: '', after: 'time', before: 'details' });
-    let m = await until(id, (x) => Object.keys(x.ux.yours[0]?.sketches ?? {}).length);
-    const [[added, v]] = Object.entries<string>(m.ux.yours[0].sketches) as [[string, string]];
+    await ux(id, 'message', { place: { after: 'time', before: 'details' }, said: 'Bring a friend' });
+    let m = await until(id, (x) => x.ux.edits[0]?.flows.length && !x.job);
+    const [[added, v]] = Object.entries<string>(m.ux.edits[0].flows[0].sketches) as [[string, string]];
     expect((await page(v)).html).toContain('<h1>Bring a friend</h1>');
-    await ux(id, 'message', { flow: 'Yours', go: true, said: 'Go with “Yours”.' });
-    m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && still(x));
-    expect(asked.find((r) => r.schema === DESIGN_REPORT_SCHEMA)!.prompt).toContain('<h1>Bring a friend</h1>');
+    await ux(id, 'message', { flow: 'Bring a friend', go: true, said: 'Go with “Bring a friend”.' });
+    m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && still(x));
+    expect(asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt).toContain('<h1>Bring a friend</h1>');
     expect(await shown(m, added)).toContain('<h1>Bring a friend</h1>');
+    // Undone, the drawing goes with the screen.
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
+    await until(id, still);
+    expect(Object.keys(JSON.parse(code(`.illuminate/drawings/${id}.json`)).screens).sort()).toEqual(['booked', 'details', 'full', 'services', 'time']);
   });
 
   it('name words that aren\'t in the code, after asking once for them to be put right', async () => {

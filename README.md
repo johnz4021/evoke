@@ -96,8 +96,11 @@ underneath.
 You can change it yourself too, and that becomes a version called **Yours**:
 
 - Drag a screen to another place.
-- Press **+** to add a screen, or **×** to take out a screen or an arrow.
-- Pull the **→** on a screen's right side to another screen to connect them, or to empty space to start a new path.
+- Press **×** to take out a screen or an arrow.
+- Pull the **→** on a screen's right side to another screen to connect them.
+
+For anything else, press **+** where you mean and say it there: "ask if they're bringing a friend", "do we need this step?",
+"people drop off here". Pull a **→** into empty space to say what happens if people go another way.
 
 Flip between **Now**, **Yours** and Claude's versions, ask about any of them ("like mine, but shorter"), and press **Go with
 this one** to have it built. After that you see the flow as it is now.

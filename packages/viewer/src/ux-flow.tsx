@@ -1,12 +1,13 @@
 // The flow of a design page: each screen as a card with its drawing (or its picture), in the order people go through them. Click a
-// card to open the screen; drag it to another place, press + between two screens to add one, or pull an arrow out of its
-// side to another screen, or to an empty place for a new one. What is changed here makes a version of the flow (flow.ts
+// card to open the screen; press + between two screens to say something about that place (ask-here.tsx); drag a screen to
+// another place, or pull an arrow out of its side to another screen, or to an empty place to say what is there. What is changed here makes a version of the flow (flow.ts
 // on the server), shown like the agent's own: what is new dashed, what is gone still there but faint.
-import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { ScreenThumb } from './screen';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
+import { AskHere } from './ask-here';
 import { shiftFor, viewFor, type Look } from './ux-look';
 import { layoutFlow, spotFor, type Card, type FlowLayout, type Spot } from './ux-layout';
 import type { DrawingsState, Flow, FlowScreen, ScreenShow } from './types';
@@ -44,7 +45,7 @@ const useLooks = (id: string) => {
   return { named: hint?.id === id || on.some((l) => l.id === id), marks, hint: hint?.id === id ? hint.part : null };
 };
 
-type CardData = { screen: FlowScreen; card: CardState; size: Card; drawnAt: Size | null; colour: number; still: boolean; onEdit: (e: FlowEdit) => void; onAdd: (s: Spot) => void };
+type CardData = { screen: FlowScreen; card: CardState; size: Card; drawnAt: Size | null; colour: number; still: boolean; onEdit: (e: FlowEdit) => void; onPull: (id: string) => void };
 const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>) {
   const { screen, card, colour, size, drawnAt } = data;
   const { named, marks, hint } = useLooks(screen.id);
@@ -55,7 +56,7 @@ const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>)
       <Handle type="target" position={Position.Left} className="handle" isConnectable={false} />
       <Handle
         type="source" position={Position.Right} className={data.still || gone ? 'handle' : 'ux-port'} isConnectable={!data.still && !gone}
-        title="Drag to another screen to lead there, or to an empty place for a new one" onClick={(e) => { e.stopPropagation(); if (!data.still && !gone) data.onAdd(wayFrom(screen.id)); }}
+        title="Drag to another screen to lead there, or to an empty place to say what should be there" onClick={(e) => { e.stopPropagation(); if (!data.still && !gone) data.onPull(screen.id); }}
       />
       <div className="ux-picture" style={{ height: size.picture }}>
         {card.show ? <ScreenThumb show={card.show} name={screen.name} />
@@ -74,21 +75,18 @@ const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>)
   );
 });
 
-/** A place for a new screen after this one, on a way of its own where it leads somewhere already. */
-const wayFrom = (id: string): Spot => ({ id: `way-${id}`, after: id, before: null, x: 0, y: 0 });
-
-type SpotData = { spot: Spot; label: string | null; level: boolean; back: boolean; /** One of its screens is taken out. */ out: boolean; target: boolean; dragging: boolean; onAdd: (s: Spot) => void; onEdit: (e: FlowEdit) => void };
+type SpotData = { spot: Spot; label: string | null; level: boolean; back: boolean; /** One of its screens is taken out. */ out: boolean; target: boolean; asked: boolean; dragging: boolean; onAsk: (s: Spot) => void; onEdit: (e: FlowEdit) => void };
 const SpotMark = memo(function SpotMark({ data }: NodeProps<Node<SpotData>>) {
   const { spot } = data;
   const way = spot.after && spot.before ? { from: spot.after, to: spot.before } : null;
   return (
-    <div className={cls('ux-spot', data.level ? 'ux-level' : 'ux-down', data.dragging && 'ux-open', data.target && 'ux-target', !data.label && !data.dragging && 'ux-end', data.back && 'ux-goes-back', spot.gone && 'ux-way-gone')}>
+    <div className={cls('ux-spot', data.level ? 'ux-level' : 'ux-down', data.dragging && 'ux-open', data.target && 'ux-target', data.asked && 'ux-asked', !data.label && !data.dragging && 'ux-end', data.back && 'ux-goes-back', spot.gone && 'ux-way-gone')}>
       {data.label && <span className="ux-label">{data.label}</span>}
       {spot.gone
         // To or from a screen that is out, it comes back with the screen.
-        ? !data.out && <button className="ux-add" aria-label="Put this way back" title="Put this way back" onClick={() => data.onEdit({ do: 'connect', ...way! })}>↩</button>
-        : <button className="ux-add" aria-label="Add a screen here" title="Add a screen here" onClick={() => data.onAdd(spot)}>+</button>}
-      {way && !spot.gone && !data.dragging && <button className="ux-cut" aria-label="Take this way out" title="Take this way out" onClick={() => data.onEdit({ do: 'disconnect', ...way })}>×</button>}
+        ? !data.out && <button className="ux-add nopan" aria-label="Put this way back" title="Put this way back" onClick={() => data.onEdit({ do: 'connect', ...way! })}>↩</button>
+        : <button className="ux-add nopan" aria-label="Say something about this place" title="Say something about this place" onClick={() => data.onAsk(spot)}>+</button>}
+      {way && !spot.gone && !data.dragging && <button className="ux-cut nopan" aria-label="Take this way out" title="Take this way out" onClick={() => data.onEdit({ do: 'disconnect', ...way })}>×</button>}
     </div>
   );
 });
@@ -120,8 +118,13 @@ type Props = {
   drawnAt: Size | null;
   /** Nothing in it can be changed now. */
   still: boolean;
+  /** Nothing can be said here either. */
+  mute: boolean;
+  /** Where they are saying something, and what happens when they do. */
+  asking: Spot | null;
+  onAsk: (at: Spot | null) => void;
+  onSay: (said: string) => Promise<unknown>;
   onOpen: (id: string) => void;
-  onAdd: (spot: Spot) => void;
   onEdit: (e: FlowEdit) => void;
   /** Where to look now: a new object each time it should go there. */
   look: { at: readonly Look[] } | null;
@@ -152,7 +155,7 @@ export function FlowThumb({ flow, size }: { flow: Flow; size: Card }) {
   );
 }
 
-function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit, onMoved, onAway }: Props) {
+function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, onSay, onOpen, onEdit, onMoved, onAway }: Props) {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; spot: Spot | null } | null>(null);
   const layout = useLayout(flow, size);
@@ -214,6 +217,12 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit
     if (view) void rf.setViewport(view, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 550 });
   }, [look, layout, room, rf, size, drawnAt]);
 
+  /** A place out of this screen, on a way of its own: where they let go of its arrow, or beside it. */
+  const pull = useCallback((id: string, at?: { x: number; y: number }) => {
+    const b = layout.boxes[id];
+    if (b) onAsk({ id: `way-${id}`, after: id, before: null, x: at?.x ?? b.x + b.w + 40, y: at?.y ?? b.y + b.h + 40 });
+  }, [layout, onAsk]);
+
   const { nodes, edges } = useMemo(() => {
     const colourOf = (branch: string | null) => (branch && layout.branches.includes(branch) ? (layout.branches.indexOf(branch) % 5) + 1 : 0);
     const nodes: Node[] = [
@@ -221,18 +230,18 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit
         const b = layout.boxes[s.id];
         const card = cards[s.id];
         if (!b || !card) return [];
-        return [{ id: s.id, type: 'screen', ...sized(size.w, size.h), position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, size, drawnAt, colour: colourOf(s.branch), still, onEdit, onAdd }, draggable: !still && s.mark !== 'gone', zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
+        return [{ id: s.id, type: 'screen', ...sized(size.w, size.h), position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, size, drawnAt, colour: colourOf(s.branch), still, onEdit, onPull: pull }, draggable: !still && s.mark !== 'gone', zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
       }),
       ...layout.spots.map((p) => {
         const arrow = layout.arrows.find((a) => `on-${a.id}` === p.id);
         const own = !!drag && (p.after === drag.id || p.before === drag.id);
         const out = flow.screens.some((s) => s.mark === 'gone' && (s.id === p.after || s.id === p.before));
-        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, back: !!arrow?.back, out, dragging: !!drag && !own && !p.gone, target: drag?.spot?.id === p.id, onAdd, onEdit }, hidden: still && !arrow, className: still ? 'ux-still' : undefined };
+        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, back: !!arrow?.back, out, dragging: !!drag && !own && !p.gone, target: drag?.spot?.id === p.id, asked: asking?.id === p.id, onAsk, onEdit }, hidden: mute && !arrow, className: cls(still && 'ux-still', mute && 'ux-mute') };
       }),
     ];
     const edges: Edge[] = layout.arrows.map((a) => ({ id: a.id, source: a.from, target: a.to, type: 'way', data: { d: a.d, mark: a.mark, back: a.back }, className: a.branch && a.mark !== 'gone' ? `ux-way-${colourOf(a.branch)}` : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: a.mark === 'new' ? 'var(--ai)' : a.mark === 'gone' ? 'var(--line-strong)' : 'var(--path)' }, selectable: false, focusable: false }));
     return { nodes, edges };
-  }, [layout, flow, cards, size, drawnAt, drag, still, onEdit, onAdd]);
+  }, [layout, flow, cards, size, drawnAt, drag, still, mute, asking, onEdit, onAsk, pull]);
 
   // Where the pointer is, which is what people aim with (and, when they let go, it can be further on than the card).
   const pointer = (e: MouseEvent | TouchEvent | React.MouseEvent) => {
@@ -253,7 +262,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit
     if (!from || !start || !end || Math.hypot(end.x - start.x, end.y - start.y) < 12) return;
     const at = rf.screenToFlowPosition(end);
     const on = flow.screens.find((s) => { const b = layout.boxes[s.id]; return b && at.x >= b.x && at.x <= b.x + b.w && at.y >= b.y && at.y <= b.y + b.h; });
-    if (!on) onAdd(wayFrom(from));
+    if (!on) pull(from, at);
     else if (on.id !== from && on.mark !== 'gone') onEdit({ do: 'connect', from, to: on.id });
   };
 
@@ -270,7 +279,8 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit
       onMoveStart={(e) => { if (e) { been.current = true; onMoved(); setWhole(false); } }}
       // Outlines stay as thin as they are, however close it goes.
       onMove={(_, v) => frame.current?.style.setProperty('--thin', String(1 / Math.max(1, v.zoom)))}
-      onPaneClick={onAway}
+      // What they were typing is kept; an empty box goes.
+      onPaneClick={() => { onAway(); if (!frame.current?.parentElement?.querySelector<HTMLTextAreaElement>('.ux-ask textarea')?.value.trim()) onAsk(null); }}
       onNodeClick={(_, n) => { if (n.type === 'screen') onOpen(n.id); }}
       onNodesChange={() => {}}
       onNodeDrag={(e, n) => {
@@ -289,6 +299,7 @@ function Canvas({ flow, cards, size, drawnAt, still, look, onOpen, onAdd, onEdit
         if (id && (e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).classList.contains('react-flow__node')) { e.preventDefault(); onOpen(id); }
       }}
     />
+    {asking && !mute && <AskHere key={`${asking.after} ${asking.before}`} at={layout.spots.find((p) => p.id === asking.id) ?? asking} flow={flow} from={asking.id.startsWith('way-') ? layout.boxes[asking.after!] ?? null : null} room={room} onSay={onSay} onClose={() => onAsk(null)} />}
     <button className="pill-btn ux-whole" onClick={() => { been.current = whole; onMoved(); show(!whole); }}>{whole ? 'Zoom to the start' : 'See all'}</button>
     </>
   );

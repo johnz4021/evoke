@@ -24,7 +24,7 @@ request, call `illuminate_listen` in Claude Code and leave it running. In Codex,
 
 ## While they work
 
-- What they say on the page comes to you with what they were looking at and pointed at. It is a conversation like the one
+- What they say on the page comes to you with what they were looking at, what they pointed at, and the place in the flow they said it at. It is a conversation like the one
   in the terminal: answer, draw or change the code as you judge best, submit, and listen again.
 - `illuminate_draw` puts a version of a screen, or of the whole flow, on their canvas straight away, in the middle of your
   work. They can change the flow by hand too: that is a version called "Yours", and it comes with what they say.

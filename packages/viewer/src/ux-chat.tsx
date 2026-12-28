@@ -19,12 +19,18 @@ import { workingOn } from './working';
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
 
-/** What a message was about: the screen, the version of it on show, what was clicked. */
-function AboutLine({ about: a, known, onLook }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string; flow?: string }; known: boolean; onLook: (at: Look) => void }) {
-  if (!a.box && !a.on && !a.showing && !a.flow) return null;
+type Place = { after: string | null; before: string | null; text: string };
+/** What a message was about: the screen, the version of it on show, what was clicked, or the place in the flow. */
+function AboutLine({ about: a, known, onLook }: { about: { box: string | null; name: string; on?: { tag: string; text: string }; showing?: string; flow?: string; place?: Place }; known: (id: string | null) => boolean; onLook: (at: Look, ...more: Look[]) => void }) {
+  if (!a.box && !a.on && !a.showing && !a.flow && !a.place) return null;
   const parts: ReactNode[] = [];
   if (a.flow) parts.push(`“${a.flow}”`);
-  if (a.box) parts.push(known ? <button className="linklike" onClick={() => onLook({ id: a.box!, part: a.on?.text ?? null })}>{a.name}</button> : a.name);
+  if (a.place) {
+    const [first, second] = [a.place.after, a.place.before].flatMap((id) => (id && known(id) ? [{ id, part: null }] : []));
+    const text = a.place.text[0]!.toUpperCase() + a.place.text.slice(1);
+    parts.push(first ? <button className="linklike" onClick={() => onLook(first, ...(second ? [second] : []))}>{text}</button> : text);
+  }
+  if (a.box) parts.push(known(a.box) ? <button className="linklike" onClick={() => onLook({ id: a.box!, part: a.on?.text ?? null })}>{a.name}</button> : a.name);
   if (a.showing) parts.push(`“${a.showing}”`);
   if (a.on) parts.push(<>the {kindOf(a.on.tag)} “{cut(a.on.text, 32)}”</>);
   return <p className="ux-about">{parts.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</p>;
@@ -32,16 +38,16 @@ function AboutLine({ about: a, known, onLook }: { about: { box: string | null; n
 
 function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, onLook, onShow, onWay, onStop, onUndo, onDrop }: {
   turn: UxTurn; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card; known: (box: string | null) => boolean; showing: Showing | null; way: OnFlow | null;
-  onLook: (at: Look) => void; onShow: (s: Showing, built: boolean) => void; onWay: (f: OnFlow | null) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
+  onLook: (at: Look, ...more: Look[]) => void; onShow: (s: Showing, built: boolean) => void; onWay: (f: OnFlow | null) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
 }) {
   const drawn = e.versions.filter((v) => v.v);
   return (
     <li className={`ux-turn ux-turn-${e.status}`}>
-      <AboutLine about={e} known={known(e.box)} onLook={onLook} />
+      <AboutLine about={e} known={known} onLook={onLook} />
       <p className="ux-said">{e.said}</p>
       {e.also?.map((a, i) => (
         <div key={i} className="ux-also">
-          <AboutLine about={a} known={known(a.box)} onLook={onLook} />
+          <AboutLine about={a} known={known} onLook={onLook} />
           <p className="ux-said">{a.said}</p>
           {a.unheard && <p className="muted small">{agent} stopped before it got to this.</p>}
         </div>
@@ -102,7 +108,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
   /** Why nothing can be said here, when that is so. */
   closed: string | null;
   /** Go to what a link names; and light it while the link is pointed at. */
-  onLook: (at: Look) => void;
+  onLook: (at: Look, ...more: Look[]) => void;
   onPoint: (at: Look | null) => void;
   onShow: (s: Showing, built: boolean) => void;
   onWay: (f: OnFlow | null) => void;
@@ -148,7 +154,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
   return (
     <section className="ux-chat" aria-label="Conversation">
       <div className="ux-turns" ref={list}>
-        {!turns.length && <p className="ux-hello muted">Ask {agent} about these screens, or say what should be different. Open one and click anything on it to say which part you mean.</p>}
+        {!turns.length && <p className="ux-hello muted">Ask {agent} about these screens, or say what should be different. Press + to say something about that place in the flow, or open a screen and click the part you mean.</p>}
         <MapRefs.Provider value={refs}>
           <ol>
             {turns.map((e) => (
