@@ -4,6 +4,7 @@
 // screen is the answer before they had said what they meant.
 import { useEffect, useRef, useState } from 'react';
 import { useReactFlow, useViewport } from '@xyflow/react';
+import { AttachButton, Pictures, type Attach } from './attach';
 
 /** As in ux.css: how wide it is, how high at least, and how far it keeps from its place and from the edges. */
 const SIZE = { w: 320, h: 150 };
@@ -25,7 +26,7 @@ export function askAt(at: Rect, room: { w: number; h: number }): { left: number;
   return { left, bottom: EDGE };
 }
 
-export function AskHere({ at, about, hint, from, room, onSay, onClose }: { /** Where that is in the flow. */ at: Rect; /** What it is about, with names in quotes. */ about: string; hint: string; /** The screen an arrow was pulled out of. */ from: Rect | null; room: { w: number; h: number }; onSay: (said: string) => Promise<unknown>; onClose: () => void }) {
+export function AskHere({ at, about, hint, from, room, attach, onSay, onClose }: { /** Where that is in the flow. */ at: Rect; /** What it is about, with names in quotes. */ about: string; hint: string; /** The screen an arrow was pulled out of. */ from: Rect | null; room: { w: number; h: number }; attach: Attach; onSay: (said: string) => Promise<unknown>; onClose: () => void }) {
   const rf = useReactFlow();
   const view = useViewport();
   const [text, setText] = useState('');
@@ -59,7 +60,8 @@ export function AskHere({ at, about, hint, from, room, onSay, onClose }: { /** W
           onChange={(e) => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight + 2, 160)}px`; }}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
         />
-        <button className="btn primary" disabled={!text.trim() || sending}>Send</button>
+        <Pictures attach={attach} />
+        <div className="ux-say-end"><AttachButton attach={attach} /><button className="btn primary" disabled={!text.trim() || sending}>Send</button></div>
       </form>
     </>
   );

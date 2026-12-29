@@ -6,6 +6,7 @@ export { CHANNEL_INSTRUCTIONS, createChannel, partsOf, requestText, runChannel, 
 export type { DrawingsState } from './drawings';
 export type { Flow, FlowArrow, FlowScreen } from './flow';
 export { CLAUDE_CODE, CODEX, CODEX_CLIENT, hostOf, type AgentHost } from './host';
+export type { Attached } from './images';
 export type { LiveState } from './live';
 export { makeFlow, type FlowMade, type FlowOptions } from './maker';
 export type { Pictures } from './pictures';

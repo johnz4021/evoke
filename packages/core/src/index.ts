@@ -5,4 +5,4 @@ export { FRAMES, FrameKind, plainText, readDrawing, readLook, repoFont, sourcesO
 export { patchMap, removeFromMap, slugify, type MapPatch } from './edit';
 export { Branch, CodeMap, Evidence, QUESTION_MAX, isSafeRelativePath, parseMap, type MapEdge, type MapNode, type ParseResult } from './format';
 export { MAX_FILE_BYTES, SECRET_GLOBS, createRepoReader, isSecretPath, type ReadResult, type RepoReader } from './repo';
-export { Capture, SCREENS_DIR, capturePaths, checkScreen, readCapture, repoImage, type CapturedElement, type ScreenCheck, type ScreenShow } from './screens';
+export { Capture, MAX_IMAGE_BYTES, SCREENS_DIR, capturePaths, checkScreen, readCapture, repoImage, type CapturedElement, type ScreenCheck, type ScreenShow } from './screens';

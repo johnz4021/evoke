@@ -2,6 +2,8 @@
 // What they type can be a part of the app, a change to one, or something the app doesn't have; the agent finds out which.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, connect, pageUrl } from './api';
+import { AttachButton, DropHere, Pictures } from './attach';
+import { useAttach } from './use-attach';
 import { asksInChat, DEFAULT_AGENT, updatedAgent } from './asking';
 import { navigate } from './nav';
 import { StopButton } from './stop';
@@ -22,11 +24,12 @@ export function Start({ onStopped }: { onStopped: () => void }) {
   useEffect(() => connect((e) => { if (e.type === 'agent') setAgent(e.agent); else if (e.type === 'job' && e.job === 'make') load(); }, (on) => { if (on) load(); }, onStopped), [load, onStopped]);
   useEffect(() => { document.title = 'New flow · Evoke'; }, []);
 
+  const attach = useAttach(!asksInChat(agent), setError);
   const start = () => {
     const what = text.trim();
     if (!what || busy) return;
     setBusy(true);
-    api.start(what).then(({ id }) => navigate(pageUrl(id)), (e: Error) => { setError(e.message); setBusy(false); });
+    attach.sendWith((images) => api.start(what, images)).then(({ id }) => navigate(pageUrl(id)), (e: Error) => { setError(e.message); setBusy(false); });
   };
   return (
     <div className="app ux">
@@ -48,7 +51,8 @@ export function Start({ onStopped }: { onStopped: () => void }) {
                 onChange={(e) => setText(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); start(); } }}
               />
-              <button className="btn primary" disabled={!text.trim() || busy}>{busy ? 'Starting…' : 'Start'}</button>
+              <Pictures attach={attach} />
+              <div className="ux-say-end"><AttachButton attach={attach} /><button className="btn primary" disabled={!text.trim() || busy}>{busy ? 'Starting…' : 'Start'}</button></div>
             </form>
           )}
           {error && <p className="warn small" role="alert">{error}</p>}
@@ -60,6 +64,7 @@ export function Start({ onStopped }: { onStopped: () => void }) {
           )}
         </div>
       </main>
+      <DropHere attach={attach} />
     </div>
   );
 }

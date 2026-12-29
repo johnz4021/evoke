@@ -21,6 +21,7 @@ import { AgentStopped, type Agent, type Drew } from './agent';
 import { applyFix, proposeFix } from './fixes';
 import { changeLines, changeOf, edited, flowOf, isNothing, NO_CHANGE, placeIn, shownIn, withChange, type Flow, type FlowChange, type FlowEdit, type NewScreen, type Place } from './flow';
 import type { Live, LiveState } from './live';
+import { attachedTo, type Attached } from './images';
 import { applyPatch } from './maker';
 import { patchRepairPrompt } from './prompts';
 import { reanchor } from './reanchor';
@@ -50,11 +51,13 @@ export type UxEdit = {
   place?: Place & { text: string };
   /** The screens they had picked in the flow. */
   picked?: Picked[];
+  /** The pictures they attached. */
+  images?: Attached[];
   /** They pressed Go with this one, on that version of the flow. */
   go?: true;
   said: string;
   /** What they added while the agent was on it. `unheard`: it stopped before it got to it. */
-  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; place?: Place & { text: string }; picked?: Picked[]; unheard?: true }[];
+  also?: { said: string; box: string | null; name: string; on?: PointedAt; showing?: string; flow?: string; place?: Place & { text: string }; picked?: Picked[]; images?: Attached[]; unheard?: true }[];
   at: number;
   status: 'waiting' | 'working' | 'done' | 'failed' | 'undone';
   /** What the agent said. */
@@ -128,7 +131,7 @@ export type UxDeps = {
   errorText: (err: unknown, signal: AbortSignal) => string;
   /** The design pages of this project, and starting one more; returns its id. */
   flows: () => { id: string; title: string }[];
-  start: (what: string) => string;
+  start: (what: string, images?: readonly Attached[]) => string;
 };
 
 export function createUx(d: UxDeps) {
@@ -463,7 +466,7 @@ export function createUx(d: UxDeps) {
     return true;
   }
 
-  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow' | 'place' | 'picked'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}), ...(e.place ? { place: e.place.text } : {}), ...(e.picked ? { picked: e.picked } : {}) });
+  const aboutOf = (e: Pick<UxEdit, 'box' | 'name' | 'on' | 'showing' | 'flow' | 'place' | 'picked' | 'images'>): About => ({ ...(e.box ? { screen: e.name } : {}), ...(e.on ? { on: e.on } : {}), ...(e.showing ? { version: e.showing } : {}), ...(e.flow ? { flow: e.flow } : {}), ...(e.place ? { place: e.place.text } : {}), ...(e.picked ? { picked: e.picked } : {}), ...(e.images ? { images: e.images } : {}) });
   /** What the agent is asked for a message: what was said, about what, and the conversation it is part of. */
   function messagePrompt(mapId: string, edit: UxEdit, had: DrawingSet | null, undo: boolean): string {
     const stored = need(mapId);
@@ -489,6 +492,7 @@ export function createUx(d: UxDeps) {
       address: got?.ok && got.capture.source.kind === 'app' ? got.capture.source.path : null,
       earlier,
       flows: flows.map((v) => ({ name: v.name, theirs: yours.includes(v), onShow: v === on, ...(ownLook(stored, v) ? { look: true } : {}), lines: changeLines(flow, v.change), to: withChange(flow, v.change), add: v.change.add.map((s) => (v === on && s.id !== edit.box ? s : { ...s, drawing: undefined })) })), edits: d.edits, set: inLook(lookAt(stored, edit.box, edit.flow), had), drawn: (!!had || !stored.map.nodes.length) && !shown(stored), mapId, undo, untitled: !stored.map.nodes.length && !stored.meta.title,
+      images: saved(stored).edits.some((e) => e.images || e.also?.some((a) => a.images)),
       others: d.flows().filter((f) => f.id !== mapId).slice(0, 30),
       versions: [
         ...(open?.screen.drawing ? [{ name: `${edit.name}, as it is drawn`, screen: edit.box!, sketch: open.screen.drawing }] : []),
@@ -574,7 +578,7 @@ export function createUx(d: UxDeps) {
       let another = other ? { id: other.id, name: other.title } : undefined;
       if (!another && what) {
         try {
-          another = { id: d.start(what), name: what };
+          another = { id: d.start(what, edit.images), name: what };
           opened = true;
         } catch { /* its page couldn't be started: the reply stands on its own */ }
       }
@@ -634,7 +638,7 @@ export function createUx(d: UxDeps) {
     },
 
     /** Something the person says: heard by the agent at its next step when it is at work here, else a turn of its own. */
-    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; place?: unknown; picked?: unknown; go?: unknown; said?: unknown }) {
+    message(mapId: string, body: { box?: unknown; on?: unknown; showing?: unknown; flow?: unknown; place?: unknown; picked?: unknown; images?: unknown; go?: unknown; said?: unknown }) {
       const stored = need(mapId);
       const said = short(body.said, SAID_MAX);
       if (!said) throw new UxError(400, 'Say something first.');
@@ -654,7 +658,9 @@ export function createUx(d: UxDeps) {
       const ids = Array.isArray(body.picked) ? body.picked : [];
       const picked = there.screens.filter((s) => ids.includes(s.id)).map(({ id, name }) => ({ id, name }));
       if (picked.length < new Set(ids).size) throw new UxError(409, 'One of the screens this is about isn\'t in the flow any more.');
-      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}), ...(at && text ? { place: { ...at, text } } : {}), ...(picked.length ? { picked } : {}) };
+      const images = attachedTo(d.root, body.images);
+      if (!images) throw new UxError(409, 'A picture you attached isn\'t in the project any more. Attach it again.');
+      const what = { said, box, name, ...(on ? { on } : {}), ...(showing ? { showing } : {}), ...(flow ? { flow } : {}), ...(at && text ? { place: { ...at, text } } : {}), ...(picked.length ? { picked } : {}), ...(images.length ? { images } : {}) };
       const now = working === mapId ? saved(stored).edits.find((e) => e.status === 'working' && mine.has(e.id)) : undefined;
       if (now && d.pass(mapId, saidAbout(said, aboutOf(what)))) return change(mapId, (s) => ({ edits: s.edits.map((e) => (e.id === now.id ? { ...e, also: [...(e.also ?? []), what] } : e)) }));
       ask(mapId, { id: newId('ed'), kind: 'message', ...what, ...(flow && body.go === true ? { go: true as const } : {}), at: Date.now(), status: 'waiting' });

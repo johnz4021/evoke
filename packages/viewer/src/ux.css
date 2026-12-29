@@ -208,6 +208,17 @@
 .ux-say-about > span { overflow-wrap: anywhere; min-width: 0; }
 .ux-say-clear { font: inherit; font-size: 17px; line-height: 1; padding: 2px 6px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
 .ux-say-clear:hover { color: var(--ink); }
+/* Pictures to go with a message, and those one was sent with. */
+.ux-say-end { display: flex; justify-content: space-between; align-items: center; }
+.ux-attach { display: grid; place-items: center; width: 34px; height: 34px; margin-left: -6px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); cursor: pointer; }
+.ux-attach:hover { color: var(--ink); background: var(--bg); }
+.ux-pictures { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ux-pictures li { position: relative; }
+.ux-pictures img { display: block; height: 60px; min-width: 40px; max-width: 150px; object-fit: contain; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--bg); }
+.ux-turn .ux-pictures img { height: 84px; max-width: 200px; }
+.ux-pictures button { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); color: var(--ink); font: 14px/1 system-ui; cursor: pointer; }
+.ux-drop { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; pointer-events: none; background: color-mix(in srgb, var(--ai) 14%, transparent); }
+.ux-drop p { margin: 0; padding: 14px 22px; border: 1.5px dashed var(--ai); border-radius: 14px; background: var(--surface); font-weight: 500; }
 .ux-now { display: grid; gap: 6px; justify-items: start; font-size: 13.5px; }
 .ux-now > p { display: flex; align-items: center; gap: 8px; }
 @media (max-width: 900px) {

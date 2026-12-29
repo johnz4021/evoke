@@ -36,7 +36,7 @@ export type DrawingsState = {
 const FIRST = 3;
 const THEN = 4;
 /** How many drawings are kept ready to be fetched (each is a few KB). */
-const MOST_PAGES = 600;
+const MOST_PAGES = 3000;
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 /** Where a repo file is served, as it can stand inside a `url()` or an attribute. */

@@ -5,6 +5,7 @@
 import { check, parseMap, patchMap, type CheckReport, type CodeMap, type ParseResult } from '@evoke/core';
 import type { Agent, Progress } from './agent';
 import { headStart } from './hints';
+import type { Attached } from './images';
 import { evidenceRepairPrompt, flowPrompt, patchRepairPrompt, shapeRepairPrompt } from './prompts';
 import { FLOW_PATCH_SCHEMA, FLOW_SCHEMA, RawFlowPatch, WrittenFlow, type WrittenArrow, type WrittenScreen } from './schemas';
 
@@ -15,6 +16,8 @@ export type FlowOptions = {
   question: string;
   /** All of what they typed, when that is more. */
   typed?: string;
+  /** The pictures that came with it. */
+  images?: readonly Attached[];
   agent: Agent;
   model?: string;
   repairs?: number;
@@ -55,7 +58,7 @@ export async function makeFlow(o: FlowOptions): Promise<FlowMade> {
   const run = (prompt: string, resume: string | null, schema: Record<string, unknown>) =>
     o.agent({ prompt, label: `Finding the screens of "${o.question}"`, schema, cwd: o.root, resume, model: o.model, onProgress: o.onProgress, signal: o.signal });
 
-  let res = await run(flowPrompt(o.typed ?? o.question, start), null, FLOW_SCHEMA);
+  let res = await run(flowPrompt(o.typed ?? o.question, start, o.images), null, FLOW_SCHEMA);
   const besides: { title?: string; asks?: boolean } = {};
   let cost = res.cost ?? 0;
   let rounds = 1;

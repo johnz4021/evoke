@@ -129,6 +129,13 @@ npm run dev -w @evoke/viewer   # Vite on :5317, proxies /api and /ws to a server
     what each part of the output is, never when to use which, and no code sorts messages. Don't add rules for it. The
     code only sees what came back: files written give the turn an Undo and bring the flow and drawings up to date. Said
     while it works, a message goes in after its current step; unheard, it is the next turn.
+  - *Pictures they attach* (`images.ts`; `images` on a message and on starting a flow; `attach.tsx` and `use-attach.tsx`): pasted, dropped
+    anywhere on the page or picked, held by the page until the message is sent, then kept in `.evoke/images/` under a name made
+    from their bytes. The agent gets the path and opens it; a drawing shows one with `repo:` like any picture in the project.
+    Whether one is to go by or to put on a screen is in their words, and the agent's to tell: no code asks. The app gets its
+    own copy when a screen with one is built. The chat and the box on the canvas share what is attached.
+  - *No limit on how many screens* a flow or a version has: the agent draws as many as it takes, the outline first and then
+    a few drawings at a time.
   - *Versions*: the one way to draw what isn't built (`RawVersion`; `drawVersions`, `builtAs`). They come with the reply, or
     in the middle of the work through the tool `evoke_draw` (`draw` on `AgentRequest`), which is how a change is seen
     before its code is written: the agent's choice now (it was always drawn first, then built, as two requests). They

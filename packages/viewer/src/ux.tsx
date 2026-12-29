@@ -6,6 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, connect, pageUrl } from './api';
 import { asksInChat, updatedAgent } from './asking';
+import { DropHere } from './attach';
+import { useAttach } from './use-attach';
 import { NowLine } from './now-line';
 import { PermissionBar } from './permission';
 import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
@@ -208,16 +210,18 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const onSent = useCallback(() => { setOn(null); setAsking(null); }, []);
   // What was outlined for a reply makes room for what they pick.
   const onAsk = useCallback((at: Asked | null) => { if (at && 'picked' in at) setLook(null); setAsking(at); }, []);
+  const chat = asksInChat(p.agent);
+  const attach = useAttach(p.phase === 'ready' && !chat, setError);
+  const { sendWith } = attach;
   const onSay = useCallback((said: string) => {
     onSend();
-    return api.ux(mapId, 'message', { ...(asking && askedBody(asking)), flow: way?.name, said }).catch((e: Error) => { setError(e.message); throw e; });
-  }, [mapId, asking, way, onSend]);
+    return sendWith((images) => api.ux(mapId, 'message', { ...(asking && askedBody(asking)), flow: way?.name, images, said })).catch((e: Error) => { setError(e.message); throw e; });
+  }, [mapId, asking, way, onSend, sendWith]);
   const onShow = useCallback((v: Showing, built: boolean) => setOpen(v.screen, built && v.screen ? null : v), [setOpen]);
   const onWay = useCallback((f: OnFlow | null) => { setOpen(null); setWay(f); }, [setOpen]);
   // By hand: in the version on show when it is theirs, else in a new one of theirs, which then goes on show.
   const onEdit = useCallback((e: FlowEdit) => void api.ux(mapId, 'flow', { on: way?.name, ...e }).catch(fail), [mapId, way]);
 
-  const chat = asksInChat(p.agent);
   const screen = open && flow ? flow.screens.find((s) => s.id === open) ?? null : null;
   const near = useMemo(() => {
     if (!flow || !open) return { from: [], to: [] };
@@ -292,7 +296,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
             <>
               <div className="ux-flow" hidden={!!screen || !!loose}>
                 <Looks.Provider value={looks}>
-                  <FlowCanvas flow={canvas} cards={cards} size={size} drawnAt={drawnAt} still={building || chat} mute={chat} look={look} asking={asking} onAsk={onAsk} onSay={onSay} onOpen={onOpen} onEdit={onEdit} onMoved={onMoved} onAway={onAway} />
+                  <FlowCanvas flow={canvas} cards={cards} size={size} drawnAt={drawnAt} still={building || chat} mute={chat} look={look} asking={asking} onAsk={onAsk} onSay={onSay} attach={attach} onOpen={onOpen} onEdit={onEdit} onMoved={onMoved} onAway={onAway} />
                 </Looks.Provider>
                 {!flow.screens.length && <div className="empty ux-blank" role="status"><p className="muted">{working ? `${p.agent.name} is on it. What it draws appears here.` : 'Nothing is drawn here yet.'}</p></div>}
                 {ways && <Flip versions={ways} of="the flow" />}
@@ -334,11 +338,12 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
             <Chat
               mapId={mapId} ux={ux} job={p.job} agent={p.agent.name} drawnAt={drawnAt} card={size} screen={screen} on={on} showing={showing} way={way} asked={!screen && !loose && asking && flow ? { text: askedText(asking, flow), body: askedBody(asking) } : null}
               closed={chat ? `Nothing can be said on this page yet: it isn’t connected to a ${p.agent.name} chat.${p.agent.whyChat ? ` ${p.agent.whyChat}` : ''}` : null}
-              onLook={onLook} onPoint={setHint} onShow={onShow} onWay={onWay} onClear={() => setOn(null)} onSend={onSend} onSent={onSent} onError={setError}
+              attach={attach} onLook={onLook} onPoint={setHint} onShow={onShow} onWay={onWay} onClear={() => setOn(null)} onSend={onSend} onSent={onSent} onError={setError}
             />
           </aside>
         )}
       </div>
+      <DropHere attach={attach} />
     </div>
     </RealScreensContext.Provider>
   );

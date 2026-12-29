@@ -83,6 +83,12 @@ The purple links in a reply show you what it means. Here, *Hand-Built Mugs* was 
 
 ![The canvas zoomed in on the first screen, with one of its classes outlined](docs/images/point.png)
 
+### Show it a picture
+
+Paste a picture, drop it anywhere on the page, or press the picture button next to **Send**. It can be something to go by
+("make it feel like this": another app, a sketch on paper) or something to use ("this is our logo"). You can also start a
+new flow with one. PNG, JPG, GIF, WebP and SVG work, up to 10 MB each.
+
 ### Compare versions before anything is built
 
 Ask what something could be and Claude draws versions in the screen's own place. Flip between them, push back ("this
@@ -136,7 +142,7 @@ on its left and right.
   until you stop Evoke.
 - **Privacy:** the page runs on your own machine and only your machine can open it. Claude Code reads your code as it always
   does, and Evoke sends it nowhere else. Claude is told to leave secret files (`.env`, keys) alone.
-- **What it saves:** the flow and its drawings, in `.evoke/` in your project. Add it to `.gitignore` if you don't want it
+- **What it saves:** the flow, its drawings and the pictures you attach, in `.evoke/` in your project. Add it to `.gitignore` if you don't want it
   in git.
 - **Claude Code only, for now.** Codex isn't supported here yet.
 

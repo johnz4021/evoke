@@ -8,7 +8,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, readCapture, repoFont, repoImage, type CheckReport, type CodeMap } from '@evoke/core';
+import { MAX_IMAGE_BYTES, QUESTION_MAX, capturePaths, check, readCapture, repoFont, repoImage, type CheckReport, type CodeMap } from '@evoke/core';
 import { DEFAULT_IGNORE, listRepoFiles } from '@evoke/facts';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
@@ -18,6 +18,7 @@ import { createLive } from './live';
 import { emptyFlow, makeFlow, type FlowMade, type Status } from './maker';
 import { createPictures, type Pictures } from './pictures';
 import type { RealScreensOptions } from './real-screens';
+import { attachedTo, keepImage, type Attached } from './images';
 import { dropCapture } from './screens';
 import { createStore, type MapMeta, type StoredMap } from './store';
 import { treeNow, type Stood } from './takeback';
@@ -273,7 +274,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
     },
     errorText: (err, signal) => endedBy(err, signal),
     flows: () => flows(),
-    start: (what) => startFlow(what),
+    start: (what, images) => startFlow(what, { images }),
   });
   const uxTicks = new Map<string, ReturnType<typeof setInterval>>();
   const pictures = createPictures({
@@ -295,7 +296,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
   ];
   /** There is something to read here that an app could be made of, not only words and pictures. */
   const hasCode = () => listRepoFiles(root, DEFAULT_IGNORE).some((f) => !/^(\.|LICENSE)|\.(mdx?|txt|pdf|png|jpe?g|gif|svg|webp)$/i.test(f));
-  function startFlow(what: string, again?: string): string {
+  function startFlow(what: string, { images = [], again }: { images?: readonly Attached[]; /** The id of one that failed. */ again?: string } = {}): string {
     const typed = what.trim();
     if (!typed) throw new HttpError(400, 'Say what you want to work on.');
     if (typed.length > SAID_MAX) throw new HttpError(400, `That is ${typed.length} characters long. Say it in ${SAID_MAX} or fewer.`);
@@ -306,7 +307,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
     void (async () => {
       try {
         const r: Omit<FlowMade, 'report' | 'rounds'> = hasCode()
-          ? await makeFlow({ root, question: q, typed, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), signal })
+          ? await makeFlow({ root, question: q, typed, images, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), signal })
           : { map: emptyFlow(q), sessionId: null, cost: 0 };
         const now = new Date().toISOString();
         const stored: StoredMap = {
@@ -321,10 +322,10 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
         const picturing = pictures.of(stored)?.state === 'offered';
         // What they typed is the first thing said there when it asks for more than to see it, or when there is nothing
         // of it in the app to see.
-        const says = !!r.asks || q !== typed || !r.map.nodes.length;
+        const says = !!r.asks || q !== typed || !r.map.nodes.length || images.length > 0;
         const say = () => {
           if (!says || closing) return;
-          try { ux.message(id, { said: typed }); } catch { /* the page is there; they can say it again */ }
+          try { ux.message(id, { said: typed, images }); } catch { /* the page is there; they can say it again */ }
         };
         if (picturing) void pictures.run(id, r.sessionId).then(say);
         broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}), ...(says ? { more: true } : {}) });
@@ -333,7 +334,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       } catch (err) {
         endJob(id);
         const error = endedBy(err, signal);
-        failures.set(id, { question: q, error, again: () => void startFlow(typed, id) });
+        failures.set(id, { question: q, error, again: () => void startFlow(typed, { images, again: id }) });
         broadcast({ type: 'job', mapId: id, job: 'make', status: 'failed', question: q, error });
       }
     })();
@@ -390,25 +391,26 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
     res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
     res.end(JSON.stringify(body));
   };
-  const readBody = (req: http.IncomingMessage) =>
-    new Promise<Record<string, unknown>>((resolve, reject) => {
+  const readBytes = (req: http.IncomingMessage, most: number, tooLarge: string) =>
+    new Promise<Buffer>((resolve, reject) => {
       let size = 0;
       const chunks: Buffer[] = [];
       req.on('data', (c: Buffer) => {
         size += c.length;
-        if (size > MAX_BODY) reject(new HttpError(413, 'Request too large.'));
+        if (size > most) reject(new HttpError(413, tooLarge));
         else chunks.push(c);
       });
-      req.on('end', () => {
-        try {
-          const text = Buffer.concat(chunks).toString('utf8');
-          resolve(text ? (JSON.parse(text) as Record<string, unknown>) : {});
-        } catch {
-          reject(new HttpError(400, 'Request body must be JSON.'));
-        }
-      });
+      req.on('end', () => resolve(Buffer.concat(chunks)));
       req.on('error', reject);
     });
+  const readBody = async (req: http.IncomingMessage): Promise<Record<string, unknown>> => {
+    const text = (await readBytes(req, MAX_BODY, 'Request too large.')).toString('utf8');
+    try {
+      return text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      throw new HttpError(400, 'Request body must be JSON.');
+    }
+  };
   async function api(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
     const m = req.method ?? 'GET';
@@ -439,6 +441,12 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       if (!asset.ok) throw new HttpError(404, 'No such picture or font.');
       return sendFile(res, asset.path, asset.type);
     }
+    // A picture they are about to say something with: the message then names it.
+    if (parts[0] === 'images' && parts.length === 1 && m === 'POST') {
+      const file = keepImage(root, await readBytes(req, MAX_IMAGE_BYTES, `That picture is too large: ${MAX_IMAGE_BYTES / 1e6} MB at most.`));
+      if (!file) throw new HttpError(415, 'That can\'t be attached: only PNG, JPG, GIF, WebP and SVG pictures can.');
+      return json(res, 201, { file });
+    }
     if (parts[0] !== 'maps') throw new HttpError(404, 'Not found.');
     const mapId = parts[1];
     if (!mapId) {
@@ -446,7 +454,12 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
         const making = [...jobs].filter(([, j]) => j.kind === 'make').map(([id, j]) => ({ id, question: j.question }));
         return json(res, 200, { repo: path.basename(root), maps: store.list(), making, agent: page });
       }
-      if (m === 'POST') return json(res, 202, { id: startFlow(String((await readBody(req)).question ?? '')) });
+      if (m === 'POST') {
+        const body = await readBody(req);
+        const images = attachedTo(root, body.images);
+        if (!images) throw new HttpError(409, 'A picture you attached isn\'t in the project any more. Attach it again.');
+        return json(res, 202, { id: startFlow(String(body.question ?? ''), { images }) });
+      }
     }
     if (mapId && !/^[a-z0-9-]{1,80}$/.test(mapId)) throw new HttpError(404, 'No such flow.');
     if (mapId && parts.length === 2 && m === 'GET') {

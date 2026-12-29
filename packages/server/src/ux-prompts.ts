@@ -4,6 +4,7 @@ import type { CheckReport, CodeMap } from '@evoke/core';
 import type { Flow, NewScreen } from './flow';
 import { DRAWINGS_AFTER, drawingsSection, newScreensRules } from './drawing-prompts';
 import type { DrawingSet, Sketch } from './drawings';
+import { imageList, type Attached } from './images';
 import { written } from './maker';
 import { FLOW_RULES, PATCH_RULE, unconfirmedLines } from './prompts';
 
@@ -16,20 +17,24 @@ export const pointedAt = (on: PointedAt): string => {
 
 export type Picked = { id: string; name: string };
 /** What a message on the page was about. */
-export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string; /** The screens they had picked. */ picked?: readonly Picked[] };
+export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string; /** The screens they had picked. */ picked?: readonly Picked[]; /** The pictures that came with it. */ images?: readonly Attached[] };
 const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.place ? `the place ${a.place}` : '', a.picked ? a.picked.map((s) => `"${s.name}"`).join(' and ') : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
 /** Something said while the agent is at work, with what it was about. */
-export const saidAbout = (said: string, a: About): string => (aboutText(a) ? `About ${aboutText(a)}: ${said}` : said);
+export const saidAbout = (said: string, a: About): string => `${aboutText(a) ? `About ${aboutText(a)}: ` : ''}${saidWith(said, a)}`;
+const saidWith = (said: string, a: About): string => (a.images?.length ? `${said} (They attached ${imageList(a.images)}: open ${a.images.length === 1 ? 'it' : 'them'} to see.)` : said);
 
 export type Turn = About & { said: string; reply: string; changed: boolean; undone: boolean; versions: { name: string; screen?: string; flow?: boolean }[] };
 const turnLines = (t: Turn): string[] => [
-  `- They${aboutText(t) ? `, about ${aboutText(t)}` : ''}: "${t.said}"`,
+  `- They${aboutText(t) ? `, about ${aboutText(t)}` : ''}: "${saidWith(t.said, t)}"`,
   `  You: ${t.reply}${t.versions.length ? ` (You drew ${t.versions.map((v) => `"${v.name}"${v.flow ? ' of the flow' : v.screen ? ` of "${v.screen}"` : ''}`).join(', ')}.)` : ''}${t.undone ? ' (They undid the change you made to the code.)' : t.changed ? ' (You changed the code.)' : ''}`,
 ];
 
 /** What they see while the agent works, and what therefore isn't needed. */
 const WATCHING = 'They are looking at the app\'s own screens while you work: Evoke runs a private copy of the app with sample data and pictures each screen again as you save files. So don\'t start the app, take screenshots or run a browser, and don\'t commit.';
 const DRAWN = 'They are looking at drawings of the screens, not at the app running. Don\'t start the app, take screenshots or run a browser, and don\'t commit.';
+
+/** Pictures they attached: what they are for is in what they said. */
+const attachedRule = (draws: boolean, edits: boolean) => `- The pictures they attached, kept in the project. One can be something to go by (another app, a sketch on paper, a mood) or something to put on a screen (their logo, a photo); what they said tells you which.${draws ? ' A drawing shows one with `src="repo:<its path>"`.' : ''} The app doesn't read \`.evoke/\`: ${edits ? 'when you build a screen that has one on it, copy it to where the app keeps its pictures and use that copy.' : 'you can\'t copy a picture into it from here, so when you build a screen that has one on it, say where to put it.'}`;
 
 /** What goes back: the reply, and what came of it. */
 const whatToReturn = (o: { edits: boolean; drawn: boolean; versions: boolean; /** Nothing has a look yet. */ look: boolean }): string[] => [
@@ -57,6 +62,8 @@ export function chatPrompt(o: {
   others: readonly { id: string; title: string }[];
   /** What is changed can be undone on the page: the project is a git repo with a commit. */
   undo: boolean;
+  /** They attached pictures, now or earlier. */
+  images: boolean;
   /** The page has no title but what they typed. */
   untitled: boolean;
 }): string {
@@ -69,6 +76,7 @@ export function chatPrompt(o: {
     'The person is on Evoke\'s design page for this app: its screens on a canvas, and beside them this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
     '',
     `They said: "${o.said}"`,
+    ...(o.about.images?.length ? [`- They attached ${imageList(o.about.images)}. Open ${o.about.images.length === 1 ? 'it' : 'each'} before you answer.`] : []),
     ...(open ? [`- They have the screen "${open.name}" (\`${open.id}\`) open${o.address ? `, at ${o.address} in the app` : ''}.`] : o.about.version ? [] : empty && !o.flows.length ? ['- The canvas is empty.'] : ['- They are looking at the whole flow.']),
     ...(o.about.version ? [`- On show is your version "${o.about.version}".`] : []),
     ...o.flows.filter((v) => v.onShow).map((v) => `- On show is ${v.theirs ? 'their own' : 'your'} version of the flow, "${v.name}".`),
@@ -89,6 +97,7 @@ export function chatPrompt(o: {
     o.edits ? o.undo ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read and to change, as in any conversation. What you change shows on the page.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
     ...(o.undo ? [] : ['- No Undo yet, though: this folder isn\'t a git repo with a commit. Say so before you change code here, and offer to set one up.']),
     ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
+    ...(o.images ? [attachedRule(draws, o.edits)] : []),
     `- ${o.drawn ? DRAWN : WATCHING}`,
     '',
     '## What to return',

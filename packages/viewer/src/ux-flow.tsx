@@ -8,6 +8,7 @@ import { ScreenThumb, type Shot } from './screen';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
 import { AskHere } from './ask-here';
+import type { Attach } from './attach';
 import { shiftFor, viewFor, type Look } from './ux-look';
 import { layoutFlow, spotFor, type Card, type FlowLayout, type Spot } from './ux-layout';
 import { askedText, pick, type Asked } from './ux-state';
@@ -125,6 +126,8 @@ type Props = {
   asking: Asked | null;
   onAsk: (at: Asked | null) => void;
   onSay: (said: string) => Promise<unknown>;
+  /** The pictures that go with what they say. */
+  attach: Attach;
   onOpen: (id: string) => void;
   onEdit: (e: FlowEdit) => void;
   /** Where to look now: a new object each time it should go there. */
@@ -156,7 +159,7 @@ export function FlowThumb({ flow, size }: { flow: Flow; size: Card }) {
   );
 }
 
-function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, onSay, onOpen, onEdit, onMoved, onAway }: Props) {
+function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, onSay, attach, onOpen, onEdit, onMoved, onAway }: Props) {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; spot: Spot | null } | null>(null);
   const layout = useLayout(flow, size);
@@ -306,7 +309,7 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
     <ReactFlow
       ref={frame}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-      minZoom={0.1} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={!still} connectOnClick={false} elementsSelectable={false}
+      minZoom={0.02} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={!still} connectOnClick={false} elementsSelectable={false}
       onConnectStart={(e) => { pulled.current = pointer(e); frame.current?.classList.add('ux-pulling'); }}
       onConnectEnd={(e, s) => letGo(e, s.fromNode?.id)}
       // Two fingers move it, a pinch (or Ctrl or Cmd with the wheel) zooms.
@@ -337,8 +340,8 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
     />
     {band && <div className="ux-band" style={{ left: band.x, top: band.y, width: band.w, height: band.h }} />}
     {asking && !mute && ('picked' in asking
-      ? <AskHere key="picked" at={around(asking.picked)} about={askedText(asking, flow)} hint={asking.picked.length > 1 ? 'What about them?' : 'What about it?'} from={null} room={room} onSay={onSay} onClose={() => onAsk(null)} />
-      : <AskHere key={`${asking.after} ${asking.before}`} at={{ ...(layout.spots.find((p) => p.id === asking.id) ?? asking), w: 0, h: 0 }} about={askedText(asking, flow)} hint={asking.id.startsWith('way-') ? 'What happens if they go this way?' : 'What should happen here?'} from={asking.id.startsWith('way-') ? layout.boxes[asking.after!] ?? null : null} room={room} onSay={onSay} onClose={() => onAsk(null)} />)}
+      ? <AskHere key="picked" at={around(asking.picked)} about={askedText(asking, flow)} hint={asking.picked.length > 1 ? 'What about them?' : 'What about it?'} from={null} room={room} attach={attach} onSay={onSay} onClose={() => onAsk(null)} />
+      : <AskHere key={`${asking.after} ${asking.before}`} at={{ ...(layout.spots.find((p) => p.id === asking.id) ?? asking), w: 0, h: 0 }} about={askedText(asking, flow)} hint={asking.id.startsWith('way-') ? 'What happens if they go this way?' : 'What should happen here?'} from={asking.id.startsWith('way-') ? layout.boxes[asking.after!] ?? null : null} room={room} attach={attach} onSay={onSay} onClose={() => onAsk(null)} />)}
     {count > 0 && <button className="pill-btn ux-whole" onClick={() => { been.current = whole; onMoved(); show(!whole); }}>{whole ? 'Zoom to the start' : 'See all'}</button>}
     </>
   );

@@ -11,7 +11,7 @@ The [README](../README.md) covers installing and using it. This page is the rest
    words. The drawings are shown in a frame that can't run anything or load anything from the internet. Evoke looks up the
    words on them in your code, and a drawing lists the ones it can't find.
 3. **Talking.** What you say goes to the Claude Code session that opened the page, with the screen you had open, what you
-   clicked and which version you were looking at. Claude decides whether to answer, draw or change the code. No rules
+   clicked, which version you were looking at and any pictures you attached. Claude decides whether to answer, draw or change the code. No rules
    here decide that for it.
 4. **Keeping up.** When code is changed, the drawings that look different are made again. When the code of a screen was changed
    somewhere else, its drawing says it is out of date and can be drawn again.

@@ -2,6 +2,7 @@
 // checker couldn't confirm. What it is told in the conversation on a flow's page is in ux-prompts.ts, and for drawing
 // screens in drawing-prompts.ts.
 import type { CheckReport } from '@evoke/core';
+import { imageList, type Attached } from './images';
 
 /** What a screen and an arrow are, wherever the agent writes them: a new flow, and one brought up to the code. */
 export const FLOW_RULES = [
@@ -13,14 +14,15 @@ export const FLOW_RULES = [
 ];
 
 /** Finds the screens of what they want to work on. `typed` is all of what they typed. */
-export const flowPrompt = (typed: string, headStart: string): string => [
+export const flowPrompt = (typed: string, headStart: string, images: readonly Attached[] = []): string => [
   'Someone is about to work on the design of this app. Show them the part they mean as a flow: its screens, in the order people go through them. Explore the code with Read, Grep and Glob, then return the flow as JSON. You can\'t edit anything.',
   '',
   '## What they want to work on',
   typed,
+  ...(images.length ? ['', `They attached ${imageList(images)}. Open ${images.length === 1 ? 'it' : 'them'} if that helps to tell which part they mean; what to do with ${images.length === 1 ? 'it' : 'them'} comes after this.`] : []),
   '',
   '## The flow',
-  '- Include every screen on the way, up to about 10, and the few states that matter for the design. Leave out screens that aren\'t part of what they asked for.',
+  '- Include every screen on the way, however many that is, and the few states that matter for the design. Leave out screens that aren\'t part of what they asked for.',
   ...FLOW_RULES,
   '- They may have asked for something the app doesn\'t have. If none of its screens are there yet, return `screens` and `arrows` empty: it is drawn as something new next. Don\'t put other screens in their place.',
   '- Evoke shows the screens themselves; you are asked to draw them after this.',

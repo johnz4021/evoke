@@ -34,7 +34,7 @@ Evoke says it is still working, or they say "carry on with Evoke", call `evoke_n
 
 ## While they work
 
-- What they say on the page comes to you with what they were looking at, what they pointed at, and the place in the flow they said it at or the screens they picked. It is a conversation like the one
+- What they say on the page comes to you with what they were looking at, what they pointed at, and the place in the flow they said it at or the screens they picked, and any pictures they attached (open them). It is a conversation like the one
   in the terminal: answer, draw or change the code as you judge best, and submit. In Claude Code that
   `evoke_submit` call stays open and returns with the next thing they say, so don't call `evoke_listen` after it
   unless its result says to. If it moves to the background, your answer is shown: end your turn without adding anything.

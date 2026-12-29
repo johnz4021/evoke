@@ -799,6 +799,19 @@ describe('a new flow', () => {
     expect(asked[0]!.prompt).toContain(idea);
   });
 
+  it('can have as many screens as it takes', async () => {
+    const at = mkdtempSync(join(tmpdir(), 'evoke-new-'));
+    copies.push(at);
+    const ids = Array.from({ length: 30 }, (_, i) => `s${i}`);
+    const agent: Agent = async () => ({ output: { concept: 'All of it.', versions: [{ name: 'The app', flow: { look: { frame: 'phone', css: '.p{padding:60px 20px}' }, arrows: ids.slice(1).map((to, i) => ({ from: ids[i], to, label: 'goes on' })), screens: ids.map((id) => ({ id, name: `Screen ${id}`, about: 'One of many', html: `<div class="p"><h1>${id}</h1></div>` })) } }] }, sessionId: 's', cost: 0 });
+    server = await startServer({ root: at, agent, agentEdits: true });
+    const id = await start('A whole app', at);
+    const m = await until(id, answered);
+    expect(m.ux.edits[0].flows[0].flow.screens).toHaveLength(30);
+    expect(Object.keys(m.ux.edits[0].flows[0].sketches)).toHaveLength(30);
+    expect(await html(m.ux.edits[0].flows[0].sketches.s0)).toContain('<h1>s0</h1>');
+  });
+
   it('is started from another one\'s conversation, and both are in the list', async () => {
     const id = await start('booking a class');
     await until(id, still);
@@ -808,5 +821,57 @@ describe('a new flow', () => {
     await until(another.id, answered);
     expect((await get(id)).ux.edits[0].another).toEqual({ id: another.id, name: 'Inviting a friend' });
     expect((await call('GET', '/api/maps')).body.maps.map((x: any) => [x.title, x.ux])).toEqual(expect.arrayContaining([['Booking a class', true], ['Inviting a friend', true]]));
+  });
+});
+
+describe('pictures they attach', () => {
+  const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+  const attach = async (bytes: Buffer, token = server!.token) => {
+    const r = await fetch(`${server!.url}/api/images`, { method: 'POST', headers: { 'x-evoke-token': token }, body: new Uint8Array(bytes) });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+
+  it('are kept in the project, shown with what was said, and Claude is told where they are', async () => {
+    const id = await design();
+    const { status, body } = await attach(PNG);
+    expect(status).toBe(201);
+    expect(readFileSync(join(root, body.file))).toEqual(PNG);
+    await ux(id, 'message', { said: 'what do you think of this?', images: [{ file: body.file, name: 'paper `sketch`.png' }] });
+    const m = await until(id, (x) => x.ux.edits.at(-1)?.status === 'done');
+    expect(m.ux.edits.at(-1).images).toEqual([{ file: body.file, name: 'paper sketch.png' }]);
+    // Attaching isn't changing the code.
+    expect(m.ux.edits.at(-1).files).toEqual([]);
+    const shown = await fetch(`${server!.url}/api/repo-asset?file=${encodeURIComponent(body.file)}&t=${server!.token}`);
+    expect(shown.headers.get('content-type')).toBe('image/png');
+    const prompt = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(prompt).toContain(`They attached \`${body.file}\` ("paper sketch.png")`);
+    expect(prompt).toContain('src="repo:');
+    // Later it can still be told which one was meant; before any were attached, nothing is said about them.
+    await ux(id, 'message', { said: 'and now?' });
+    await until(id, (x) => x.ux.edits.length === 2 && x.ux.edits[1].status === 'done');
+    const next = asked.filter((r) => r.schema === DESIGN_REPORT_SCHEMA).at(-1)!.prompt;
+    expect(next).toContain(`what do you think of this? (They attached \`${body.file}\``);
+    expect(next).not.toContain('before you answer');
+  });
+
+  it('can start a flow, and are said with its first message', async () => {
+    server = await startServer({ root, agent: bookingAgent(root, { asked }), agentEdits: true, screenTools: { ...tools(taken), find: () => ({ ok: false, reason: 'not a web app' }) } as Tools, live: { every: 20, notice: 0 } });
+    const { body } = await attach(PNG);
+    const { body: made } = await call('POST', '/api/maps', { question: 'Booking a class', images: [{ file: body.file, name: 'image.png' }] });
+    const m = await until(made.id, (x) => x.ux?.edits.at(-1)?.status === 'done');
+    expect(m.ux.edits).toMatchObject([{ said: 'Booking a class', images: [{ file: body.file }] }]);
+    expect(asked.find((r) => r.schema === FLOW_SCHEMA)!.prompt).toContain(`They attached \`${body.file}\`.`);
+  });
+
+  it('are only pictures, only from here, and only with the token', async () => {
+    const id = await design();
+    expect((await attach(Buffer.from('<html><script>1</script><svg></svg>'))).status).toBe(415);
+    expect((await attach(PNG, 'x'.repeat(server!.token.length))).status).toBe(401);
+    expect((await attach(Buffer.concat([PNG, Buffer.alloc(10_000_000)]))).status).toBe(413);
+    expect((await attach(Buffer.from('<?xml version="1.0"?>\n<!-- a logo -->\n<svg xmlns="http://www.w3.org/2000/svg"></svg>'))).body.file).toMatch(/\.svg$/);
+    for (const file of ['src/main.jsx', '.env', '.evoke/images/../../.env', '.evoke/images/0123456789abcdef.png']) {
+      expect((await ux(id, 'message', { said: 'look', images: [{ file, name: 'x' }] })).status).toBe(409);
+    }
+    expect((await get(id)).ux.edits).toEqual([]);
   });
 });

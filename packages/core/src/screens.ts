@@ -12,7 +12,7 @@ export const SCREENS_DIR = '.evoke/screens';
 export const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.svg': 'image/svg+xml',
 };
-export const MAX_IMAGE_BYTES = 5_000_000;
+export const MAX_IMAGE_BYTES = 10_000_000;
 const CAPTURE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Something visible on a captured screen: its text and where it is, in CSS pixels of the capture. */

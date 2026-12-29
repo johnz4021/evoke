@@ -4,6 +4,8 @@
 // What was on show and what they clicked goes along with a message, and shows over the box before it is sent.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, pageUrl, type JobInfo } from './api';
+import { AttachButton, Pictures, type Attach } from './attach';
+import { SentPictures } from './use-attach';
 import { Drawn } from './drawn';
 import { followTarget, latestBelow } from './follow';
 import { FlowRefs } from './flow-ref';
@@ -53,10 +55,12 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
     <li className={`ux-turn ux-turn-${e.status}`}>
       <AboutLine about={e} known={known} onLook={onLook} />
       <p className="ux-said">{e.said}</p>
+      <SentPictures images={e.images} />
       {e.also?.map((a, i) => (
         <div key={i} className="ux-also">
           <AboutLine about={a} known={known} onLook={onLook} />
           <p className="ux-said">{a.said}</p>
+          <SentPictures images={a.images} />
           {a.unheard && <p className="muted small">{agent} stopped before it got to this.</p>}
         </div>
       ))}
@@ -107,7 +111,7 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
   );
 }
 
-export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing, way, asked, closed, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
+export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing, way, asked, closed, attach, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
   mapId: string; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card;
   /** The screen that is open. */
   screen: { id: string; name: string } | null;
@@ -120,6 +124,8 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
   asked: { text: string; body: Record<string, unknown> } | null;
   /** Why nothing can be said here, when that is so. */
   closed: string | null;
+  /** The pictures that go with what they say. */
+  attach: Attach;
   /** Go to what a link names; and light it while the link is pointed at. */
   onLook: (at: Look, ...more: Look[]) => void;
   onPoint: (at: Look | null) => void;
@@ -159,7 +165,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
     if (!said || sending) return;
     setSending(true);
     onSend();
-    api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, flow: way?.name, ...asked?.body, said })
+    attach.sendWith((images) => api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, flow: way?.name, ...asked?.body, images, said }))
       .then(() => { setText(''); if (box.current) box.current.style.height = 'auto'; onSent(); }, (e: Error) => onError(e.message))
       .finally(() => setSending(false));
   };
@@ -194,7 +200,8 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
             onChange={(e) => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(e.target.scrollHeight + 2, 200)}px`; }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
           />
-          <button className="btn primary" disabled={!text.trim() || sending}>Send</button>
+          <Pictures attach={attach} />
+          <div className="ux-say-end"><AttachButton attach={attach} /><button className="btn primary" disabled={!text.trim() || sending}>Send</button></div>
         </form>
       )}
     </section>

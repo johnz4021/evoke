@@ -1,5 +1,5 @@
 // Talking to the local Evoke server. The token comes from the link Evoke printed (`?t=…`) and goes on every call.
-import type { Asking, CheckReport, CodeMap, Failure, MapMeta, Now, PageAgent, Pictures, Said, ServerEvent, UxState } from './types';
+import type { Asking, Attached, CheckReport, CodeMap, Failure, MapMeta, Now, PageAgent, Pictures, Said, ServerEvent, UxState } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
@@ -21,6 +21,9 @@ export const screenUrl = (capture: string) => `/api/screens/${encodeURIComponent
 /** Where a drawing of a screen is served, for a frame (drawn.tsx). */
 export const drawingUrl = (v: string) => `/api/drawings/${encodeURIComponent(v)}?t=${encodeURIComponent(token)}`;
 
+/** Where a picture they attached is served, like any picture in the project. */
+export const imageUrl = (file: string) => `/api/repo-asset?file=${encodeURIComponent(file)}&t=${encodeURIComponent(token)}`;
+
 export class ApiError extends Error {
   constructor(message: string, readonly problems: string[] = []) {
     super(message);
@@ -30,8 +33,8 @@ export class ApiError extends Error {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { 'x-evoke-token': token, 'content-type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: { 'x-evoke-token': token, 'content-type': body instanceof Blob ? 'application/octet-stream' : 'application/json' },
+    body: body === undefined || body instanceof Blob ? body : JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; problems?: string[] };
   if (!res.ok) throw new ApiError(data.error ?? `Request failed (${res.status})`, data.problems ?? []);
@@ -77,7 +80,9 @@ export const api = {
   list: () => call<{ repo: string; maps: MapMeta[]; making: { id: string; question: string }[]; agent?: PageAgent }>('GET', '/api/maps'),
   get: (id: string) => call<FlowPayload>('GET', at(id)),
   /** Starts a flow for what they want to work on. */
-  start: (question: string) => call<{ id: string }>('POST', '/api/maps', { question }),
+  start: (question: string, images: readonly Attached[]) => call<{ id: string }>('POST', '/api/maps', { question, images }),
+  /** Keeps a picture in the project, to say something with. */
+  image: (picture: Blob) => call<{ file: string }>('POST', '/api/images', picture),
   /** Do something on a flow's page; what comes of it arrives as a `ux` event. */
   ux: (id: string, what: 'message' | 'take' | 'undo' | 'drop' | 'flow' | 'describe' | 'discard' | 'focus', body: Record<string, unknown> = {}) =>
     call<{ ok: true }>('POST', `${at(id)}/ux/${what}`, body),
