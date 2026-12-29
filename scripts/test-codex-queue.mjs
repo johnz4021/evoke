@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -87,7 +87,7 @@ try {
   await rpc('initialize', { clientInfo: { name: 'illuminate_test', version: '1' }, capabilities: { experimentalApi: true } });
   send({ method: 'initialized' });
   const { thread } = await rpc('thread/start', { cwd: repo });
-  await rpc('turn/start', { threadId: thread.id, input: [{ type: 'text', text: 'Initialize this map session.' }] });
+  await rpc('turn/start', { threadId: thread.id, input: [{ type: 'text', text: 'Initialize this session.' }] });
   await until(() => completed === 1, 'initial turn');
   async function tool(name, args) {
     const result = await rpc('mcpServer/tool/call', { threadId: thread.id, server: 'illuminate', tool: name, arguments: args });
@@ -96,24 +96,29 @@ try {
     return text;
   }
   const submit = (work, output) => tool('illuminate_submit', { request_id: work.match(/illuminate request (r\d+)/)[1], output });
-  const first = await tool('illuminate_map', { repo, thread_id: thread.id, question: 'What happens when a patient converts?' });
+  const first = await tool('illuminate_ux', { repo, thread_id: thread.id, what: 'the patient page' });
   const page = new URL(first.match(/http:\/\/127[^\s]+/)[0]);
   const api = new URL('/api/maps/' + page.pathname.split('/').pop(), page);
   const headers = { 'x-illuminate-token': page.searchParams.get('t'), 'content-type': 'application/json' };
-  const readMap = async () => (await fetch(api, { headers })).json();
-  await submit(first, JSON.parse(await readFile(path.join(fixtures, 'care-app.map.json'), 'utf8')));
-  assert.equal((await readMap()).agent.asks, 'page');
-  const question = 'Why is this step here?';
-  assert.equal((await fetch(api + '/ask', {
-    method: 'POST', headers, body: JSON.stringify({ question, selection: { nodes: ['s4'] } }),
+  const readFlow = async () => (await fetch(api, { headers })).json();
+  let next = await submit(first, {
+    title: 'Patient page', arrows: [],
+    screens: [{ id: 'patient', name: 'Patient page', about: 'Who the patient is.', evidence: [{ file: 'src/ui/PatientPage.tsx', line: 10, text: '<h1>Patient</h1>' }] }],
+  });
+  next = await submit(next, { look: { frame: 'browser', css: '.p{padding:20px}' }, screens: [{ screen: 'patient', files: ['src/ui/PatientPage.tsx'], html: '<div class="p"><h1>Patient</h1></div>' }] });
+  assert.ok(!/illuminate request r/.test(next), next);
+  assert.equal((await readFlow()).agent.asks, 'page');
+  const said = 'Why is this screen here?';
+  assert.equal((await fetch(api + '/ux/message', {
+    method: 'POST', headers, body: JSON.stringify({ said, box: 'patient' }),
   })).status, 202);
-  await until(() => completed === 2 && ticket, 'queued map turn');
+  await until(() => completed === 2 && ticket, 'queued turn');
   const work = await tool('illuminate_next', { ticket });
-  assert.ok(work.includes(question));
-  await submit(work, { route: 'answer', concept: 'A conversion event is emitted.', refs: ['s4'] });
-  assert.deepEqual((await readMap()).answers.at(-1).selection.nodes, ['s4']);
+  assert.ok(work.includes(said));
+  await submit(work, { concept: 'It is where staff start.' });
+  assert.equal((await readFlow()).ux.edits.at(-1).reply, 'It is where staff start.');
   assert.match(await tool('illuminate_next', { ticket }), /already been handled/);
-  console.log('Passed: queued page question reached its Codex thread and Illuminate saved the checked answer.');
+  console.log('Passed: what was said on the page reached its Codex thread, and the page has the reply.');
 } finally {
   lines?.close();
   if (server && server.exitCode === null && server.signalCode === null) {

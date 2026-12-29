@@ -1,10 +1,9 @@
-// Fixing from the map. Claude proposes; this module validates the proposal, and after the person approves it writes
-// exactly the reviewed change: only if the files haven't changed since, never to secrets or outside the repo, with
-// the originals kept for undo. Then the map gets the new connection and drops the gap it closed.
+// A change to the code where the agent can't edit files itself: it writes the change down, this module checks it, and
+// writes exactly that: only if the files haven't changed since, never to secrets or outside the project.
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createRepoReader, freshId, isSafeRelativePath, isSecretPath, parseMap, removeAbsences, type CodeMap } from '@illuminate/core';
+import { createRepoReader, isSafeRelativePath, isSecretPath } from '@illuminate/core';
 import { hasUncommittedChanges } from './git';
 import type { RawFix } from './schemas';
 
@@ -14,7 +13,6 @@ export type FixProposal = {
   summary: string;
   edits: RawFix['edits'];
   creates: RawFix['creates'];
-  connects: NonNullable<RawFix['connects']> | null;
   files: FixFile[];
   /** A readable before/after of every change, for the person approving it. */
   diff: string;
@@ -36,7 +34,7 @@ function allowed(file: string): string | null {
   return null;
 }
 
-export function proposeFix(root: string, map: CodeMap, raw: RawFix): { ok: true; proposal: FixProposal } | Problems {
+export function proposeFix(root: string, raw: RawFix): { ok: true; proposal: FixProposal } | Problems {
   const repo = createRepoReader(root);
   const problems: string[] = [];
   const after = new Map<string, string>();
@@ -68,14 +66,6 @@ export function proposeFix(root: string, map: CodeMap, raw: RawFix): { ok: true;
     diff.push(`${c.file} · new file`, ...c.content.replace(/\n$/, '').split('\n').map((l) => `+ ${l}`), '');
   }
 
-  const connects = raw.connects ?? null;
-  if (connects) {
-    const ids = new Set(map.nodes.map((n) => n.id));
-    if (!ids.has(connects.from) || !ids.has(connects.to)) problems.push(`the new connection must join two boxes on the map (${connects.from} → ${connects.to})`);
-    if (!(after.get(connects.evidenceFile) ?? '').includes(connects.evidenceText)) {
-      problems.push(`the new connection's evidence ("${connects.evidenceText}") isn't in the changed ${connects.evidenceFile}`);
-    }
-  }
   if (problems.length) return { ok: false, problems };
 
   const files: FixFile[] = [...after.keys()].map((file) => ({
@@ -89,14 +79,13 @@ export function proposeFix(root: string, map: CodeMap, raw: RawFix): { ok: true;
     summary: raw.summary,
     edits: raw.edits,
     creates: raw.creates,
-    connects,
     files,
     diff: diff.join('\n').trimEnd(),
   };
   return { ok: true, proposal };
 }
 
-/** Writes the approved change. Refuses if any file changed since the proposal (someone, or your agent, edited it). */
+/** Writes the change. Refuses if any file changed since the proposal (someone, or your agent, edited it). */
 export function applyFix(root: string, proposal: FixProposal): { ok: true; applied: AppliedFix } | Problems {
   const problems: string[] = [];
   const contents = new Map<string, string>();
@@ -132,40 +121,4 @@ export function applyFix(root: string, proposal: FixProposal): { ok: true; appli
     written.push({ file, hash: sha(text) });
   }
   return { ok: true, applied: { proposal, originals, written } };
-}
-
-/** Puts the files back, unless they were changed again after the fix (then undoing would lose that work). */
-export function undoFix(root: string, applied: AppliedFix): { ok: true } | Problems {
-  const problems: string[] = [];
-  for (const w of applied.written) {
-    const abs = path.join(root, w.file);
-    const text = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
-    if (text === null || sha(text) !== w.hash) problems.push(`${w.file} changed after the fix; undo it by hand`);
-  }
-  if (problems.length) return { ok: false, problems };
-  for (const o of applied.originals) {
-    const abs = path.join(root, o.file);
-    if (o.content === null) fs.rmSync(abs, { force: true });
-    else fs.writeFileSync(abs, o.content);
-  }
-  return { ok: true };
-}
-
-/** After a fix lands: draw its new connection (evidence located in the new code), and drop the gap it closed. */
-export function connectAfterFix(root: string, map: CodeMap, proposal: FixProposal): { map: CodeMap; edgeId: string | null; closed: string[] } {
-  const c = proposal.connects;
-  if (!c) return { map, edgeId: null, closed: [] };
-  const text = createRepoReader(root).text(c.evidenceFile) ?? '';
-  const index = text.indexOf(c.evidenceText);
-  if (index < 0) return { map, edgeId: null, closed: [] };
-  const id = freshId(map, 'fx');
-  const parsed = parseMap({
-    ...map,
-    edges: [...map.edges, { id, from: c.from, to: c.to, kind: 'then', label: c.label, evidence: [{ file: c.evidenceFile, line: lineOf(text, index), text: c.evidenceText }] }],
-  });
-  if (!parsed.ok) return { map, edgeId: null, closed: [] };
-  const closed = parsed.map.absences
-    .filter((a) => a.between && ((a.between.from === c.from && a.between.to === c.to) || (a.between.from === c.to && a.between.to === c.from)))
-    .map((a) => a.id);
-  return { map: removeAbsences(parsed.map, closed), edgeId: id, closed };
 }

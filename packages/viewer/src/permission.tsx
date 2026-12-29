@@ -1,6 +1,6 @@
-// The agent can't go on until the person allows something (a command, an edit), which it asks in its terminal. The map
-// asks too, over the canvas so it shows whether or not the conversation is open. The first answer wins, here or there;
-// an agent that holds its own prompt back for the map (`handTo`) can be told to ask there instead. What it wants them to
+// The agent can't go on until the person allows something (a command, an edit), which it asks in its terminal. The page
+// asks too, over the canvas so it shows whatever they are looking at. The first answer wins, here or there;
+// an agent that holds its own prompt back for the page (`handTo`) can be told to ask there instead. What it wants them to
 // decide comes the same way, with its choices as buttons and room for their own answer.
 import { useEffect, useState } from 'react';
 import { api } from './api';

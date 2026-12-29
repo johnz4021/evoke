@@ -3,9 +3,8 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { Agent } from '../src/agent';
 import { STOPPED_CLOSE_CODE, startServer, type IlluminateServer, type ServerOptions } from '../src/server';
-import { CARE_MAP, cleanup, copyCareApp, waitFor } from './helpers';
+import { careAgent, cleanup, copyCareApp, waitFor } from './helpers';
 
 const servers: IlluminateServer[] = [];
 afterEach(async () => {
@@ -13,15 +12,11 @@ afterEach(async () => {
   cleanup();
 });
 
-/** A Claude stand-in that returns the care-app map only when `release()` is called. */
+/** A Claude stand-in that does nothing until `release()` is called. */
 function heldAgent() {
   let release = () => {};
-  const held = new Promise<void>((r) => (release = r));
-  const agent: Agent = async () => {
-    await held;
-    return { output: CARE_MAP, sessionId: 'held', cost: 0 };
-  };
-  return { agent, release: () => release() };
+  const hold = new Promise<void>((r) => (release = r));
+  return { agent: careAgent({ hold }), release: () => release() };
 }
 
 async function start(o: Partial<ServerOptions> = {}) {
@@ -70,13 +65,13 @@ describe('stopping illuminate', () => {
   it('never stops while Claude is working, even with no tab open', async () => {
     const { agent, release } = heldAgent();
     const { server, root, stops } = await start({ agent, autoStop: { afterLastTabMs: 20, beforeFirstTabMs: 20 } });
-    const id = server.startMap('What happens when a patient converts?');
+    const id = server.startFlow('looking after a patient');
     await sleep(150);
     expect(stops).toEqual([]);
     release();
     await waitFor(() => stops.length > 0);
     expect(stops).toEqual(['idle']);
-    expect(existsSync(join(root, `.illuminate/maps/${id}.json`))).toBe(true); // the map was saved before stopping
+    expect(existsSync(join(root, `.illuminate/maps/${id}.json`))).toBe(true); // the flow was saved before stopping
   });
 
   it('does nothing on its own without autoStop', async () => {
@@ -92,7 +87,7 @@ describe('stopping illuminate', () => {
   it('stops from the page, refusing while Claude works, and tells open tabs it stopped', async () => {
     const { agent, release } = heldAgent();
     const { server, stops } = await start({ agent });
-    server.startMap('What happens when a patient converts?');
+    server.startFlow('looking after a patient');
     const busy = await stopRequest(server);
     expect(busy.status).toBe(409);
     expect(((await busy.json()) as { error: string }).error).toMatch(/still working/);

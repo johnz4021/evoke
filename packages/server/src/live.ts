@@ -1,8 +1,8 @@
-// Keeping the pictures of an app's screens up to date by themselves, while a page made for design work (ux.ts) is open.
+// Keeping the pictures of an app's screens up to date by themselves, while a flow's page (ux.ts) is open.
 // The private copy of the app (app-run.ts) stays running with its sample data, and the project's files are looked over
 // every second or so: what was written, by the agent, in an editor or by git, is brought into the copy, and each screen
 // is opened again and pictured. No model is asked: the way to each screen and its sample data were written once, when
-// the screens were first pictured, and are kept beside the map. Only when a screen can't be reached any more, because
+// the screens were first pictured, and are kept beside the flow. Only when a screen can't be reached any more, because
 // the change moved it or it asks for something new, is the agent asked to bring that up to date (`mend`).
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -55,7 +55,7 @@ export function createLive(o: {
   agentName: () => string;
   store: { get(id: string): StoredMap | null; save(m: StoredMap): void };
   publish: (m: StoredMap) => void;
-  /** Something about a map's live screens changed. */
+  /** Something about a flow's live screens changed. */
   tell: (mapId: string) => void;
   /** Whether the code is being changed right now: a screen that breaks meanwhile may only be half done. */
   changing: () => boolean;
@@ -126,7 +126,7 @@ export function createLive(o: {
   };
 
   /** The screens of a map that can be pictured again: on the map, and with a way to reach them. */
-  const reachable = (map: CodeMap, plan: AppPlan) => plan.screens.filter((s) => map.nodes.some((n) => n.id === s.box && !n.proposed && !n.removed)).map((s) => s.box);
+  const reachable = (map: CodeMap, plan: AppPlan) => plan.screens.filter((s) => map.nodes.some((n) => n.id === s.box)).map((s) => s.box);
   /** All of them, the one being looked at first, then those whose own code was written. */
   function markAll(mapId: string, at: OnShow, written: readonly string[]) {
     const map = o.store.get(mapId)?.map;

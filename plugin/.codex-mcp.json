@@ -9,10 +9,7 @@
         "--via",
         "plugin"
       ],
-      "tool_timeout_sec": 330,
-      "env": {
-        "ILLUMINATE_NO_UPDATE_CHECK": "1"
-      }
+      "tool_timeout_sec": 330
     }
   }
 }

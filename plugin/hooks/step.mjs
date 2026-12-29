@@ -1,6 +1,6 @@
 // Runs as Claude Code or Codex takes steps, and when a turn ends (finished, interrupted, or cut off by an error). In a
 // session that uses illuminate, it passes that to illuminate on this machine, and gives the agent what comes back:
-// something the person said on the map meanwhile, or that they pressed Stop (hosts/steps.ts). It passes on which tools
+// something the person said on the page meanwhile, or that they pressed Stop (hosts/steps.ts). It passes on which tools
 // ran, what a command or helper is for (in the agent's words, else the command), and the latest thing the agent wrote,
 // read from the end of its conversation file; nothing else. In any other session it does nothing.
 import { closeSync, fstatSync, openSync, readFileSync, readSync, rmSync } from 'node:fs';
@@ -19,7 +19,7 @@ function whatOf(name, input) {
 /**
  * The agent's latest words about its work, from the end of its conversation file (Claude Code: an `assistant` entry's
  * text; Codex: an assistant `message`). Not a line that leads straight into one of illuminate's own tools ("I'll pick up
- * the request from the map"): that is about illuminate, not the work. Nothing from before the person's latest message.
+ * the request from the page"): that is about illuminate, not the work. Nothing from before the person's latest message.
  * Neither agent promises the file's format, so anything unexpected just means no words.
  */
 function wordsOf(file) {

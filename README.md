@@ -49,8 +49,8 @@ claude
 
 A page opens and asks what you want to work on. You can also say it straight away: `/illuminate:ux signing up`.
 
-> **Already have the original [illuminate](https://github.com/johnz4021/illuminate)?** Remove it first, since both plugins have
-> the same name: `claude plugin uninstall illuminate@illuminate`. This one makes its maps too.
+> **Already have the original [illuminate](https://github.com/johnz4021/illuminate)?** That is another project, and for now
+> both plugins have the same name, so remove it first: `claude plugin uninstall illuminate@illuminate`.
 
 Would you rather have Claude do it? Paste this into Claude Code:
 
@@ -152,7 +152,5 @@ Then do steps 2 and 3 of [Install](#install) again (the link in step 2 changes w
 ## More
 
 - [How it works, and running it from a checkout](docs/details.md)
-- [illuminate](https://github.com/johnz4021/illuminate), the project this grew out of: checked maps of how your code works. They
-  are in here as well: `/illuminate:illuminate what happens when a user signs up?`
 
 MIT licensed.

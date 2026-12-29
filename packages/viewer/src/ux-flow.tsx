@@ -4,14 +4,14 @@
 // on the server), shown like the agent's own: what is new dashed, what is gone still there but faint.
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
-import { ScreenThumb } from './screen';
+import { ScreenThumb, type Shot } from './screen';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
 import { AskHere } from './ask-here';
 import { shiftFor, viewFor, type Look } from './ux-look';
 import { layoutFlow, spotFor, type Card, type FlowLayout, type Spot } from './ux-layout';
 import { askedText, pick, type Asked } from './ux-state';
-import type { DrawingsState, Flow, FlowScreen, ScreenShow } from './types';
+import type { DrawingsState, Flow, FlowScreen } from './types';
 
 /** One thing changed in the flow by hand. */
 export type FlowEdit = { do: 'move'; screen: string; after: string | null; before: string | null } | { do: 'remove' | 'restore'; screen: string } | { do: 'connect' | 'disconnect'; from: string; to: string };
@@ -21,7 +21,7 @@ const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean)
 /** What a screen's card needs to say, besides the screen itself. */
 export type CardState = {
   /** Its picture, where the running app is shown. */
-  show: ScreenShow | null;
+  show: Shot | null;
   /** Its drawing, by name. */
   drawn: string | null;
   /** Why there is neither. */

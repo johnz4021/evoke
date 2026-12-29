@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-// Stopping ends illuminate for every tab, and Undo for applied fixes with it, so the button asks first. The question
+// Stopping ends illuminate for every tab, so the button asks first. The question
 // goes away by itself if it isn't answered, or on Escape.
 const ASK_FOR_MS = 8000;
 
@@ -20,7 +20,7 @@ export function StopButton({ busy, agentName = 'Claude', onStopped, onError }: {
   if (asking && !busy) {
     return (
       <span className="stop-ask" role="group" aria-label="Stop illuminate?">
-        <span className="stop-ask-text">Stop illuminate? Maps stay saved.</span>
+        <span className="stop-ask-text">Stop illuminate? Your flows stay saved.</span>
         <button className="pill-btn stop-yes" autoFocus onClick={() => { setAsking(false); api.stop().then(onStopped, (e: Error) => onError(e.message)); }}>
           Stop
         </button>
@@ -33,7 +33,7 @@ export function StopButton({ busy, agentName = 'Claude', onStopped, onError }: {
     <button
       className="pill-btn"
       disabled={busy}
-      title={busy ? `${agentName} is still working` : 'Maps stay saved. Undo for applied fixes ends.'}
+      title={busy ? `${agentName} is still working` : 'Your flows stay saved.'}
       onClick={() => setAsking(true)}
     >
       Stop illuminate
@@ -47,7 +47,7 @@ export function Stopped() {
       <h1>illuminate has stopped</h1>
       <p className="muted lede">You can close this tab.</p>
       <p className="muted lede">
-        Maps are saved in <code>.illuminate/maps</code>. Run <code>illume open</code> in the repo to see them again.
+        Your flows are saved with the project. Open illuminate there again to carry on.
       </p>
     </main>
   );

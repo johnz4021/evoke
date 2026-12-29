@@ -25,7 +25,7 @@ export function FlowMenu({ mapId, title }: { mapId: string; title: string }) {
       {open && (
         <nav className="ux-menu-list" aria-label="Your flows">
           <span className="ux-menu-on" aria-current="page">{title}</span>
-          {others.map((f) => <a key={f.id} href={pageUrl(f.id, true)}>{f.title}{f.making && <em className="muted small"> being drawn</em>}</a>)}
+          {others.map((f) => <a key={f.id} href={pageUrl(f.id)}>{f.title}{f.making && <em className="muted small"> being drawn</em>}</a>)}
           <a className="ux-menu-new" href={pageUrl()}>+ New flow</a>
         </nav>
       )}

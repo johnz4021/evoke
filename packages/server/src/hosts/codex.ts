@@ -1,31 +1,29 @@
 // illuminate in Codex. Codex starts the same MCP server as Claude Code (it names itself "codex-mcp-client" in the
 // initialize request; host.ts), and here it works differently:
-// - the map opens in the default browser. A chat that passed its id (`thread_id`, or the desktop app's
-//   `_meta.threadId`) is paired: questions are asked on the map, and work started there reaches the chat as a queued
+// - the page opens in the default browser. A chat that passed its id (`thread_id`, or the desktop app's
+//   `_meta.threadId`) is paired: things are said on the page, and work started there reaches the chat as a queued
 //   turn (`codex queue`, codex-queue.ts) carrying a ticket that `illuminate_next` claims. That is the job
 //   `illuminate_listen` does in Claude Code, which Codex can't do: it has no background calls and drops notifications
-//   it doesn't know. A later chat that opens or makes a map takes the pairing over;
-// - without pairing (no chat id, a Codex too old to take queued turns, or no CLI with `queue` found), the person asks
-//   in the chat, and the page says why when they can change it (`whyChat`); `illuminate_ask` takes
-//   what is selected on the page, and the checked reply comes back for Codex to post there (codex-reply.ts). A paired
-//   chat can ask that way too;
+//   it doesn't know. A later chat that opens the page takes the pairing over;
+// - without pairing (no chat id, a Codex too old to take queued turns, or no CLI with `queue` found), the person says it
+//   in the chat, and the page says why when they can change it (`whyChat`); `illuminate_say` passes it to the flow that
+//   is open. A paired chat can be used that way too;
 // - no call waits longer than about 40 s (Codex's tool timeout), and `illuminate_next` is how Codex carries on waiting;
 // - a request longer than Codex keeps of a tool result comes in parts (`illuminate_more`);
-// - what it needs permission for, and what it wants to ask the person, is asked on the map first, and in Codex only after
+// - what it needs permission for, and what it wants to ask the person, is asked on the page first, and in Codex only after
 //   (codex-permissions.ts);
 // - the plugin's script says when it takes a step and when its turn ends (steps.ts), which is how what the person says on
-//   the map, or that they pressed Stop, reaches it meanwhile. Nothing is said when it runs into its usage limit (seen with
-//   Codex 0.173.0), so the map says when it has taken no step for a while.
+//   the page, or that they pressed Stop, reaches it meanwhile. Nothing is said when it runs into its usage limit (seen with
+//   Codex 0.173.0), so the page says when it has taken no step for a while.
 import { randomUUID } from 'node:crypto';
 import type { AtWork, BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
 import type { IlluminateServer } from '../server';
-import { browserLink, local, requestText, TELL_ABOUT_MAP, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
+import { browserLink, local, requestText, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
 import { createCodexPermissions, QUESTION_TOOL } from './codex-permissions';
 import { gaveUp, reminder, saidText, stopText } from './during';
-import { NO_DECISION, PERMISSION_TOOL } from './permissions';
+import { PERMISSION_TOOL } from './permissions';
 import { findQueueCommand, QUEUE_SINCE, queueRequest, takesQueuedTurns } from './codex-queue';
-import { chatReply } from './codex-reply';
 import { createNow } from './now';
 import { createSteps, type Step } from './steps';
 
@@ -33,27 +31,26 @@ export const CODEX_CLIENT = 'codex-mcp-client';
 
 /** What the plugin's hook on Codex's own question tool calls. Not listed. */
 export const OWN_QUESTION_TOOL = 'illuminate_hook_question';
-const STOP = stopText('End your turn with a few words at most. If they ask for something else on the map, it reaches this chat by itself.');
+const STOP = stopText('End your turn with a few words at most. If they say something else on the page, it reaches this chat by itself.');
 
 export const CODEX: AgentHost = {
   id: 'codex',
   name: 'Codex',
-  page: { name: 'Codex', asks: 'chat', sharesSelection: true },
+  page: { name: 'Codex', asks: 'chat' },
   claimed: 'Codex is working on this in the Codex chat',
   waiting: 'Waiting for Codex to pick this up',
   // Without a paired chat, Codex can't be woken from the page, so this is said as soon as it's clear nobody has it.
   notPickedUp: 'Codex can\'t see work started on this page. In the Codex chat, say "carry on with illuminate", and it will pick this up.',
-  neverPickedUp: 'Codex never picked this up, so nothing was answered. Ask in the Codex chat instead.',
+  neverPickedUp: 'Codex never picked this up, so nothing was done. Say it in the Codex chat instead.',
   nudgeMs: 1_500,
   // Codex's documented default tool timeout is 60 s; progress doesn't extend it.
   waitMs: 40_000,
-  releaseTag: 'codex',
 };
 
-/** Codex once a chat is paired: questions on the page, and a queued turn may wait behind one already running. */
+/** Codex once a chat is paired: it is said on the page, and a queued turn may wait behind one already running. */
 const PAIRED: AgentHost = {
   ...CODEX,
-  page: { name: 'Codex', asks: 'page', sharesSelection: true },
+  page: { name: 'Codex', asks: 'page' },
   nudgeMs: 30_000,
   notPickedUp: 'Waiting for Codex. If the chat is idle, say “carry on with illuminate” there.',
 };
@@ -61,25 +58,24 @@ const PAIRED: AgentHost = {
 /** Codex's part of the channel's instructions (sent to every client, so each agent's part is headed). */
 export const CODEX_INSTRUCTIONS = [
   'In Codex (no illuminate_listen there):',
-  '- For page questions, get the current chat UUID with printenv CODEX_THREAD_ID. Pass it as thread_id to illuminate_map or illuminate_open if available. A queued map message names a ticket: call illuminate_next with that ticket.',
-  '- Pass `repo`, the absolute path of the project, to illuminate_map and illuminate_open. illuminate opens their default browser. Give them the link in case the tab didn\'t appear. A question sent from the map gets its checked answer on the map.',
-  '- When the person asks about the map in the chat (the map, a box or arrow, what they selected, a walkthrough step), call illuminate_ask with their question and the page\'s current URL if you know it. illuminate adds what they selected on the page.',
-  '- If something about the work is really the person\'s to decide, call illuminate_question: it shows on the map, where they are. Don\'t ask it in the chat.',
+  '- Pass `repo`, the absolute path of the project, to illuminate_ux, and `thread_id`, the current chat\'s UUID (printenv CODEX_THREAD_ID), if available: then what the person says on the page reaches this chat. It comes as a queued message that names a ticket: call illuminate_next with that ticket. illuminate opens their default browser; give them the link in case the tab didn\'t appear.',
+  '- When the person says something about the flow here in the chat (a screen, how it looks, a change), call illuminate_say with it: it joins the conversation on the page, and your reply shows there.',
+  '- If something about the work is really the person\'s to decide, call illuminate_question: it shows on the page, where they are. Don\'t ask it in the chat.',
   '- A long request comes in parts: read every part with illuminate_more before you start. If a result says illuminate is still working, or the person says to carry on with illuminate, call illuminate_next.',
 ];
 
 const OWN_TOOLS: ToolDef[] = [
   {
-    name: 'illuminate_ask',
-    description: 'Ask illuminate a question the person asked in this chat about an illuminate map that is open in the browser. illuminate adds what they have selected on the page and starts the answer; returns the first piece of work for you to do. Post the checked reply in the chat when instructed.',
-    annotations: local('Ask about the open map'),
+    name: 'illuminate_say',
+    description: 'Pass on something the person said in this chat about a flow that is open in the browser, as if they had said it on its page. Returns the first piece of work for you to do; what you hand in shows on the page.',
+    annotations: local('Say it on the page'),
     inputSchema: {
       type: 'object',
       properties: {
-        question: { type: 'string', maxLength: 2000, description: 'The person\'s question, in their own words.' },
-        url: { type: 'string', description: 'The map page\'s current URL in the browser (http://127.0.0.1:…/m/…), if you know it.' },
+        said: { type: 'string', maxLength: 4000, description: 'What they said, in their own words.' },
+        url: { type: 'string', description: 'The page\'s current URL in the browser (http://127.0.0.1:…/ux/…), if you know it.' },
       },
-      required: ['question'],
+      required: ['said'],
     },
   },
   {
@@ -97,8 +93,8 @@ const OWN_TOOLS: ToolDef[] = [
   },
   {
     name: QUESTION_TOOL,
-    description: 'Ask the person to decide something while you work on an illuminate request. It shows on the map they are looking at, with your options as buttons and room for their own answer; returns what they answered. Only for what is really theirs to decide.',
-    annotations: local('Ask on the map'),
+    description: 'Ask the person to decide something while you work on an illuminate request. It shows on the page they are looking at, with your options as buttons and room for their own answer; returns what they answered. Only for what is really theirs to decide.',
+    annotations: local('Ask on the page'),
     inputSchema: {
       type: 'object',
       properties: {
@@ -130,12 +126,12 @@ function inCodex(tool: ToolDef): ToolDef {
       inputSchema: { ...tool.inputSchema, properties: { ...props, ticket: { type: 'string', description: 'The opaque ticket from a queued Illuminate message. Pass it exactly.' } } },
     };
   }
-  if (['illuminate_map', 'illuminate_ux', 'illuminate_open'].includes(tool.name)) {
-    props.thread_id = { type: 'string', description: 'Pass the current chat UUID from printenv CODEX_THREAD_ID in your shell to enable questions on the map. Omit if unavailable.' };
+  if (tool.name === 'illuminate_ux') {
+    props.thread_id = { type: 'string', description: 'Pass the current chat UUID from printenv CODEX_THREAD_ID in your shell so that what is said on the page reaches this chat. Omit if unavailable.' };
   }
   // The folder Codex starts illuminate in isn't always the project's, so Codex is asked to name the repo.
   if (!props.repo) return tool;
-  return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...props, repo: { type: 'string', description: 'The absolute path of the repo you are working in. Pass it every time.' } } } };
+  return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...props, repo: { type: 'string', description: 'The absolute path of the project you are working in. Pass it every time.' } } } };
 }
 
 /** The tools as Codex sees them: no listening, and two tools of its own. */
@@ -167,13 +163,9 @@ export function partsOf(t: string, max: number): string[] {
   return parts;
 }
 
-/** How to update illuminate in Codex. */
-export const codexUpdateAdvice = () =>
-  'How to update depends on how they added illuminate to Codex; the README\'s Codex section says how. Don\'t change their setup yourself.';
-
-/** What the page says when the chat's Codex is too old to be sent questions from it. */
+/** What the page says when the chat's Codex is too old to be sent anything from it. */
 export const tooOldOnPage = (version: string) =>
-  `Asking on the map needs Codex ${QUEUE_SINCE} or later, and this is Codex ${version}. Update Codex and restart it to ask here.`;
+  `Talking to Codex here needs Codex ${QUEUE_SINCE} or later, and this is Codex ${version}. Update Codex and restart it to do that.`;
 
 export type QueueClient = { findCommand: typeof findQueueCommand; send: typeof queueRequest };
 
@@ -203,7 +195,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   const instance = randomUUID();
   /** Requests that came in parts, and the next part to hand over. */
   const parts = new Map<string, { parts: string[]; next: number }>();
-  /** The chat and turn each request was handed to, so only what Codex asks while on it goes to its map. */
+  /** The chat and turn each request was handed to, so only what Codex asks while on it goes to its page. */
   const takenBy = new Map<string, Caller>();
 
   /** The requests a chat's turn has in hand. One it is asking the person about in the chat carries over to its next turn. */
@@ -241,7 +233,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   const follow = createSteps({ onStep, dir: o.workDir });
   const now = createNow();
   const steps = new Map<string, { at: number; during: boolean; quiet: boolean }>();
-  /** Turns the person stopped on the map (chat and turn), and who waits to hear that Codex was told. */
+  /** Turns the person stopped on the page (chat and turn), and who waits to hear that Codex was told. */
   const halted = new Map<string, () => void>();
   const reminded = new Set<string>();
   let watching: ReturnType<typeof setInterval> | null = null;
@@ -253,7 +245,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
         if (!s || s.quiet) continue;
         if (permissions.open(e.id) || inChat.has(e.id)) s.at = Date.now();
         const since = Date.now() - s.at;
-        // Writing a map or an answer, or one long command, can take a while without a step.
+        // Writing a flow or drawing screens, or one long command, can take a while without a step.
         if (since < quietMs * (s.during ? 5 : e.edits ? 1 : 2.5)) continue;
         s.quiet = true;
         const min = Math.round(since / 60_000);
@@ -308,26 +300,26 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     return {};
   }
 
-  /** The version of a Codex too old to be sent questions from the map, or null. */
+  /** The version of a Codex too old to be sent work from the page, or null. */
   const tooOld = (): string | null => {
     const version = kit.client()?.version;
     return version && takesQueuedTurns(version) === false ? version : null;
   };
 
-  /** Why the page can't send questions to the chat, when it is something the person can change. */
+  /** Why the page can't reach the chat, when it is something the person can change. */
   function whyChat(): { page: string; agent: string; notPickedUp: string } | null {
     const old = tooOld();
     if (old) {
       return {
         page: tooOldOnPage(old),
-        agent: `Their Codex is ${old}, and asking on the map needs Codex ${QUEUE_SINCE} or later. Tell them that in a sentence: until they update Codex and restart it, they ask about the map here in the chat.`,
+        agent: `Their Codex is ${old}, and talking on the page needs Codex ${QUEUE_SINCE} or later. Tell them that in a sentence: until they update Codex and restart it, they say things here in the chat.`,
         notPickedUp: `Codex ${old} can't be sent work from this page: that needs Codex ${QUEUE_SINCE} or later. Update Codex and restart it, or in the Codex chat say "carry on with illuminate".`,
       };
     }
     if (noQueueCommand) {
       return {
-        page: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine to pass questions from here to the chat.`,
-        agent: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine, so questions can't be asked on the map. Tell them that in a sentence: until then, they ask about the map here in the chat.`,
+        page: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine to pass on what you say here.`,
+        agent: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine, so nothing said on the page reaches this chat. Tell them that in a sentence: until then, they say things here in the chat.`,
         notPickedUp: CODEX.notPickedUp,
       };
     }
@@ -340,8 +332,8 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     return why ? { ...CODEX, page: { ...CODEX.page, whyChat: why.page }, notPickedUp: why.notPickedUp } : CODEX;
   };
   const whereToAsk = () => queue
-    ? 'Ask questions on the map. The checked answers appear there.'
-    : 'Ask in the Codex chat. Call illuminate_ask for their question.';
+    ? 'They can say things on the page: they reach this chat, and your replies show there.'
+    : 'They say things in this chat: pass each on with illuminate_say.';
 
   const partText = (id: string, i: number, all: string[]) =>
     [
@@ -368,8 +360,8 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     (await Promise.all([...kit.servers.values()].map((s) => s.catch(() => null)))).filter((s): s is IlluminateServer => !!s);
 
   /**
-   * The page a question in the chat is about: the server and map its URL names, if it names one of illuminate's;
-   * else the map whose page was used last, on any server running.
+   * The flow something said in the chat is about: the server and flow its URL names, if it names one of illuminate's;
+   * else the one whose page was opened last, on any server running.
    */
   async function pageFor(url: unknown): Promise<{ server: IlluminateServer; mapId: string | null } | null> {
     const servers = await running();
@@ -380,22 +372,24 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
       at = null;
     }
     const named = at && ['127.0.0.1', 'localhost'].includes(at.hostname) ? servers.find((s) => String(s.port) === at.port) : undefined;
-    if (named && at) return { server: named, mapId: /^\/m\/([a-z0-9-]{1,80})\/?$/.exec(at.pathname)?.[1] ?? null };
+    if (named && at) return { server: named, mapId: /^\/ux\/([a-z0-9-]{1,80})\/?$/.exec(at.pathname)?.[1] ?? null };
     const latest = servers
       .map((server) => ({ server, seen: server.lastSeen() }))
       .filter((x) => x.seen)
       .sort((a, b) => b.seen!.at - a.seen!.at)[0];
-    return latest ? { server: latest.server, mapId: null } : null;
+    // With one project open, its last flow is meant even if no page of it has connected yet.
+    const server = latest?.server ?? (servers.length === 1 ? servers[0] : undefined);
+    return server ? { server, mapId: null } : null;
   }
 
-  /** Pages already open learn where questions are asked now. */
+  /** Pages already open learn where things are said now. */
   const tellPages = async () => {
     const page = settings().page;
     await Promise.all([...kit.servers.values()].map((server) => server.then((s) => s.setPageAgent(page), () => {})));
   };
 
   /**
-   * The chat that opens or makes a map is the one page questions go to, when its Codex takes queued turns and a CLI
+   * The chat that opens the page is the one it talks to, when its Codex takes queued turns and a CLI
    * that can queue them is found. A Codex too old for them is never paired: a queued turn would wait forever.
    */
   async function pair(thread: unknown) {
@@ -415,16 +409,15 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     if (!alreadyPaired) await tellPages();
   }
 
-  async function ask(args: Record<string, unknown>, extra: Extra) {
-    const question = String(args.question ?? '').trim();
-    if (!question) return text('Pass the person\'s question.', true);
+  async function say(args: Record<string, unknown>, extra: Extra) {
+    const said = String(args.said ?? '').trim();
+    if (!said) return text('Pass what the person said.', true);
     const page = await pageFor(args.url);
-    if (!page) return text('No illuminate map is open right now. To answer from a map, make one with illuminate_map, or open a saved one with illuminate_open.', true);
-    const asked = page.server.askFromChat(question, page.mapId);
-    // The answer runs asynchronously, so waiting now misses neither its first request nor an early failure.
+    if (!page) return text('No flow is open right now. Open the page with illuminate_ux.', true);
+    const on = page.server.say(said, page.mapId);
+    // The work runs asynchronously, so waiting now misses neither its first request nor an early failure.
     const first = await kit.whatNext(extra);
-    const about = asked.selected.length ? ` about ${asked.selected.map((n) => `"${n}"`).join(', ')} (selected on the page)` : '';
-    return { ...first, content: [{ type: 'text' as const, text: `Asked on the map "${asked.mapId}"${about}.\n` }, ...first.content] };
+    return { ...first, content: [{ type: 'text' as const, text: `Said on the page of "${on.title}".\n` }, ...first.content] };
   }
 
   function more(args: Record<string, unknown>) {
@@ -441,21 +434,21 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   function claim(ticket: string, extra: Extra) {
     const [source, id, suffix] = ticket.split('/');
     const request = source === instance && id && suffix === undefined ? kit.bridge.next(id) : null;
-    return text(request ? deliver(request, extra) : 'That map request has already been handled or expired.');
+    return text(request ? deliver(request, extra) : 'That request has already been handled or expired.');
   }
 
   return {
     settings,
     tools: CODEX_TOOLS,
     announce(r) {
-      // Unpaired, nothing can reach Codex: the map page tells the person what to say instead.
+      // Unpaired, nothing can reach Codex: the page tells the person what to do instead.
       const target = queue;
       if (!target) return;
       // Give the initiating MCP call a chance to claim synchronous work first.
       setImmediate(() => {
         if (!kit.bridge.unclaimed(r.id)) return;
         void queueClient.send(target.command, target.thread, `${instance}/${r.id}`).catch(() => {
-          kit.bridge.unreached(r.id, 'This couldn\'t be sent to the Codex chat. Try again, or ask in the chat.');
+          kit.bridge.unreached(r.id, 'This couldn\'t be sent to the Codex chat. Try again, or say it in the chat.');
         });
       });
     },
@@ -463,7 +456,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     async beforeCall(name, args, extra) {
       const from = callerOf(extra);
       if (from) await follow.know(from.thread);
-      if (['illuminate_map', 'illuminate_ux', 'illuminate_open'].includes(name)) await pair(extra._meta?.threadId ?? args.thread_id);
+      if (name === 'illuminate_ux') await pair(extra._meta?.threadId ?? args.thread_id);
     },
     async call(name, args, extra) {
       switch (name) {
@@ -475,13 +468,13 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
           const from = callerOf(extra);
           return permissions.ask((from && inHand(from.thread, from.turn).at(-1)) ?? kit.bridge.working(), args, extra);
         }
-        case 'illuminate_ask':
-          return ask(args, extra);
+        case 'illuminate_say':
+          return say(args, extra);
         case 'illuminate_more':
           return more(args);
         case 'illuminate_listen':
           // Not offered in Codex: a waiting call there holds up the person's turn.
-          return text('illuminate_listen isn\'t used in Codex. When the person asks about the map in the chat, call illuminate_ask.', true);
+          return text('illuminate_listen isn\'t used in Codex. When the person says something about the flow in the chat, call illuminate_say.', true);
         case 'illuminate_next':
           return typeof args.ticket === 'string' ? claim(args.ticket, extra) : null;
         default:
@@ -504,7 +497,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
       if (!by || !steps.has(id)) return Promise.resolve(false);
       return new Promise((resolve) => {
         halted.set(`${by.thread} ${by.turn}`, () => resolve(true));
-        // What it was asking goes from the map, and that step is refused.
+        // What it was asking goes from the page, and that step is refused.
         permissions.refuse(id, STOP);
       });
     },
@@ -521,40 +514,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     },
     stillWorking: 'illuminate is still working on its side. Call illuminate_next to carry on: it waits for what comes next.',
     followUp: '',
-    opening: (url) => [browserLink(url), whereToAsk()].join('\n'),
-    // Why the page can't take questions is said once: here, or when a map is ready (not as it starts).
-    opened: (url) => [browserLink(url), whereToAsk(), queue ? '' : whyChat()?.agent ?? ''],
-    mapsListed: 200,
-    mapReady: (url) => [
-      url ? browserLink(url) : '',
-      queue
-        ? `${TELL_ABOUT_MAP} They can take the walkthrough, or select any box and ask about it there.`
-        : `${TELL_ABOUT_MAP} They can take the walkthrough, or click a box or arrow on the map and ask about it here in the chat (then call illuminate_ask).`,
-      queue ? '' : whyChat()?.agent ?? '',
-    ].filter(Boolean),
-    answered(e, root, a) {
-      // Asked on the map: the answer is there.
-      if (queue && !e.fromChat) return 'The checked answer is on the map. Acknowledge briefly.';
-      const offer = a?.offer?.status === 'pending' ? a.offer : null;
-      const askAbout = offer
-        ? `Then ask the person in a sentence whether they want ${offer.existing ? `the map that already covers it ("${offer.existing.question}"), or ` : ''}a new map for "${offer.question}"; if they do, call illuminate_map with that question exactly as written, so the new map is linked to this one.`
-        : '';
-      // Answers saved before every reply came with an answer: only the offer.
-      if (offer && !a?.concept) return `That question is about a different part of the app than this map shows. ${askAbout.replace(/^Then a/, 'A')}`;
-      // Asked in the chat: the reply belongs there, so hand back the checked answer to post.
-      if (a) {
-        return [
-          'illuminate checked the answer and lit up what it is about on the map. Post the reply between the lines to the person as your answer, unchanged: keep the code blocks and line numbers exactly as they are, and add nothing about the code that isn\'t in it.',
-          ...(askAbout ? [`It also suggests a map of its own. ${askAbout}`] : []),
-          '---',
-          chatReply(root, a),
-          '---',
-        ].join('\n');
-      }
-      return `The answer to "${e.question}" is shown on the map. In the chat, say at most a sentence or two.`;
-    },
-    // Codex keeps only so much of a tool result, and the image matters more.
-    pageText: (t) => t.slice(0, 4000),
-    updateAdvice: codexUpdateAdvice,
+    // Why the page can't reach this chat is said here, once.
+    opening: (url) => [browserLink(url), whereToAsk(), queue ? '' : whyChat()?.agent ?? ''].filter(Boolean).join('\n'),
   };
 }

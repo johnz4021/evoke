@@ -1,9 +1,9 @@
-// The app's screens, drawn from its code, for a map made for design work (`meta.ux`). The agent reads what a screen is
+// The app's screens, drawn from its code. The agent reads what a screen is
 // made of (its layout, colours, type, words) and writes it as a piece of HTML, so it works for any kind of app, and
 // nothing has to be installed or run. The screens share one stylesheet, the app's own look, written once. Each drawing
 // is checked by code (core/drawing.ts): only a drawing, and its words found in the files it was drawn from.
 //
-// Kept beside the map (`.illuminate/drawings/<id>.json`), not in it: the map format stays as it is. Each remembers what
+// Kept beside the flow (`.illuminate/drawings/<id>.json`), not in it: how a flow is saved stays as it is. Each remembers what
 // its files held, so a drawing whose code has changed since says so (`stale`).
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -130,7 +130,7 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
 const printOf = (sources: ReadonlyMap<string, string>) => sha(JSON.stringify([...sources].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, t]) => [f, sha(t)]))).slice(0, 24);
 
 /** The boxes that stand for a screen of the app as it is. */
-export const screensOf = (map: CodeMap): MapNode[] => map.nodes.filter((n) => n.kind === 'screen' && !n.proposed && !n.removed && n.evidence.length);
+export const screensOf = (map: CodeMap): MapNode[] => map.nodes.filter((n) => n.kind === 'screen');
 const pictured = (n: MapNode) => n.screen?.kind === 'capture';
 
 export function createDrawings(o: {
@@ -287,7 +287,7 @@ export function createDrawings(o: {
     state, draw, get,
     has: (mapId: string, box: string) => !!get(mapId)?.screens[box],
     stale,
-    /** The screens of a map with neither a picture nor a drawing. */
+    /** The screens of a flow with neither a picture nor a drawing. */
     undrawn: (map: CodeMap, mapId: string) => screensOf(map).filter((n) => !pictured(n) && !get(mapId)?.screens[n.id]).map((n) => n.id),
 
     /** A version of a screen (or of one the app doesn't have), to be looked at; or what is wrong with it. `start`: the version its edits are to. */
@@ -311,7 +311,7 @@ export function createDrawings(o: {
       const like = get(mapId) ? null : others.map(get).find((s) => s?.css);
       if (like) put(mapId, { ...like, screens: {} });
     },
-    /** A planned screen's drawing, if it is one that can be shown. The first drawing on a map brings its look with it. */
+    /** A planned screen's drawing, if it is one that can be shown. The first drawing in a flow brings its look with it. */
     planned(mapId: string, screen: string, raw: RawDrawings, look?: AppLook): Sketch | null {
       const was = inLook(look, get(mapId));
       const got = takeDrawings(o.root, was, raw, { allowed: new Set([screen]), from: () => [] });
@@ -346,13 +346,13 @@ export function createDrawings(o: {
       const lost = (s: RawDrawings['screens'][number]) => !said!.done.includes(s.screen) || (!!s.from && !s.html && !how.built[s.screen]);
       return [...new Set((how.raw?.screens ?? []).filter((s) => there.has(s.screen) && lost(s)).map((s) => s.screen))];
     },
-    /** All of a map's drawings, to go back to. */
+    /** All of a flow's drawings, to go back to. */
     keep: (mapId: string) => get(mapId),
     /** `there`: the screens there are again. One drawn since keeps its drawing; one that is gone loses it, or it would pass for that of a screen built later under the same name. */
     restore(mapId: string, set: DrawingSet | null, there: readonly string[]) {
       put(mapId, set && { ...set, screens: Object.fromEntries(Object.entries({ ...get(mapId)?.screens, ...set.screens }).filter(([id]) => there.includes(id))) });
     },
-    /** The name of a drawing that isn't one of the map's screens (a planned one), to fetch it by. */
+    /** The name of a drawing that isn't one of the flow's screens (a planned one), to fetch it by. */
     name(mapId: string, s: Sketch, look?: AppLook): string | null {
       const set = inLook(look, get(mapId));
       return set && !readDrawing(s.html).problems.length ? named(set, s) : null;

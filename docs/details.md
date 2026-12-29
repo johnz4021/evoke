@@ -26,8 +26,14 @@ the app and show its real screens instead. It asks first, and your `.env` files 
 - **Its questions, and Claude Code's permission prompts,** show on the page as well as in your terminal. The first answer
   counts.
 
-The page's server stops by itself a little after you close the last tab, or when you press Stop illuminate. Ask Claude to open the
-design page again and everything is still there.
+The page's server stops by itself a little after you close the last tab, or when you press Stop illuminate. Type
+`/illuminate:ux` again and everything is still there.
+
+## Without Claude Code
+
+`illume "signing up"` does the same from a terminal, with an `ANTHROPIC_API_KEY`. `illume` alone opens the start page,
+`illume list` prints your flows and `illume open <flow-id>` opens one. It isn't installed by the plugin: from a checkout,
+`npm run illume -- "signing up" --repo ../your-app`.
 
 ## From a checkout
 
@@ -35,8 +41,8 @@ design page again and everything is still there.
 git clone https://github.com/johnz4021/illuminate-ux
 cd illuminate-ux
 npm install
-npm run preview:ux     # the page on a sample app, with a scripted Claude: costs nothing
-PREVIEW_EMPTY=1 npm run preview:ux   # the same in an empty project
+npm run preview        # the page on a sample app, with a scripted Claude: costs nothing
+PREVIEW_EMPTY=1 npm run preview   # the same in an empty project
 npm run dev-plugin     # prints the command that starts Claude Code with this checkout as the plugin
 npm test               # no model calls
 npm run typecheck
@@ -44,9 +50,9 @@ npm run typecheck
 
 | Package | What it does |
 | --- | --- |
-| `@illuminate/facts` | What the code says, read without a model: imports, functions, calls, routes. |
-| `@illuminate/core` | The format of a flow or a map, the checker, and reading the repo without ever reading secrets. |
-| `@illuminate/server` | The requests to Claude, the design page's state, the local server, and the `illume` command. |
+| `@illuminate/facts` | What the code says, read without a model: imports, components, routes. |
+| `@illuminate/core` | The format of a flow and its drawings, the checker, and reading the repo without ever reading secrets. |
+| `@illuminate/server` | The requests to Claude, the page's state, the local server, and the `illume` command. |
 | `@illuminate/viewer` | The page in the browser. |
 
 ## Releases

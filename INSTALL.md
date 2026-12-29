@@ -14,8 +14,8 @@ There is no account and no API key: it works through your own Claude Code sessio
    node --version      # 20.19 or later. Older or missing: https://nodejs.org
    ```
 
-2. **If you have the original illuminate plugin**, remove it first. Both are called `illuminate`, so they can't run side by
-   side, and this one makes its maps too:
+2. **If you have the original illuminate plugin**, remove it first. It is another project, but both are called `illuminate`
+   for now, so they can't run side by side:
 
    ```
    claude plugin uninstall illuminate@illuminate
@@ -73,5 +73,5 @@ What it saved is in a `.illuminate/` folder in each project you used it in; dele
   `CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000 claude plugin install illuminate --marketplace johnz4021/illuminate-ux`
 - **The page says Claude Code isn't listening:** the session that opened the page has to stay open. In it, say "listen to
   illuminate".
-- **You closed the page:** ask Claude to open your design page again. It is saved, with its drawings.
+- **You closed the page:** type `/illuminate:ux` again. Your flows are listed, with their drawings.
 - **Anything else:** [open an issue](https://github.com/johnz4021/illuminate-ux/issues) with what you saw.

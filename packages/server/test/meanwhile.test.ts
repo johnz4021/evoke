@@ -1,5 +1,5 @@
-// While an agent builds something asked for on the map: what the person says reaches it in the middle of its work, Stop
-// stops it, and the map hears when it stopped without finishing, so nobody is left looking at "working". The client
+// While an agent builds something asked for on the page: what the person says reaches it in the middle of its work, Stop
+// stops it, and the page hears when it stopped without finishing, so nobody is left looking at "working". The client
 // plays each agent calling the plugin's hooks; Claude Code's go through the plugin's real script.
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,16 +10,15 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import { createChannel, type ChannelOptions } from '../src/channel';
-import type { Answer } from '../src/explainer';
 import type { Failure, JobState } from '../src/server';
 import { SESSION_TOOL } from '../src/hosts/claude-code';
 import { OWN_QUESTION_TOOL } from '../src/hosts/codex';
 import { createNow } from '../src/hosts/now';
 import type { Step } from '../src/hosts/steps';
-import { CARE_MAP, cleanup, copyCareApp, runHook, waitFor } from './helpers';
+import type { UxEdit } from '../src/ux';
+import { cleanup, copyCareApp, makeCareFlow, runHook, waitFor } from './helpers';
 
 const CHAT = '01a262fd-abd5-73c0-840a-3df2fb728c9a';
-const ACK = { concept: 'On it.', focus: 's4', highlight: [], changesCode: true, readCode: false };
 const closers: (() => unknown)[] = [];
 afterEach(async () => {
   for (const c of closers.splice(0).reverse()) await c();
@@ -43,22 +42,23 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
   const handIn = (request_id: string, output: object) => void tool('illuminate_submit', { request_id, output }).catch(() => {});
   const idIn = (t: string) => /illuminate request (r\d+)/.exec(t)?.[1] ?? (() => { throw new Error(`no request in: ${t.slice(0, 300)}`); })();
   if (name !== 'codex-mcp-client') await tool(SESSION_TOOL, { session: 's-1' });
-  const first = idIn(await tool('illuminate_map', { question: 'What happens when a patient converts?' }));
-  await tool('illuminate_submit', { request_id: first, output: CARE_MAP });
+  await makeCareFlow(tool);
   const page = new URL(opened[0]!);
   const mapId = page.pathname.split('/').pop()!;
   const headers = { 'x-illuminate-token': page.searchParams.get('t')!, 'content-type': 'application/json' };
-  const post = (path: string, body: object = {}, map = mapId) => fetch(`${page.origin}/api/maps/${map}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
-  const newMap = async (question: string) => ((await (await fetch(`${page.origin}/api/maps`, { method: 'POST', headers, body: JSON.stringify({ question }) })).json()) as { id: string }).id;
-  const look = async (map = mapId) => (await (await fetch(`${page.origin}/api/maps/${map}`, { headers })).json()) as { job: JobState | null; failure: Failure | null; answers: Answer[] };
-  const ended = (map = mapId) => waitFor(async () => { const p = await look(map); return p.job ? null : p; });
-  /** Their question on the map, as the agent gets it. */
-  const ask = async (question: string) => {
-    expect((await post('ask', { question, selection: {} })).status).toBe(202);
+  const post = (path: string, body: object = {}, flow = mapId) => fetch(`${page.origin}/api/maps/${flow}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const newFlow = async (question: string) => ((await (await fetch(`${page.origin}/api/maps`, { method: 'POST', headers, body: JSON.stringify({ question }) })).json()) as { id: string }).id;
+  const look = async (flow = mapId) => {
+    const p = (await (await fetch(`${page.origin}/api/maps/${flow}`, { headers })).json()) as { job: JobState | null; failure: Failure | null; ux?: { edits: UxEdit[] } };
+    return { ...p, edits: p.ux?.edits ?? [], last: p.ux?.edits.at(-1) };
+  };
+  const ended = (flow = mapId) => waitFor(async () => { const p = await look(flow); return p.job ? null : p; });
+  const say = async (said: string) => expect((await post('ux/message', { said })).status).toBe(202);
+  /** They ask for a change on the page, as the agent gets it. */
+  const build = async (said = 'Build it') => {
+    await say(said);
     return idIn(await tool('illuminate_next'));
   };
-  /** Asks for a change and answers the acknowledgement: the request to make it. */
-  const build = async (question = 'Build it') => idIn(await tool('illuminate_submit', { request_id: await ask(question), output: ACK }));
   const openPage = async () => {
     const ws = new WebSocket(`${page.origin.replace('http', 'ws')}/ws?t=${headers['x-illuminate-token']}&m=${mapId}`, { origin: page.origin });
     await new Promise((r, no) => { ws.on('open', r); ws.on('error', no); });
@@ -66,7 +66,7 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
     closers.push(() => ws.close());
     return ws;
   };
-  return { root, home, channel, tool, handIn, post, newMap, look, ended, ask, build, openPage, idIn, nextTurn: () => { turn = `t-${Number(turn.slice(2)) + 1}`; return turn; }, turn: () => turn };
+  return { root, home, channel, tool, handIn, post, newFlow, look, ended, say, build, openPage, idIn, nextTurn: () => { turn = `t-${Number(turn.slice(2)) + 1}`; return turn; }, turn: () => turn };
 }
 
 async function claude(o: Partial<ChannelOptions> = {}) {
@@ -93,80 +93,67 @@ describe('saying something while Claude Code builds', () => {
     const s = await claude();
     const id = await s.build();
     expect(await s.step()).toEqual({});
-    expect((await s.post('say', { text: 'Use the queue', selection: { nodes: ['s4'] } })).status).toBe(202);
-    const name = CARE_MAP.nodes.find((n: { id: string }) => n.id === 's4').name;
-    expect((await s.look()).job!.said).toEqual([{ text: `About "${name}": Use the queue`, passed: false }]);
+    await s.say('Use the queue');
+    expect((await s.look()).job!.said).toEqual([{ text: 'Use the queue', passed: false }]);
     // A subagent isn't who they are talking to.
     expect(await s.step('Read', { agent_id: 'helper' })).toEqual({});
     expect((await s.step()).hookSpecificOutput).toMatchObject({ hookEventName: 'PostToolBatch', additionalContext: expect.stringContaining('Use the queue') });
     expect((await s.look()).job!.said![0]!.passed).toBe(true);
     expect(await s.step()).toEqual({});
     s.handIn(id, { concept: 'Done, with the queue.' });
-    const { answers } = await s.ended();
-    expect(answers.at(-1)).toMatchObject({ said: [`About "${name}": Use the queue`], changed: { concept: 'Done, with the queue.' } });
+    expect((await s.ended()).edits).toMatchObject([{ said: 'Build it', reply: 'Done, with the queue.', also: [{ said: 'Use the queue' }] }]);
   });
 
-  it('becomes the next question when the work was done first', async () => {
+  it('is answered in a turn of its own when the work was done first', async () => {
     const s = await claude();
     const id = await s.build();
-    await s.post('say', { text: 'And tell the doctor', selection: {} });
-    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('And tell the doctor');
-    expect((await waitFor(async () => { const j = (await s.look()).job; return j?.question === 'And tell the doctor' ? j : null; })).said).toBeUndefined();
+    await s.say('And tell the doctor');
+    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('They said: "And tell the doctor"');
+    expect((await s.look()).edits).toMatchObject([{ said: 'Build it', status: 'done' }, { said: 'And tell the doctor', status: 'working' }]);
   });
 });
 
-describe('Stop on the map', () => {
-  it('stops Claude Code after the step it is on, keeps what was changed, and can carry on', async () => {
+describe('Stop on the page', () => {
+  it('stops Claude Code after the step it is on, keeps what was changed, and says so', async () => {
     const s = await claude();
     const id = await s.build();
     expect((await s.post('stop')).status).toBe(202);
     expect((await s.look()).job).toMatchObject({ stopping: true });
     expect((await s.step()).hookSpecificOutput.additionalContext).toContain('pressed Stop');
-    const { failure, answers } = await s.ended();
-    expect(failure).toEqual({ question: 'Build it', error: 'You stopped this.', answerId: answers.at(-1)!.id });
-    expect(answers.at(-1)!.changed).toMatchObject({ concept: 'You stopped this.', failed: true });
-    // Going on regardless ends its turn; listening for their next question doesn't.
+    expect((await s.ended()).last).toMatchObject({ status: 'failed', reply: 'You stopped this.' });
+    // Going on regardless ends its turn; listening for what they say next doesn't.
     expect(await s.step('mcp__plugin_illuminate_illuminate__illuminate_listen')).toEqual({});
     expect(await s.step('Edit')).toMatchObject({ continue: false });
     // Only that turn: what it does next is none of our business.
     expect(await s.step('Edit')).toEqual({});
     expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('No request');
-
-    // Try again carries on with the change in the same turn of the conversation, not with the question.
-    expect((await s.post('again')).status).toBe(202);
-    const more = await s.tool('illuminate_next');
-    expect(more).toContain('it was stopped before it was done');
-    s.handIn(s.idIn(more), { concept: 'All done.' });
-    const after = await s.ended();
-    expect(after.failure).toBeNull();
-    expect(after.answers).toHaveLength(answers.length);
-    expect(after.answers.at(-1)!.changed).toMatchObject({ concept: 'All done.' });
-    expect(after.answers.at(-1)!.changed!.failed).toBeUndefined();
+    // Saying more starts again.
+    s.handIn(await s.build('Carry on'), { concept: 'All done.' });
+    expect((await s.ended()).last).toMatchObject({ said: 'Carry on', status: 'done', reply: 'All done.' });
   });
 
   it('doesn\'t wait for ever for an agent it can\'t reach, and says so', async () => {
     const s = await claude();
     await s.build();
     await s.post('stop'); // no step comes
-    expect((await s.ended()).failure!.error).toBe('You stopped this. Claude Code may still finish the step it was on.');
+    expect((await s.ended()).last!.reply).toBe('You stopped this. Claude Code may still finish the step it was on.');
     expect((await s.post('stop')).status).toBe(409);
     // It is still told once that step ends.
     expect((await s.step()).hookSpecificOutput.additionalContext).toContain('pressed Stop');
   });
 
-  it('stops work nobody picked up at once, and making a map too, which starts again under the same address', async () => {
+  it('stops work nobody picked up at once, and making a flow too, which starts again under the same address', async () => {
     const s = await claude();
-    await s.post('ask', { question: 'Why?', selection: {} });
+    await s.say('Why?');
     await s.post('stop');
-    expect((await s.ended()).failure).toEqual({ question: 'Why?', error: 'You stopped this.' });
-    await s.post('again');
-    expect((await s.look()).job).toMatchObject({ kind: 'ask', question: 'Why?' });
+    expect((await s.ended()).last).toMatchObject({ said: 'Why?', reply: 'You stopped this.' });
+    expect((await s.post('again')).status).toBe(409);
 
-    const made = await s.newMap('How do emails get sent?');
+    const made = await s.newFlow('the lists');
     await s.post('stop', {}, made);
-    expect((await s.ended(made)).failure).toEqual({ question: 'How do emails get sent?', error: 'You stopped this.' });
+    expect((await s.ended(made)).failure).toEqual({ question: 'the lists', error: 'You stopped this.' });
     expect((await s.post('again', {}, made)).status).toBe(202);
-    expect((await s.look(made)).job).toMatchObject({ kind: 'make', question: 'How do emails get sent?' });
+    expect((await s.look(made)).job).toMatchObject({ kind: 'make', question: 'the lists' });
   });
 
   it('refuses Codex every further step of that turn, and only of that turn', async () => {
@@ -175,7 +162,7 @@ describe('Stop on the map', () => {
     await s.hook('PreToolUse');
     await s.post('stop');
     expect((await s.hook('PostToolUse')).hookSpecificOutput.additionalContext).toContain('pressed Stop');
-    expect((await s.ended()).failure!.error).toBe('You stopped this.');
+    expect((await s.ended()).last!.reply).toBe('You stopped this.');
     for (let i = 0; i < 2; i++) expect((await s.hook('PreToolUse')).hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringContaining('pressed Stop') });
     expect(await s.hook('Stop')).toEqual({});
     s.nextTurn();
@@ -184,12 +171,12 @@ describe('Stop on the map', () => {
 });
 
 describe('an agent that stops before finishing', () => {
-  it('Claude Code is reminded once, then the map says it stopped and the last thing it said', async () => {
+  it('Claude Code is reminded once, then the page says it stopped and the last thing it said', async () => {
     const s = await claude();
     const id = await s.build();
     expect(await s.hook('Stop')).toMatchObject({ decision: 'block', reason: expect.stringContaining(id) });
     expect(await s.hook('Stop', { last_assistant_message: 'Which database\nshould I use?' })).toEqual({});
-    expect((await s.ended()).failure!.error).toBe('Claude Code stopped before finishing. The last thing it said: “Which database should I use?”');
+    expect((await s.ended()).last!.reply).toBe('Claude Code stopped before finishing. The last thing it said: “Which database should I use?”');
     expect(await s.hook('Stop')).toEqual({});
   });
 
@@ -212,7 +199,7 @@ describe('an agent that stops before finishing', () => {
     writeFileSync(join(s.root, 'before.ts'), '');
     await s.build();
     expect(await s.hook(event, more)).toEqual({});
-    expect((await s.ended()).failure!.error).toBe(`Claude Code stopped before finishing: ${why}.`);
+    expect((await s.ended()).last!.reply).toBe(`Claude Code stopped before finishing: ${why}.`);
   });
 
   it('Codex: reminded once, interrupted, or quiet for a while, which clears when it goes on', async () => {
@@ -223,12 +210,6 @@ describe('an agent that stops before finishing', () => {
     await s.hook('PreToolUse');
     expect((await s.look()).job!.quiet).toBeNull();
     await s.hook('PostToolUse');
-    // Quiet again: Try again doesn't wait for it.
-    await waitFor(async () => (await s.look()).job?.quiet);
-    const before = (await s.look()).answers.length;
-    expect((await s.post('again')).status).toBe(202);
-    const again = await s.tool('illuminate_next');
-    expect(again).toContain('it was stopped before it was done');
     s.nextTurn();
     expect(await s.hook('Interrupt')).toEqual({}); // another turn
     expect((await s.look()).job).not.toBeNull();
@@ -239,7 +220,7 @@ describe('an agent that stops before finishing', () => {
     await s.build();
     await s.hook('PreToolUse');
     await s.hook('Interrupt');
-    expect((await s.ended()).failure!.error).toBe('Codex stopped before finishing: it was interrupted in its window.');
+    expect((await s.ended()).last!.reply).toBe('Codex stopped before finishing: it was interrupted in its window.');
   });
 });
 
@@ -247,7 +228,7 @@ describe('Codex asks the person something', () => {
   const questions = [{ question: 'Run it when?', options: [{ label: 'Right away', description: 'As they convert' }, { label: 'At night' }] }];
   const asked = (s: Awaited<ReturnType<typeof codex>>) => waitFor(async () => (await s.look()).job?.asking?.[0]);
 
-  it('on the map, also when it reviews its own steps, and gets their answer', async () => {
+  it('on the page, also when it reviews its own steps, and gets their answer', async () => {
     const s = await codex();
     await s.openPage();
     await s.build();
@@ -271,7 +252,7 @@ describe('Codex asks the person something', () => {
     expect(await s.hook('Stop')).toMatchObject({ decision: 'block', reason: expect.stringContaining(id) });
   });
 
-  it('its own question tool is answered on the map too, so its window doesn\'t ask', async () => {
+  it('its own question tool is answered on the page too, so its window doesn\'t ask', async () => {
     const s = await codex();
     await s.openPage();
     await s.build();
@@ -327,7 +308,7 @@ describe('the plugins\' hooks', () => {
   });
 });
 
-describe('what it is on, on the map', () => {
+describe('what it is on, on the page', () => {
   /** A conversation file in Claude Code's shape, or Codex's, ending with these words. */
   const transcript = (dir: string, agent: 'claude' | 'codex', words: string) => {
     const file = join(dir, `${agent}.jsonl`);
@@ -364,7 +345,7 @@ describe('what it is on, on the map', () => {
     expect((await now(s))!.running.map((r) => r.kind)).toEqual(['left']);
     // Interrupted: nothing it was on is shown any more.
     await s.hook('Interrupt', { source: 'user' });
-    expect((await s.ended()).failure!.error).toContain('interrupted');
+    expect((await s.ended()).last!.reply).toContain('interrupted');
   });
 
   it('Codex: its commentary, and the command itself, since it gives no description', async () => {
@@ -391,7 +372,7 @@ describe('what it is on, on the map', () => {
     await s.hook('PostToolUse', { tool_name: 'illuminate_next', tool_use_id: 'w0' });
     const call = (name: string, namespace?: string) => ({ type: 'response_item', payload: { type: 'function_call', name, ...(namespace ? { namespace } : {}) } });
     expect(await words(said('Adding the confirmation to the form.'), call('exec_command'))).toBe('Adding the confirmation to the form.');
-    expect(await words(said('I\'ll pick up the request from the map.'), call('illuminate_next', 'mcp__illuminate'))).toBeUndefined();
+    expect(await words(said('I\'ll pick up the request from the page.'), call('illuminate_next', 'mcp__illuminate'))).toBeUndefined();
     expect(await words(said('Earlier.'), { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Illuminate has a request' }] } })).toBeUndefined();
     // Claude Code's shape: the text and the call in one entry, and tool results don't count as the person's.
     const claude = (...content: object[]) => ({ type: 'assistant', message: { content } });

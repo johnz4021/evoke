@@ -1,4 +1,4 @@
-// Codex's permission prompts on the map. Codex holds its own prompt back while the hook waits, so these check both that
+// Codex's permission prompts on the page. Codex holds its own prompt back while the hook waits, so these check both that
 // the page's answer reaches it, and that it is let go whenever the map isn't the place to ask. The client plays Codex
 // calling the plugin's hook; the open page is a real WebSocket.
 import { readFileSync } from 'node:fs';
@@ -12,7 +12,7 @@ import type { Asking } from '../src/agent';
 import { createChannel } from '../src/channel';
 import { describeCodexAsk } from '../src/hosts/codex-permissions';
 import { PERMISSION_TOOL } from '../src/hosts/permissions';
-import { cleanup, copyCareApp, waitFor } from './helpers';
+import { cleanup, copyCareApp, requestIn, waitFor } from './helpers';
 
 const plugin = fileURLToPath(new URL('../../../plugin/', import.meta.url));
 const CHAT = '01a262fd-abd5-73c0-840a-3df2fb728c9a';
@@ -50,7 +50,7 @@ describe('what the page is asked to approve for Codex', () => {
   });
 });
 
-describe('Codex\'s permission prompts on the map', () => {
+describe('Codex\'s permission prompts on the page', () => {
   const closers: (() => unknown)[] = [];
   afterEach(async () => {
     for (const c of closers.splice(0).reverse()) await c();
@@ -70,7 +70,7 @@ describe('Codex\'s permission prompts on the map', () => {
         .then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
     const hook = (input: unknown = { command: 'npm test' }, from: { thread?: string; turn?: string; signal?: AbortSignal; tool?: string } = {}) =>
       tool(PERMISSION_TOOL, { tool: from.tool ?? 'Bash', input, cwd: '/repo', session: from.thread ?? CHAT, turn: from.turn ?? 't-1' }, from);
-    const request = /illuminate request (r\d+)/.exec(await tool('illuminate_map', { question: 'What happens when a patient converts?' }))![1]!;
+    const request = requestIn(await tool('illuminate_ux', { what: 'looking after a patient' }));
     const page = new URL(opened[0]!);
     const t = page.searchParams.get('t')!;
     const mapId = page.pathname.split('/').pop()!;
@@ -120,7 +120,7 @@ describe('Codex\'s permission prompts on the map', () => {
     expect(await first).toContain('deny');
   });
 
-  it('hands it to Codex when the person would rather answer there, and says so on the map', async () => {
+  it('hands it to Codex when the person would rather answer there, and says so on the page', async () => {
     const s = await start();
     await s.openPage();
     const call = s.hook();
@@ -130,10 +130,10 @@ describe('Codex\'s permission prompts on the map', () => {
     expect((await s.job())!.progress.at(-1)).toBe('Codex asked in its own window to run a command');
   });
 
-  it('lets Codex ask at once when no page is open on this map, and soon after it closes', async () => {
+  it('lets Codex ask at once when no page is open on this flow, and soon after it closes', async () => {
     const s = await start();
     expect(await s.hook()).toBe('{}');
-    await s.openPage('another-map');
+    await s.openPage('another-flow');
     expect(await s.hook()).toBe('{}');
     const ws = await s.openPage();
     const call = s.hook();
@@ -156,7 +156,7 @@ describe('Codex\'s permission prompts on the map', () => {
     expect(await s.hook(undefined, { thread: '01a262fd-ed09-7f31-9020-c5dd32b90b79' })).toBe('{}');
     expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
     expect((await s.job())!.progress.join()).not.toContain('its own window');
-    // Carried on with illuminate in that turn: now it is on this map's work.
+    // Carried on with illuminate in that turn: now it is on this flow's work.
     await s.tool('illuminate_next', {}, { turn: 't-2' });
     const call = s.hook(undefined, { turn: 't-2' });
     await s.answer((await s.asked()).id, true);
@@ -166,7 +166,7 @@ describe('Codex\'s permission prompts on the map', () => {
   it('leaves it to Codex when two requests are in hand in the same turn, since the hook doesn\'t say which it is for', async () => {
     const s = await start();
     await s.openPage();
-    expect((await s.ask('Who sends the nightly email?')).ok).toBe(true);
+    expect((await s.ask('the lists')).ok).toBe(true);
     await waitFor(async () => /illuminate request r2/.test(await s.tool('illuminate_next')));
     expect(await s.hook()).toBe('{}');
     await s.tool('illuminate_fail', { request_id: 'r2', reason: 'not now' });
@@ -179,7 +179,7 @@ describe('Codex\'s permission prompts on the map', () => {
     const s = await start();
     await s.openPage();
     await s.tool('illuminate_more', { request_id: 'r99' }, { turn: 't-2' });
-    await s.tool('illuminate_open', {}, { turn: 't-2' });
+    await s.tool('illuminate_ux', {}, { turn: 't-2' });
     expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
     const other = { thread: '01a262fd-ed09-7f31-9020-c5dd32b90b79', turn: 't-9' };
     expect(await s.tool('illuminate_next', {}, other)).toContain(`illuminate request ${s.request}`);
@@ -200,7 +200,7 @@ describe('Codex\'s permission prompts on the map', () => {
     expect(await call).toContain('allow');
   });
 
-  it('lets Codex ask when the map stays out of view', async () => {
+  it('lets Codex ask when the page stays out of view', async () => {
     const s = await start({ pageHiddenMs: 400 });
     const ws = await s.openPage(undefined, 'out of view');
     const call = s.hook();
@@ -240,7 +240,7 @@ describe('Codex\'s permission prompts on the map', () => {
 });
 
 describe('the Codex plugin\'s hook', () => {
-  it('calls the tool illuminate answers, and Codex waits for it longer than the map does', () => {
+  it('calls the tool illuminate answers, and Codex waits for it longer than the page does', () => {
     const read = (f: string) => JSON.parse(readFileSync(join(plugin, f), 'utf8'));
     const manifest = read('.codex-plugin/plugin.json');
     const servers = read(manifest.mcpServers).mcpServers;

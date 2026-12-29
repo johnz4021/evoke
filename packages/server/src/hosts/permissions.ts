@@ -1,4 +1,4 @@
-// Claude Code's permission prompts and questions, shown on the map while it works for illuminate, so a build doesn't sit waiting in a
+// Claude Code's permission prompts and questions, shown on the page while it works for illuminate, so a build doesn't sit waiting in a
 // terminal nobody is looking at. The plugin's hooks (plugin/hooks/claude-code.json) call these two tools on this session's own
 // MCP server; Claude never sees them (they aren't listed). No channel flag is needed.
 // - PermissionRequest runs as Claude Code asks, and its answer can allow or deny. The terminal's own prompt shows at the
@@ -34,7 +34,7 @@ export const decide = (allow: boolean): Text => text(JSON.stringify({
     hookEventName: 'PermissionRequest',
     decision: allow ? { behavior: 'allow' } : {
       behavior: 'deny',
-      message: 'The person said no to this on the illuminate map. Don\'t do the same thing another way. Carry on with what you can do without it, and say in your reply what you left out because of it.',
+      message: 'The person said no to this on the illuminate page. Don\'t do the same thing another way. Carry on with what you can do without it, and say in your reply what you left out because of it.',
     },
   },
 }));
@@ -89,7 +89,7 @@ type Open = Asking & { by: string; input: Record<string, unknown>; settle: (r: T
 
 export function createPermissions(o: { bridge: Bridge; /** How long the page can answer before only the terminal can (default 25 min). */ waitMs?: number }) {
   const open: Open[] = [];
-  /** Tells the map being worked on; kept so what it was told can be taken back once its request is handed in. */
+  /** Tells the flow being worked on; kept so what it was told can be taken back once its request is handed in. */
   let tell: AtWork | null = null;
 
   const show = () => tell?.asking(open.map(({ by: _by, input: _input, settle: _settle, ...a }) => a));

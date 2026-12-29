@@ -2,7 +2,7 @@
 // line breaks, headings, bullet and numbered lists, code blocks, **bold**, *italic*, `code` and [links](https://…).
 // It builds React elements (never HTML strings), so nothing in the text can run on the page.
 import type { ReactNode } from 'react';
-import { MapRef } from './map-ref';
+import { FlowRef } from './flow-ref';
 
 type Block =
   | { kind: 'p'; text: string }
@@ -89,9 +89,9 @@ export function inline(text: string, key = 'i'): ReactNode[] {
     else if (m[5] !== undefined || m[6] !== undefined) out.push(<em key={k}>{inline(m[5] ?? m[6]!, k)}</em>);
     else if (m[7] !== undefined) {
       const url = m[8]!;
-      // Only real web links open; a part of the map (`box:<id>`) is a chip that shows it; anything else (a file path,
+      // Only real web links open; a screen (`box:<id>`) is a chip that shows it; anything else (a file path,
       // javascript:) stays as text.
-      if (url.startsWith('box:')) out.push(<MapRef key={k} id={url.slice(4)} part={m[9]?.trim() || null}>{inline(m[7], k)}</MapRef>);
+      if (url.startsWith('box:')) out.push(<FlowRef key={k} id={url.slice(4)} part={m[9]?.trim() || null}>{inline(m[7], k)}</FlowRef>);
       else out.push(/^https?:\/\//i.test(url) ? <a key={k} href={url} target="_blank" rel="noreferrer">{inline(m[7], k)}</a> : <span key={k}>{inline(m[7], k)}</span>);
     }
     at = m.index + m[0].length;

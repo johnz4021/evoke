@@ -96,7 +96,7 @@ describe('laying out the flow', () => {
 
 describe('following the server', () => {
   const page = { phase: 'ready' as const, meta: null, question: 'q', report: null, job: null, error: null, ux: null, pictures: null, agent: { name: 'Claude', asks: 'page' as const } } as unknown as Parameters<typeof onEvent>[0];
-  it('takes its own events and no other map\'s, and shows a job until it is over', () => {
+  it('takes its own events and no other flow\'s, and shows a job until it is over', () => {
     const ux = { yours: [] } as unknown as UxState;
     expect(onEvent(page, { type: 'ux', mapId: 'm', ux }, 'm').ux).toBe(ux);
     expect(onEvent(page, { type: 'ux', mapId: 'other', ux }, 'm')).toBe(page);
@@ -238,6 +238,6 @@ describe('a flow with nothing in the code yet', () => {
   it('doesn\'t call every screen new', () => expect(unmarked(v('Calm').flow).screens[0]!.mark).toBeUndefined());
   it('is in the list of flows by its title, also while it is being drawn', () => {
     const meta = (id: string, more: object) => ({ id, question: `about ${id}`, updatedAt: '2026-01-01', ...more }) as never;
-    expect(flowsFrom({ maps: [meta('one', { ux: true, title: 'One' }), meta('code', {})], making: [{ id: 'two', question: 'Two', ux: true }, { id: 'three', question: 'a map' }] }).map((f) => [f.id, f.title, !!f.making])).toEqual([['two', 'Two', true], ['one', 'One', false]]);
+    expect(flowsFrom({ maps: [meta('one', { title: 'One' })], making: [{ id: 'two', question: 'Two' }] }).map((f) => [f.id, f.title, !!f.making])).toEqual([['two', 'Two', true], ['one', 'One', false]]);
   });
 });

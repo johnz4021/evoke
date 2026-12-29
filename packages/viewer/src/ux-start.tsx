@@ -5,20 +5,18 @@ import { api, connect, pageUrl } from './api';
 import { asksInChat, DEFAULT_AGENT, updatedAgent } from './asking';
 import { navigate } from './nav';
 import { StopButton } from './stop';
-import type { MapMeta } from './types';
 import { flowsFrom, type FlowLink } from './ux-state';
 
 export function Start({ onStopped }: { onStopped: () => void }) {
   const [text, setText] = useState('');
   const [flows, setFlows] = useState<FlowLink[] | null>(null);
-  const [maps, setMaps] = useState<MapMeta[]>([]);
   const [repo, setRepo] = useState('');
   const [agent, setAgent] = useState(DEFAULT_AGENT);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const load = useCallback(() => {
-    api.list().then((r) => { setRepo(r.repo); setFlows(flowsFrom(r)); setMaps(r.maps.filter((m) => !m.ux)); setAgent((was) => updatedAgent(was, r.agent)); }, (e: Error) => setError(e.message));
+    api.list().then((r) => { setRepo(r.repo); setFlows(flowsFrom(r)); setAgent((was) => updatedAgent(was, r.agent)); }, (e: Error) => setError(e.message));
   }, []);
   // Stay connected while this page is open: it keeps illuminate running, and hears when it stops.
   useEffect(() => connect((e) => { if (e.type === 'agent') setAgent(e.agent); else if (e.type === 'job' && e.job === 'make') load(); }, (on) => { if (on) load(); }, onStopped), [load, onStopped]);
@@ -28,13 +26,13 @@ export function Start({ onStopped }: { onStopped: () => void }) {
     const what = text.trim();
     if (!what || busy) return;
     setBusy(true);
-    api.design(what).then(({ id }) => navigate(pageUrl(id, true)), (e: Error) => { setError(e.message); setBusy(false); });
+    api.start(what).then(({ id }) => navigate(pageUrl(id)), (e: Error) => { setError(e.message); setBusy(false); });
   };
   return (
     <div className="app ux">
       <header className="topbar">
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
-        <div className="topbar-map"><strong className="ux-title">{repo}</strong></div>
+        <div className="topbar-flow"><strong className="ux-title">{repo}</strong></div>
         <StopButton busy={!!flows?.some((f) => f.making)} agentName={agent.name} onStopped={onStopped} onError={setError} />
       </header>
       <main className="ux-start">
@@ -57,13 +55,7 @@ export function Start({ onStopped }: { onStopped: () => void }) {
           {!!flows?.length && (
             <nav className="ux-start-flows" aria-label="Your flows">
               <h2>Your flows</h2>
-              {flows.map((f) => <a key={f.id} href={pageUrl(f.id, true)}><strong>{f.title}</strong><span className="muted small">{f.making ? 'being drawn' : new Date(f.at!).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span></a>)}
-            </nav>
-          )}
-          {maps.length > 0 && (
-            <nav className="ux-start-flows" aria-label="Maps of the code">
-              <h2>Maps of the code</h2>
-              {maps.map((m) => <a key={m.id} href={pageUrl(m.id)}><span>{m.question}</span></a>)}
+              {flows.map((f) => <a key={f.id} href={pageUrl(f.id)}><strong>{f.title}</strong><span className="muted small">{f.making ? 'being drawn' : new Date(f.at!).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</span></a>)}
             </nav>
           )}
         </div>

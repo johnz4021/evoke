@@ -67,7 +67,7 @@ export function movedTo(e: Cited, beforeText: string, afterText: string): Cited 
   return best && best.score > 0.2 ? at(best.i) : null;
 }
 
-/** The map with the citations of `off` (boxes and arrows that no longer check out) moved to where those lines are now. */
+/** The flow with the citations of `off` (screens and arrows that no longer check out) moved to where those lines are now. */
 export function reanchor(map: CodeMap, off: ReadonlySet<string>, before: (file: string) => string | null, now: (file: string) => string | null): CodeMap {
   const move = <T extends MapNode | MapEdge>(x: T): T => {
     if (!off.has(x.id)) return x;

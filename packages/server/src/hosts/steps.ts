@@ -104,7 +104,7 @@ export function createSteps(o: { onStep: (s: Step) => object; dir?: string }) {
         fs.mkdirSync(dir, { recursive: true });
         fs.writeFileSync(fileOf(session), JSON.stringify({ port, secret }), { mode: 0o600 });
         known.add(session);
-      } catch { /* without it, the agent hears nothing between steps, and the map says so when it matters */ }
+      } catch { /* without it, the agent hears nothing between steps, and the page says so when it matters */ }
     },
     /** Whether any session's steps reach us. */
     following: () => known.size > 0,

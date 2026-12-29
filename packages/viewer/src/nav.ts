@@ -1,4 +1,4 @@
-// Moving between the home page and maps without reloading the page, so the connection to illuminate (and what's on screen)
+// Moving between the start page and flows without reloading the page, so the connection to illuminate (and what's on screen)
 // carries over. Links inside the app are plain <a href>s; a click on one is turned into a navigation here.
 import { useEffect, useState } from 'react';
 
@@ -16,8 +16,7 @@ export function usePath(): string {
     const onClick = (e: MouseEvent) => {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.('a[href]');
-      // Only plain links to another page of the app: a download (an exported picture's `blob:` link has this page's
-      // origin too) or anything not over http(s) is left to the browser.
+      // Only plain links to another page of the app: a download or anything not over http(s) is left to the browser.
       if (!(a instanceof HTMLAnchorElement) || a.target || a.hasAttribute('download') || a.protocol !== location.protocol || a.origin !== location.origin) return;
       e.preventDefault();
       navigate(`${a.pathname}${a.search}`);

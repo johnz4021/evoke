@@ -2,8 +2,8 @@
 // writing (on their own sign-in) instead of a separate Agent SDK session with its own key.
 //
 // The local illuminate server runs inside this process with a bridge `Agent` (bridge.ts), and work reaches the agent
-// in tool results: `illuminate_map` and `illuminate_submit` wait for the next request, so making a map (draft, check,
-// repair) runs within one turn. Only the person's browser can start work, and the page needs illuminate's token.
+// in tool results: `illuminate_ux` and `illuminate_submit` wait for the next request, so finding a flow and drawing its
+// screens runs within one turn. Only the person's browser can start work, and the page needs illuminate's token.
 //
 // This file is the plumbing both agents share. How work started on the page reaches the agent between turns, which
 // tools it has, and what it is told all differ between Claude Code and Codex, and live in `hosts/` (claude-code.ts,
@@ -15,33 +15,27 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { createBridge, type Bridge } from './bridge';
 import { openBrowser } from './browser';
-import type { Answer } from './explainer';
 import { hostIdOf, type AgentHost, type HostId } from './host';
 import { CLAUDE_CODE_INSTRUCTIONS, CLAUDE_CODE_TOOLS, createClaudeCode } from './hosts/claude-code';
 import { CODEX_INSTRUCTIONS, CODEX_TOOLS, createCodex, type QueueClient } from './hosts/codex';
 import { text, type ChannelKit, type Extra, type HostAdapter, type Text, type ToolDef } from './hosts/common';
 import type { RealScreensOptions } from './real-screens';
-import { capture, listScreens, type Shooter } from './screens';
 import { startServer, type IlluminateServer, type ServerEvent } from './server';
-import { createStore } from './store';
-import { VERSION, checkForUpdate, updateMessage, type InstalledVia, type Newer } from './updates';
 
 export { requestText } from './hosts/common';
 export { partsOf } from './hosts/codex';
 
 export type ChannelOptions = {
-  /** The repo maps are about unless a tool call names another (Claude Code passes CLAUDE_PROJECT_DIR). */
+  /** The project flows are about unless a tool call names another (Claude Code passes CLAUDE_PROJECT_DIR). */
   root: string;
   /** How a link is opened in the browser (tests pass a no-op). */
   open?: (url: string) => void;
   /** In Codex, how turns are queued in a paired chat (tests pass a stand-in; npm test never runs `codex`). */
   queue?: QueueClient;
-  /** How long `illuminate_map` and `illuminate_submit` wait for what comes next before handing the turn back (default 90 s; 40 s in Codex). */
+  /** How long `illuminate_ux` and `illuminate_submit` wait for what comes next before handing the turn back (default 90 s; 40 s in Codex). */
   waitMs?: number;
   /** In Codex, the longest text one tool result carries before a request is split into parts (default 28,000 characters). */
   partChars?: number;
-  /** How a page is screenshotted (tests pass a stand-in for the browser). */
-  shoot?: Shooter;
   /** Stand-ins for running the repo's app to picture its screens (tests). */
   screenTools?: RealScreensOptions['tools'];
   /** How often a waiting call sends progress (default 30 s). */
@@ -54,36 +48,34 @@ export type ChannelOptions = {
   afterLastTabMs?: number;
   /** Where the agents' hooks look for a session's illuminate (tests; default ~/.cache/illuminate/work). */
   workDir?: string;
-  /** How long the map waits for the agent to hear Stop (default 20 s). */
+  /** How long the page waits for the agent to hear Stop (default 20 s). */
   haltMs?: number;
-  /** In Codex, how long without a step before the map says so (default 2 min). */
+  /** In Codex, how long without a step before the page says so (default 2 min). */
   quietMs?: number;
-  /** In Codex, how long the map can answer a permission prompt before Codex asks itself (default 5 min). */
+  /** In Codex, how long the page can answer a permission prompt before Codex asks itself (default 5 min). */
   askWaitMs?: number;
-  /** In Codex, how long the map's page can be gone before Codex asks a permission prompt itself (default 3 s). */
+  /** In Codex, how long the page can be gone before Codex asks a permission prompt itself (default 3 s). */
   pageGoneMs?: number;
   /** In Codex, how long that page can be open but out of view before Codex asks itself (default 1 min). */
   pageHiddenMs?: number;
   /** Port for the local server (default 4317, or the next free one). */
   port?: number;
-  /** How illuminate was installed (the plugin passes `--via plugin`), which decides how an update is suggested. */
-  via?: InstalledVia;
-  /** Whether a newer version is out (default: ask npm, at most once a day; tests pass a stand-in). */
-  checkUpdate?: () => Promise<Newer | null>;
+  /** Set when the plugin started it, whose setup lets Codex's calls take long. */
+  via?: 'plugin';
 };
+
+/** The released version this is, set by the release build; undefined when running from a checkout. */
+declare const __ILLUMINATE_VERSION__: string | undefined;
+const VERSION = typeof __ILLUMINATE_VERSION__ === 'string' ? __ILLUMINATE_VERSION__ : undefined;
 
 // One text for every client: the instructions are sent before illuminate knows which agent connected, so each agent's
 // part is headed (and the tool results, which do know, say the rest).
 export const CHANNEL_INSTRUCTIONS = [
-  'illuminate draws checked, interactive maps of how this codebase works, in the person\'s browser. You do the reading and writing; illuminate checks every claim against the code before it shows anything.',
-  '- When the person asks how something works across files ("what happens when…", "how does X reach Y", "what did this change do"), what someone sees or goes through in the app (a user journey), or how a change would look before it\'s made ("how would we add…", "plan…"), or asks for a map, diagram or walkthrough, call illuminate_map with their question in their own words.',
-  '- A map can hold proposals: boxes and arrows that aren\'t in the code yet, or that would change or go, drawn on top of the code as it is. The request explains how. illuminate works out from the code which proposals are done, and an open map keeps up as the code changes, so the person sees what you build.',
-  '- A map can show a change that was made: "what did you just change?", "what did the last commit do?". The request explains how. You draw the code as it is now and name the commit to compare with; illuminate works out from the two versions what is new, different or gone. Use it when the person wants to see what a task changed.',
-  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), to design something it doesn\'t have yet or an app that doesn\'t exist yet, or asks for the design page, call illuminate_ux with what they said. It opens a page with the app\'s screens in the order people go through them, and a conversation with you beside them. What they say there comes to you as requests, with what they pointed at; you can answer, draw versions of a screen for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
-  '- illuminate gives you work as requests in tool results. Each request says what to do and the JSON to return. Explore the code with Read, Grep and Glob, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
-  '- A picture of the screen can ground a map for people who don\'t read code. Use your judgement: when a flow starts from something the person sees (a button, a form, a page) a screen on that box helps; for backend-only questions leave screens out. illuminate_screens lists what this repo can show; illuminate_capture screenshots a page already running on this machine, or an HTML file in the repo, and shows you the result. Look at it before using it: if it shows a login page, an error or the wrong state, don\'t use it. Never start the app yourself to get a screenshot. When nothing is running, a map can still show a wireframe of the page drawn from the code; the request explains how.',
+  'illuminate is where the person works on the design of their app: a page in their browser with the app\'s screens, in the order people go through them, and a conversation with you beside them.',
+  '- When the person wants to see or work on how the app looks or flows (its screens, its UX, a redesign), to design something it doesn\'t have yet, or an app that doesn\'t exist yet, call illuminate_ux with what they said. What they say on the page comes to you as requests, with what they pointed at; you can answer, draw versions of a screen or of the flow for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
+  '- Each request says what to do and the JSON to return. Do it, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
   '- Never read secret files (.env, keys).',
-  '- Answers are shown on the map. In the chat or terminal, say at most a sentence or two.',
+  '- What you hand in is shown on the page. In the chat or terminal, say at most a sentence or two.',
   ...CLAUDE_CODE_INSTRUCTIONS,
   ...CODEX_INSTRUCTIONS,
 ].join('\n');
@@ -104,13 +96,10 @@ export function createChannel(o: ChannelOptions) {
   const servers = new Map<string, Promise<IlluminateServer>>();
   /** Listeners for "something finished", so a waiting tool call can say so. `shown`: the page shows it all, so there is nothing to tell. */
   const finished = new Set<(message: string, shown?: boolean) => void>();
-  const lastReport = new Map<string, { confirmed: number; claims: number; hidden: string[] }>();
-  /** The latest answer on each map, for what the agent is told once it's checked. */
-  const lastAnswer = new Map<string, Answer>();
-  /** Maps whose screens are being put on them, and the question of those just made, which are announced once that's done. */
+  /** Flows whose screens are being drawn, and the question of those just made, which are announced once that's done. */
   const picturing = new Set<string>();
   const awaitingScreens = new Map<string, string>();
-  /** Design pages whose first message follows once their screens are drawn. */
+  /** Flows whose first message follows once their screens are drawn. */
   const sayingMore = new Set<string>();
 
   const mcp = new Server(
@@ -146,7 +135,7 @@ export function createChannel(o: ChannelOptions) {
         port: o.port ?? PORT,
         agent: bridge.agent,
         screenTools: o.screenTools,
-        // The person's own agent session does the work, and it can edit: a change asked for on the map is made there.
+        // The person's own agent session does the work, and it can edit: a change asked for on the page is made there.
         agentEdits: true,
         page: host().settings().page,
         // Stop, or closing the last tab, stops the page's server. The MCP server itself stays connected, so the next
@@ -166,29 +155,13 @@ export function createChannel(o: ChannelOptions) {
   };
 
   async function onEvent(root: string, e: ServerEvent) {
-    if (e.type === 'map') lastReport.set(e.mapId, {
-      confirmed: e.report.summary.confirmed,
-      claims: e.report.summary.claims,
-      hidden: Object.entries(e.report.screens ?? {}).filter(([, c]) => c.status !== 'confirmed').map(([id, c]) => `${id} (${c.reasons.join('; ')})`),
-    });
-    if (e.type === 'answer' || e.type === 'answerUpdate') lastAnswer.set(e.mapId, e.answer);
     const h = host();
     const ready = async (mapId: string, question: string, screens = '') => {
       const s = await servers.get(root);
-      if (s && createStore(root).get(mapId)?.meta.ux) {
-        return [`The design page for "${question}" is ready: ${s.pageUrl(mapId)}`, screens, 'Tell the person in a sentence: they can open a screen, point at anything on it and talk to you about it there, and drag, add or take out screens in the flow.', h.followUp].filter(Boolean).join('\n');
-      }
-      const r = lastReport.get(mapId);
-      return [
-        `The map for "${question}" is ready${r ? `: ${r.confirmed} of ${r.claims} claims confirmed against the code` : ''}.`,
-        screens,
-        r?.hidden.length ? `Screens left out because they didn't check out: ${r.hidden.join(', ')}.` : '',
-        ...h.mapReady(s ? s.pageUrl(mapId) : null),
-        h.followUp,
-      ].filter(Boolean).join('\n');
+      return [`The flow for "${question}" is ready${s ? `: ${s.pageUrl(mapId)}` : '.'}`, screens, 'Tell the person in a sentence: they can open a screen, point at anything on it and talk to you about it there, and drag, add or take out screens in the flow.', h.followUp].filter(Boolean).join('\n');
     };
-    // The app's own screens go on after the map is shown, and need the agent for sample data: what is said about a map
-    // waits for them, so the agent keeps its turn until then. Pictures asked for later on the page end with a line too.
+    // The screens are drawn after the flow is shown: what is said about it waits for them, so the agent keeps its turn
+    // until then. Screens drawn later end with a line too.
     if (e.type === 'pictures') {
       if (e.pictures?.state === 'working') return void picturing.add(e.mapId);
       if (!picturing.delete(e.mapId)) return;
@@ -196,26 +169,23 @@ export function createChannel(o: ChannelOptions) {
       if (sayingMore.delete(e.mapId)) return;
       const made = awaitingScreens.get(e.mapId);
       awaitingScreens.delete(e.mapId);
-      const how = e.pictures?.state === 'failed' ? `Not every screen could be shown: ${e.pictures.text}` : 'The screens are on its boxes.';
+      const how = e.pictures?.state === 'failed' ? `Not every screen could be shown: ${e.pictures.text}` : 'Its screens are there.';
       const message = made !== undefined ? await ready(e.mapId, made, how) : [how, h.followUp].filter(Boolean).join('\n');
       for (const f of [...finished]) f(message);
       return;
     }
     if (e.type !== 'job' || e.status === 'started') return;
-    if (e.ux?.more && e.job === 'make') return void (e.picturing && sayingMore.add(e.mapId));
-    if (e.ux && e.job === 'ask') {
-      // Asked on a design page: the page shows it, and what they asked for next may already be on its way.
-      if (e.ux.more) return;
+    if (e.job === 'ask') {
+      // The page shows it, and what they asked for next may already be on its way.
+      if (e.more) return;
       const said = e.status === 'failed' ? `That stopped before it was done: ${e.error ?? 'unknown error'}. The page says so.` : 'It is done, and the page shows it. Your reply is there, so don\'t repeat it here.';
       for (const f of [...finished]) f([said, h.followUp].filter(Boolean).join('\n'), e.status !== 'failed');
       return;
     }
+    if (e.more) return void (e.picturing && sayingMore.add(e.mapId));
     if (e.picturing) return void awaitingScreens.set(e.mapId, e.question);
-    let message: string;
-    if (e.status === 'failed') message = [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n');
-    else if (e.job === 'make') message = await ready(e.mapId, e.question);
-    else message = h.answered(e, root, lastAnswer.get(e.mapId));
-    for (const f of [...finished]) f(message, e.job === 'ask' && e.status !== 'failed');
+    const message = e.status === 'failed' ? [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n') : await ready(e.mapId, e.question);
+    for (const f of [...finished]) f(message);
   }
 
   /**
@@ -229,7 +199,7 @@ export function createChannel(o: ChannelOptions) {
     if (token === undefined) return () => {};
     const beat = setInterval(() => {
       void extra
-        .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++beats, message: 'Waiting for the map' } })
+        .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++beats, message: 'Waiting for the page' } })
         .catch(() => {});
     }, heartbeatMs);
     beat.unref?.();
@@ -289,17 +259,6 @@ export function createChannel(o: ChannelOptions) {
     codex: createCodex(kit, { partChars: o.partChars ?? 28_000, queue: o.queue, askWaitMs: o.askWaitMs, pageGoneMs: o.pageGoneMs, pageHiddenMs: o.pageHiddenMs, quietMs: o.quietMs, workDir: o.workDir, longCalls: o.via === 'plugin' }),
   };
 
-  // A newer version is mentioned once, with the first map of the session, if the check answers within a moment.
-  let updateChecked = false;
-  const updateNote = async (): Promise<string | null> => {
-    if (updateChecked) return null;
-    updateChecked = true;
-    const check = o.checkUpdate ?? (() => checkForUpdate({ tag: host().settings().releaseTag }));
-    const newer = await Promise.race([check(), new Promise<null>((r) => setTimeout(() => r(null), 1500).unref?.())]);
-    const via = o.via ?? 'mcp';
-    return newer ? updateMessage(newer, via, host().updateAdvice(via)) : null;
-  };
-
   mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: host().tools.map((t) => ({ ...t })) as never }));
 
   mcp.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<Text> => {
@@ -310,31 +269,34 @@ export function createChannel(o: ChannelOptions) {
       const own = await h.call(req.params.name, args, extra);
       if (own) return own;
       switch (req.params.name) {
-        case 'illuminate_ux':
-        case 'illuminate_map': {
-          const design = req.params.name === 'illuminate_ux';
-          const question = String((design ? args.what : args.question) ?? '').trim();
-          if (!question && !design) return text('Pass the person\'s question.', true);
+        case 'illuminate_ux': {
+          const what = String(args.what ?? '').trim();
           const server = await serverFor(rootOf(args.repo));
-          if (!question) {
-            // Their flows, and where to start a new one: what they type there comes as a request.
-            const url = server.pageUrl();
+          const flows = server.flows();
+          const named = typeof args.flow === 'string' ? args.flow.trim() : '';
+          if (named && !flows.some((f) => f.id === named)) return text(`There is no flow "${named}" here.${flows.length ? ` There are: ${flows.map((f) => `${f.id} ("${f.title}")`).join(', ')}.` : ''}`, true);
+          if (named || !what) {
+            // A flow they have; or all of them, and where to start a new one: what they type there comes as a request.
+            const url = server.pageUrl(named || undefined);
             open(url);
-            const update = await updateNote();
-            return text([h.opening(url), 'It shows the flows they have here and asks what they want to work on. Tell them in a sentence.', h.followUp, update ?? ''].filter(Boolean).join('\n'));
+            return text([
+              h.opening(url),
+              named ? 'It shows the flow as they left it.' : 'It shows the flows they have here and asks what they want to work on. Tell them in a sentence.',
+              h.followUp,
+              ...(!named && flows.length ? ['', 'Their flows (`flow` opens one):', ...flows.slice(0, 20).map((f) => `${f.id}  ${f.title}`)] : []),
+            ].filter(Boolean).join('\n'));
           }
-          const id = server.startMap(question, { ux: design });
+          const id = server.startFlow(what);
           // The job runs asynchronously, so listening now misses neither the first request nor an early failure.
           const next = whatNext(extra);
           const url = server.pageUrl(id);
           open(url);
-          const [first, update] = await Promise.all([next, updateNote()]);
+          const first = await next;
           return {
             ...first,
             content: [
               { type: 'text', text: `${h.opening(url)}\n` },
               ...first.content,
-              ...(update ? [{ type: 'text' as const, text: update }] : []),
             ],
           };
         }
@@ -353,7 +315,7 @@ export function createChannel(o: ChannelOptions) {
         case 'illuminate_fail': {
           const id = String(args.request_id ?? '');
           const ok = bridge.fail(id, String(args.reason ?? 'no reason given'));
-          return text(ok ? 'Told the person on the map.' : 'No such request is waiting.');
+          return text(ok ? 'Told the person on the page.' : 'No such request is waiting.');
         }
         case 'illuminate_draw': {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
@@ -361,50 +323,6 @@ export function createChannel(o: ChannelOptions) {
           const { problems, shown } = at.draw(args.versions);
           if (problems.length) return text(`Not shown yet. Put these right and draw them again:\n${problems.map((p) => `- ${p}`).join('\n')}`, true);
           return text(['It is on the canvas. Carry on with the request.', ...shown].join('\n'));
-        }
-        case 'illuminate_screens': {
-          const root = rootOf(args.repo);
-          const port = (await servers.get(root))?.port;
-          return text(await listScreens(root, { skipPorts: port ? [port] : [] }));
-        }
-        case 'illuminate_capture': {
-          const root = rootOf(args.repo);
-          const target = typeof args.url === 'string' && args.url ? { url: args.url } : typeof args.file === 'string' && args.file ? { file: args.file } : null;
-          if (!target) return text('Pass `url` (a page on this machine) or `file` (an .html file in the repo).', true);
-          const stop = keepAlive(extra);
-          try {
-            const r = await capture(root, target, o.shoot);
-            if (!r.ok) return text(r.reason, true);
-            const c = r.result.capture;
-            const labels = [...new Set(c.elements.map((e) => `${e.tag} "${e.text}"`))].slice(0, 40);
-            return {
-              content: [
-                {
-                  type: 'text',
-                  text: [
-                    `Captured as ${c.id}${c.title ? ` ("${c.title}")` : ''}. Look at the image below before using it.`,
-                    `To show it on a box: "screen": { "kind": "capture", "capture": "${c.id}", "highlight": "<label of the thing this box is about>" }. A highlight must be one of the labels below and also appear in the code the box cites; leave it out if nothing fits.`,
-                    '',
-                    labels.length ? `Labelled things visible:\n${labels.map((l) => `  - ${l}`).join('\n')}` : 'Nothing labelled is visible on it.',
-                    '',
-                    `Text on the page: ${h.pageText(r.result.text) || '(none)'}`,
-                  ].join('\n'),
-                },
-                { type: 'image', data: r.result.png.toString('base64'), mimeType: 'image/png' },
-              ],
-            };
-          } finally {
-            stop();
-          }
-        }
-        case 'illuminate_open': {
-          const root = rootOf(args.repo);
-          const server = await serverFor(root);
-          const mapId = typeof args.map_id === 'string' && args.map_id ? args.map_id : undefined;
-          const url = server.pageUrl(mapId);
-          open(url);
-          const maps = createStore(root).list().slice(0, h.mapsListed);
-          return text([...h.opened(url).filter(Boolean), '', maps.length ? 'Saved maps:' : 'No maps saved in this repo yet.', ...maps.map((m) => `${m.id}  ${m.question}`)].join('\n'));
         }
         default:
           return text(`Unknown tool: ${req.params.name}`, true);

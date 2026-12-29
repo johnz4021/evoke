@@ -1,4 +1,4 @@
-// A map made for design work (`meta.ux`): its page shows the app as its flow of screens, drawn from its code
+// A flow's page: the app's screens in the order people go through them, drawn from its code
 // (drawings.ts), beside a conversation with the agent. Two things come from the person:
 // - what the person says there (`message`), about a screen, something they clicked on it, a place between two screens,
 //   several screens they picked, or the whole flow. It is one
@@ -11,7 +11,7 @@
 // Drawings say so when the code changed elsewhere. Where the person chose to see the running app, its pictures follow the
 // code by themselves (live.ts). The flow follows it too: after a change, citations that only got new words are moved by
 // code (reanchor.ts), and the agent redraws the flow only when that isn't enough, when it says the flow changed, or a
-// version of it was built. The map always shows the app as it is now: no proposals, no before and after.
+// version of it was built. The flow itself always shows the app as it is now; what could be is a version of it.
 import * as crypto from 'node:crypto';
 import type { z } from 'zod';
 import { check, createRepoReader, FRAMES, parseMap, readCapture, type CodeMap, type FrameKind } from '@illuminate/core';
@@ -24,7 +24,7 @@ import type { Live, LiveState } from './live';
 import { applyPatch } from './maker';
 import { patchRepairPrompt } from './prompts';
 import { reanchor } from './reanchor';
-import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawVersions, type RawVersion } from './schemas';
+import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawVersions, type RawVersion } from './schemas';
 import type { StoredMap } from './store';
 import { heldThen, rememberTree, takeBack, writtenSince, type Stood, type Written } from './takeback';
 import { chatPrompt, redrawPrompt, saidAbout, versionsAgainPrompt, type About, type Picked, type PointedAt, type Turn } from './ux-prompts';
@@ -116,7 +116,7 @@ export type UxDeps = {
   drawings: Drawings;
   publish: (m: StoredMap) => void;
   tell: (mapId: string, state: UxState) => void;
-  /** Whether other work is under way on this map (a question, its first drawing). */
+  /** Whether other work is under way on this flow (a question, its first drawing). */
   taken: (mapId: string) => boolean;
   /** Starts and ends the job the page shows, with its Stop, its permission prompts and what the agent is on. */
   begin: (mapId: string, question: string, then: Stood | null) => { signal: AbortSignal; onProgress: NonNullable<Parameters<Agent>[0]['onProgress']>; said: () => string[]; /** How many of the things said meanwhile (`pass`) it has heard. */ heard: () => number; status: (text: string) => void };
@@ -273,7 +273,7 @@ export function createUx(d: UxDeps) {
       let problems: string[];
       if (raw.success) {
         if (!raw.data.edits.length && !raw.data.creates.length) return made(raw.data, res.sessionId);
-        const fix = proposeFix(d.root, need(mapId).map, { summary: raw.data.concept.slice(0, 600), edits: raw.data.edits, creates: raw.data.creates });
+        const fix = proposeFix(d.root, { summary: raw.data.concept.slice(0, 600), edits: raw.data.edits, creates: raw.data.creates });
         const done = fix.ok ? applyFix(d.root, fix.proposal) : fix;
         if (done.ok) return made(raw.data, res.sessionId);
         problems = done.problems;
@@ -405,7 +405,7 @@ export function createUx(d: UxDeps) {
 
   const unconfirmed = (map: CodeMap): Set<string> => {
     const r = check(map, d.root);
-    return new Set([...Object.entries(r.nodes), ...Object.entries(r.edges), ...Object.entries(r.absences)].filter(([, c]) => c.status === 'unconfirmed').map(([id]) => id));
+    return new Set([...Object.entries(r.nodes), ...Object.entries(r.edges)].filter(([, c]) => c.status === 'unconfirmed').map(([id]) => id));
   };
 
   /** Brings the flow up to the code after a change. `built`: the version of it that was built. Whether the flow now shows it. */
@@ -444,21 +444,17 @@ export function createUx(d: UxDeps) {
     let best: { map: CodeMap; off: number } | null = null;
     let resume = session;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const res = await d.agent({ prompt, label: 'Bringing the flow of screens up to the code', schema: MAP_PATCH_SCHEMA, cwd: d.root, resume, model: d.model, onProgress: job.onProgress, signal: job.signal });
+      const res = await d.agent({ prompt, label: 'Bringing the flow of screens up to the code', schema: FLOW_PATCH_SCHEMA, cwd: d.root, resume, model: d.model, onProgress: job.onProgress, signal: job.signal });
       spend(mapId, res.cost, res.sessionId);
       resume = res.sessionId;
       const patched = applyPatch(map, res.output);
       const problems = patched.ok ? [] : [...patched.problems];
       if (patched.ok) {
-        const planned = [...patched.map.nodes, ...patched.map.edges].filter((x) => x.proposed || x.removed).map((x) => x.id);
-        if (planned.length) problems.push(`${planned.join(', ')}: the flow shows only what is in the code now, so no \`proposed\` or \`removed\``);
-        else {
-          const left = unconfirmed(patched.map);
-          if (!best || left.size < best.off) best = { map: patched.map, off: left.size };
-          if (!left.size) break;
-          const r = check(patched.map, d.root);
-          for (const [id, c] of [...Object.entries(r.nodes), ...Object.entries(r.edges)]) if (left.has(id)) problems.push(`${id}: ${c.reasons.join('; ')}`);
-        }
+        const left = unconfirmed(patched.map);
+        if (!best || left.size < best.off) best = { map: patched.map, off: left.size };
+        if (!left.size) break;
+        const r = check(patched.map, d.root);
+        for (const [id, c] of [...Object.entries(r.nodes), ...Object.entries(r.edges)]) if (left.has(id)) problems.push(`${id}: ${c.reasons.join('; ')}`);
       }
       prompt = patchRepairPrompt(problems);
     }

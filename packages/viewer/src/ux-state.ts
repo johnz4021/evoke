@@ -55,9 +55,9 @@ export const unmarked = (f: Flow): Flow => {
 };
 /** One of the project's design pages, in a list of them. `at`: when it was last worked on. */
 export type FlowLink = { id: string; title: string; at?: string; making?: true };
-export const flowsFrom = (r: { maps: readonly MapMeta[]; making: readonly { id: string; question: string; ux?: boolean }[] }): FlowLink[] => [
-  ...r.making.filter((m) => m.ux && !r.maps.some((x) => x.id === m.id)).map((m) => ({ id: m.id, title: m.question, making: true as const })),
-  ...r.maps.filter((m) => m.ux).map((m) => ({ id: m.id, title: m.title ?? m.question, at: m.updatedAt })),
+export const flowsFrom = (r: { maps: readonly MapMeta[]; making: readonly { id: string; question: string }[] }): FlowLink[] => [
+  ...r.making.filter((m) => !r.maps.some((x) => x.id === m.id)).map((m) => ({ id: m.id, title: m.question, making: true as const })),
+  ...r.maps.map((m) => ({ id: m.id, title: m.title ?? m.question, at: m.updatedAt })),
 ];
 /** A flow without what a version of it takes out, which is only drawn to be seen gone. */
 export const withoutGone = (f: Flow): Flow => ({ screens: f.screens.filter((s) => s.mark !== 'gone'), arrows: f.arrows.filter((a) => a.mark !== 'gone') });

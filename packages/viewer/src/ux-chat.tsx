@@ -6,9 +6,9 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api, pageUrl, type JobInfo } from './api';
 import { Drawn } from './drawn';
 import { followTarget, latestBelow } from './follow';
-import { MapRefs } from './map-ref';
+import { FlowRefs } from './flow-ref';
 import { Markdown } from './markdown';
-import { NowLine } from './panel';
+import { NowLine } from './now-line';
 import { FlowThumb, type Size } from './ux-flow';
 import type { Card } from './ux-layout';
 import { kindOf } from './ux-screen';
@@ -89,7 +89,7 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
           })}
         </div>
       )}
-      {e.another && <a className="btn ux-another" href={pageUrl(e.another.id, true)}>{e.another.name} →</a>}
+      {e.another && <a className="btn ux-another" href={pageUrl(e.another.id)}>{e.another.name} →</a>}
       {e.status === 'working' && (
         <div className="ux-now" role="status">
           <p><i className="building-dot" aria-hidden="true" />{job ? workingOn(job, agent) : `${agent} is working`}</p>
@@ -168,7 +168,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
     <section className="ux-chat" aria-label="Conversation">
       <div className="ux-turns" ref={list}>
         {!turns.length && <p className="ux-hello muted">Ask {agent} about these screens, or say what should be different. Press + to say something about that place in the flow, or open a screen and click the part you mean.</p>}
-        <MapRefs.Provider value={refs}>
+        <FlowRefs.Provider value={refs}>
           <ol>
             {turns.map((e) => (
               <Turn
@@ -177,7 +177,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
               />
             ))}
           </ol>
-        </MapRefs.Provider>
+        </FlowRefs.Provider>
       </div>
       {closed ? <p className="ux-say muted small">{closed}</p> : (
         <form className="ux-say" onSubmit={(e) => { e.preventDefault(); send(); }}>

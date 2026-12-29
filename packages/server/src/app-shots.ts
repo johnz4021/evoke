@@ -274,7 +274,7 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
         const error = String((await evaluate(ERROR_SHOWN)) ?? '');
         await evaluate(HIDE_DEV);
         // What the box is about may be further down the page.
-        if (!whole) for (const words of [screen.highlight, ...screen.shows]) if (words && (await evaluate(bringIntoView(words)))) break;
+        if (!whole) for (const words of screen.shows) if (words && (await evaluate(bringIntoView(words)))) break;
         await new Promise((r) => setTimeout(r, 80));
         const shot = await readTab(c, tab, whole);
         const at = new URL(String(await evaluate('location.href')));

@@ -1,8 +1,7 @@
 // Where a design page's screens go (ux-flow.tsx): left to right in the order people reach them. A column is one step
 // further in, so every arrow points right except one that goes back; the way most people take is the top row, and every
 // other way is a row below, in the columns of its own steps. It gets wide rather than tall, and is moved along.
-import type { Box, Point } from './layout';
-import { cornered } from './paths';
+import { cornered, type Box, type Point } from './paths';
 import type { Flow } from './types';
 
 /** A screen's card: its picture (the shape of what the app is used in), then its name. */

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_MAP_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, FLOW_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_PATCH_SCHEMA } from '../src/schemas';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/booking-app', import.meta.url));
 
@@ -49,7 +49,7 @@ const NAMES: Record<string, [string, string, string]> = {
 };
 
 /** The app's flow as its code has it now, as Claude would draw it. */
-export function bookingMap(root: string, question = 'booking a class') {
+export function bookingFlow(root: string) {
   const read = (f: string) => readFileSync(join(root, f), 'utf8');
   const cite = (file: string, text: string) => {
     const lines = read(file).split('\n');
@@ -61,14 +61,13 @@ export function bookingMap(root: string, question = 'booking a class') {
   const node = (s: string) => {
     const known = NAMES[s];
     const title = /<h1>(.*?)<\/h1>/.exec(read(file(s)))?.[1] ?? s;
-    return { id: s, area: 'booking', kind: 'screen', name: known?.[0] ?? title, explain: { concept: known?.[1] ?? `They see ${title}.` }, evidence: [cite(file(s), known && read(file(s)).includes(known[2]) ? known[2] : '<h1>')] };
+    return { id: s, name: known?.[0] ?? title, about: known?.[1] ?? `They see ${title}.`, evidence: [cite(file(s), known && read(file(s)).includes(known[2]) ? known[2] : '<h1>')] };
   };
   return {
-    version: 1, question, view: 'journey', areas: [{ id: 'booking', label: 'Booking' }], absences: [], tour: [],
-    nodes: [...steps.map(node), ...(steps.includes('time') ? [{ id: 'full', area: 'booking', kind: 'screen', name: 'Fully booked', branch: 'No times left', explain: { concept: 'They hear there is nothing free and can ask to be told.' }, evidence: [cite(file('time'), 'function NoTimes')] }] : [])],
-    edges: [
-      ...steps.slice(0, -1).map((s, i) => ({ id: `${s}-${steps[i + 1]}`, from: s, to: steps[i + 1]!, kind: 'then', label: s === 'time' ? 'picks a time' : `taps ${/>([^<>{}]+)<\/button>/.exec(read(file(s)))?.[1] ?? 'the way on'}`, evidence: [cite(file(s), `next('${s}')`)] })),
-      ...(steps.indexOf('time') > 0 ? [{ id: 'to-full', from: steps[steps.indexOf('time') - 1]!, to: 'full', kind: 'then', label: 'nothing is free', branch: 'No times left', evidence: [cite(file('time'), '!day.times.length')] }] : []),
+    screens: [...steps.map(node), ...(steps.includes('time') ? [{ id: 'full', name: 'Fully booked', branch: 'No times left', about: 'They hear there is nothing free and can ask to be told.', evidence: [cite(file('time'), 'function NoTimes')] }] : [])],
+    arrows: [
+      ...steps.slice(0, -1).map((s, i) => ({ id: `${s}-${steps[i + 1]}`, from: s, to: steps[i + 1]!, label: s === 'time' ? 'picks a time' : `taps ${/>([^<>{}]+)<\/button>/.exec(read(file(s)))?.[1] ?? 'the way on'}`, evidence: [cite(file(s), `next('${s}')`)] })),
+      ...(steps.indexOf('time') > 0 ? [{ id: 'to-full', from: steps[steps.indexOf('time') - 1]!, to: 'full', label: 'nothing is free', branch: 'No times left', evidence: [cite(file('time'), '!day.times.length')] }] : []),
     ],
   };
 }
@@ -169,11 +168,11 @@ function buildNew(root: string) {
   mkdirSync(join(root, 'src/screens'), { recursive: true });
   for (const s of NEW) writeFileSync(join(root, fileOf(s.id)), `export function ${s.id}({ next }) {\n  return (\n    <>\n      <h1>${s.name}</h1>\n      <p className="lede">${s.about}</p>\n      <button onClick={() => next('${s.id}')}>${s.button}</button>\n    </>\n  );\n}\n`);
 }
-function newMap(root: string) {
+function newFlow(root: string) {
   const cite = (id: string, text: string) => { const lines = readFileSync(join(root, fileOf(id)), 'utf8').split('\n'); const i = lines.findIndex((l) => l.includes(text)); return { file: fileOf(id), line: i + 1, text: lines[i]!.trim() }; };
   return {
-    nodes: NEW.map((s) => ({ id: s.id, area: 'app', kind: 'screen', name: s.name, explain: { concept: s.about }, evidence: [cite(s.id, '<h1>')] })),
-    edges: newArrows.map((a) => ({ id: `${a.from}-${a.to}`, ...a, kind: 'then', evidence: [cite(a.from, '<button')] })),
+    screens: NEW.map((s) => ({ id: s.id, name: s.name, about: s.about, evidence: [cite(s.id, '<h1>')] })),
+    arrows: newArrows.map((a) => ({ id: `${a.from}-${a.to}`, ...a, evidence: [cite(a.from, '<button')] })),
   };
 }
 
@@ -185,12 +184,12 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
     o.asked?.push(req);
     const done = (output: unknown) => ({ output, sessionId: 'booking', cost: 0 });
     const say = async (text: string) => { req.onProgress?.({ kind: 'read', text }); await wait(); };
-    if (req.schema === DESIGN_MAP_SCHEMA) {
+    if (req.schema === FLOW_SCHEMA) {
       await say('Reading src/main.jsx');
       await say('Reading src/flow.js');
-      const question = /## The question\n(.*)/.exec(req.prompt)?.[1] ?? '';
-      if (/\binvit|\bfriends?\b/i.test(question)) return done({ ...bookingMap(root, question), nodes: [], edges: [], title: 'Inviting a friend' });
-      return done({ ...bookingMap(root, question || undefined), title: 'Booking a class', ...(/\b(shorter|fewer|should)\b/.test(question) ? { asks: true } : {}) });
+      const question = /## What they want to work on\n(.*)/.exec(req.prompt)?.[1] ?? '';
+      if (/\binvit|\bfriends?\b/i.test(question)) return done({ screens: [], arrows: [], title: 'Inviting a friend' });
+      return done({ ...bookingFlow(root), title: 'Booking a class', ...(/\b(shorter|fewer|should)\b/.test(question) ? { asks: true } : {}) });
     }
     if (req.schema === APP_PLAN_SCHEMA) {
       await wait();
@@ -297,13 +296,13 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
       await wait(2);
       return done({ concept, ...(files.length && words && to && screen && inDrawing(words) ? { drawings: { screens: [draws(words, to)] } } : {}) });
     }
-    if (req.schema === MAP_PATCH_SCHEMA) {
+    if (req.schema === FLOW_PATCH_SCHEMA) {
       await wait();
-      if (existsSync(join(root, fileOf('invite')))) return done(newMap(root));
-      const now = bookingMap(root);
-      const was = JSON.parse(/## The flow as it is drawn now \(JSON\)\n(.*)/.exec(req.prompt)?.[1] ?? '{"nodes":[],"edges":[]}') as { nodes: { id: string }[]; edges: { id: string }[] };
-      const ids = new Set([...now.nodes, ...now.edges].map((x) => x.id));
-      return done({ nodes: now.nodes, edges: now.edges, remove: [...was.nodes, ...was.edges].map((x) => x.id).filter((id) => !ids.has(id)) });
+      if (existsSync(join(root, fileOf('invite')))) return done(newFlow(root));
+      const now = bookingFlow(root);
+      const was = JSON.parse(/## The flow as it is drawn now \(JSON\)\n(.*)/.exec(req.prompt)?.[1] ?? '{"screens":[],"arrows":[]}') as { screens: { id: string }[]; arrows: { id: string }[] };
+      const ids = new Set([...now.screens, ...now.arrows].map((x) => x.id));
+      return done({ screens: now.screens, arrows: now.arrows, remove: [...was.screens, ...was.arrows].map((x) => x.id).filter((id) => !ids.has(id)) });
     }
     throw new Error('The stand-in doesn\'t know this request.');
   };

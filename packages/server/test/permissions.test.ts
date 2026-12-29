@@ -1,4 +1,4 @@
-// Claude Code's permission prompts on the map: what the page is shown, that its answer reaches the hook, and that it
+// Claude Code's permission prompts on the page: what it is shown, that its answer reaches the hook, and that it
 // stops asking once the prompt was answered in the terminal. The client plays Claude Code calling the plugin's hooks.
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Asking } from '../src/agent';
 import { createChannel } from '../src/channel';
 import { describeAsk, PERMISSION_TOOL, WAITING_TOOL } from '../src/hosts/permissions';
-import { cleanup, copyCareApp, runHook, waitFor } from './helpers';
+import { cleanup, copyCareApp, requestIn, runHook, waitFor } from './helpers';
 
 describe('what the page is asked to approve', () => {
   it('shows the command or the change itself', () => {
@@ -31,7 +31,7 @@ describe('what the page is asked to approve', () => {
   });
 });
 
-describe('permission prompts on the map', () => {
+describe('permission prompts on the page', () => {
   let client: Client;
   let channel: ReturnType<typeof createChannel>;
   let home: string;
@@ -62,9 +62,9 @@ describe('permission prompts on the map', () => {
     // Nothing is being worked on yet: the person's own prompts stay in their terminal.
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
     // The first of illuminate's own tools is asked about like any other.
-    expect(await hook('mcp__illuminate__illuminate_map', { question: 'What happens?' })).toBe('{}');
+    expect(await hook('mcp__illuminate__illuminate_ux', { what: 'the notes' })).toBe('{}');
 
-    request = /illuminate request (r\d+)/.exec(await tool('illuminate_map', { question: 'What happens when a patient converts?' }))![1]!;
+    request = requestIn(await tool('illuminate_ux', { what: 'looking after a patient' }));
     page = new URL(opened[0]!);
     mapId = page.pathname.split('/').pop()!;
   });
@@ -100,8 +100,8 @@ describe('permission prompts on the map', () => {
       expect(JSON.parse(await hook(name, {})).hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
     }
     expect(await asking()).toEqual([]);
-    // Screenshots, and another server's tool with a name like ours, still ask.
-    for (const name of ['mcp__illuminate__illuminate_capture', 'mcp__other__illuminate_submit', 'mcp__other__illuminate__illuminate_submit']) {
+    // Another server's tool with a name like ours still asks.
+    for (const name of ['mcp__other__illuminate_submit', 'mcp__other__illuminate__illuminate_submit']) {
       const call = hook(name, { url: 'http://localhost:3000' });
       const [a] = await waitFor(async () => { const all = await asking(); return all.length ? all : null; });
       expect(a!.what).toMatch(/^use /);

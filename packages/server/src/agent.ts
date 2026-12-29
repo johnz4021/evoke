@@ -56,7 +56,7 @@ export class AgentStopped extends Error {}
 export type Drew = { problems: string[]; shown: string[] };
 export type AgentRequest = {
   prompt: string;
-  /** What this is for, in a few plain words ("Making the map for …"). Shown when the request is handed to Claude Code. */
+  /** What this is for, in a few plain words ("Finding the screens of …"). Shown when the request is handed to Claude Code. */
   label?: string;
   schema: Record<string, unknown>;
   cwd: string;

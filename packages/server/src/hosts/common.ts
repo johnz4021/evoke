@@ -4,10 +4,8 @@
 import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
 import type { AskReply } from '../agent';
 import type { Bridge, BridgeRequest } from '../bridge';
-import type { Answer } from '../explainer';
 import type { AgentHost } from '../host';
-import type { IlluminateServer, ServerEvent } from '../server';
-import type { InstalledVia } from '../updates';
+import type { IlluminateServer } from '../server';
 
 /**
  * Tool annotations. Codex asks the person before each MCP tool call unless a tool says it only reads, or that it
@@ -21,27 +19,15 @@ export type ToolDef = { name: string; description: string; inputSchema: Record<s
 /** The tools every agent gets. Each host adds its own after `illuminate_fail` (`withHostTools`). */
 export const SHARED_TOOLS: ToolDef[] = [
   {
-    name: 'illuminate_map',
-    description: 'Make a checked map that answers a question about how this codebase works, and open it in the person\'s browser. Returns the first piece of work for you to do.',
-    annotations: local('Make a map'),
-    inputSchema: {
-      type: 'object',
-      properties: {
-        question: { type: 'string', maxLength: 300, description: 'The person\'s question, in their own words (300 characters at most).' },
-        repo: { type: 'string', description: 'The repo root, if not the project Claude Code was started in.' },
-      },
-      required: ['question'],
-    },
-  },
-  {
     name: 'illuminate_ux',
     description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person talks with you there about what they see, points at things on a screen, and drags, adds or takes out screens; the screens update as you change the code. Something the app doesn\'t have yet, or an app that doesn\'t exist yet, starts there too, on an empty canvas you draw on. Returns the first piece of work for you to do.',
-    annotations: local('Open the design page'),
+    annotations: local('Work on the design'),
     inputSchema: {
       type: 'object',
       properties: {
         what: { type: 'string', maxLength: 300, description: 'What they want to work on, in their own words: a part of the app ("booking an appointment"), a change to one, or something new. Leave it out when they haven\'t said: the page then shows their flows and asks them.' },
-        repo: { type: 'string', description: 'The repo root, if not the project Claude Code was started in.' },
+        flow: { type: 'string', description: 'Opens a flow they have already, by its id, instead of starting one. Calling this without `what` lists them.' },
+        repo: { type: 'string', description: 'The project\'s folder, if not the one Claude Code was started in.' },
       },
       required: [],
     },
@@ -67,7 +53,7 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
   {
     name: 'illuminate_fail',
-    description: 'Give up on an illuminate request, saying why in plain words. The person sees it on the map.',
+    description: 'Give up on an illuminate request, saying why in plain words. The person sees it on the page.',
     annotations: local('Give up on a request'),
     inputSchema: {
       type: 'object',
@@ -77,8 +63,8 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
   {
     name: 'illuminate_draw',
-    description: 'For a request from the design page: show the person a screen, or the whole flow, as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
-    annotations: local('Draw on the design page'),
+    description: 'For a request from the page: show the person a screen, or the whole flow, as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
+    annotations: local('Draw on the canvas'),
     inputSchema: {
       type: 'object',
       properties: {
@@ -86,37 +72,6 @@ export const SHARED_TOOLS: ToolDef[] = [
         versions: { type: 'array', items: { type: 'object' }, description: 'Up to 6, each as `versions` in that request\'s output: `name`, and for a screen `screen` and `edits` or `html` (`from`, `css`, `light` where needed), or for the flow `flow` (`arrows`, all of them, and the new `screens`).' },
       },
       required: ['request_id', 'versions'],
-    },
-  },
-  {
-    name: 'illuminate_screens',
-    description: 'List what this repo can show of its screens: local pages being served right now, HTML files, preview setups and image files. Costs nothing; call it when a picture of the screen might help a map or an answer.',
-    annotations: local('List screens', true),
-    inputSchema: { type: 'object', properties: { repo: { type: 'string' } } },
-  },
-  {
-    name: 'illuminate_capture',
-    description: 'Screenshot one page so it can be a box\'s `screen` on a map: a `url` served on this machine (http://localhost:…), or an HTML `file` in the repo. Returns the image for you to look at, the labelled things visible on it, and the capture id to put in the box\'s `screen`. Runs in a clean browser profile, so pages behind a login show their login page.',
-    annotations: local('Screenshot a local page'),
-    inputSchema: {
-      type: 'object',
-      properties: {
-        url: { type: 'string', description: 'A page on this machine, e.g. http://localhost:3000/patients' },
-        file: { type: 'string', description: 'Or: a repo-relative .html file' },
-        repo: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'illuminate_open',
-    description: 'Open saved maps in the person\'s browser: one map, or the list of all of them. Returns the maps saved in the repo.',
-    annotations: local('Open saved maps'),
-    inputSchema: {
-      type: 'object',
-      properties: {
-        map_id: { type: 'string', description: 'A saved map\'s id; leave out for the list.' },
-        repo: { type: 'string' },
-      },
     },
   },
 ];
@@ -149,16 +104,13 @@ export function requestText(r: BridgeRequest): string {
 /** What the agent is told after illuminate opened a page in the browser. */
 export const browserLink = (url: string) => `Opened in your browser. If the tab didn't appear, use this link: ${url}`;
 
-/** Said in the tool result when a map is ready; the first half of it is the same for every agent. */
-export const TELL_ABOUT_MAP = 'Tell the person in a sentence; the map does the explaining.';
-
 /** The MCP request's extra information, as much of it as illuminate uses. */
 export type Extra = {
   signal: AbortSignal;
   _meta?: { progressToken?: string | number; [key: string]: unknown };
   sendNotification: (n: ServerNotification) => Promise<void>;
 };
-export type Text = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
+export type Text = { content: { type: 'text'; text: string }[]; isError?: boolean };
 export const text = (t: string, isError = false): Text => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
 
 /** Characters that don't show, or that reorder text, written out: what is approved must be what is read. */
@@ -197,7 +149,7 @@ export type HostAdapter = {
   /** A request is finished with: handed in, given up, or stopped. */
   forget(id: string): void;
   /**
-   * The person pressed Stop on the map while the agent is on this request: tell it to stop after the step it is on, and
+   * The person pressed Stop on the page while the agent is on this request: tell it to stop after the step it is on, and
    * keep it from going on with that work. Resolves true once it has been told.
    */
   halt(id: string): Promise<boolean>;
@@ -211,25 +163,13 @@ export type HostAdapter = {
   idle(extra: Extra): Promise<Text>;
   /**
    * What was handed in is done and on the page: waits, in that same call, for what the person says next. Only for an agent
-   * whose calls can stay open that long; without it the agent is told it is done, and what to do then (`answered`, `followUp`).
+   * whose calls can stay open that long; without it the agent is told it is done, and what to do then (`followUp`).
    */
   rest?(extra: Extra): Promise<Text>;
   /** A waiting call handed the turn back with nothing to do yet. */
   stillWorking: string;
-  /** Said after a map is ready, or after a job failed, so the agent picks up what comes next. */
+  /** Said after a flow is ready, or after a job failed, so the agent picks up what comes next. */
   followUp: string;
-  /** What `illuminate_map` says about the page it opened. */
+  /** What `illuminate_ux` says about the page it opened. */
   opening(url: string): string;
-  /** What `illuminate_open` says about the page it opened. */
-  opened(url: string): string[];
-  /** How many saved maps `illuminate_open` lists (undefined: all). */
-  mapsListed?: number;
-  /** The lines about the page when a map is ready (its link, when the page is known, and where to ask). */
-  mapReady(url: string | null): string[];
-  /** What the agent is told once an answer is checked. */
-  answered(e: Extract<ServerEvent, { type: 'job' }>, root: string, answer: Answer | undefined): string;
-  /** A captured page's text, as much of it as a tool result should carry. */
-  pageText(t: string): string;
-  /** How to update illuminate, for an install made this way. */
-  updateAdvice(via: InstalledVia): string;
 };

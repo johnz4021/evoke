@@ -1,4 +1,4 @@
-// A design map's flow (ux.ts): the screens and how a person gets from one to the next, and versions of it: the flow as it
+// A flow (ux.ts): the screens and how a person gets from one to the next, and versions of it: the flow as it
 // could be, drawn by the agent or by the person on the canvas. Nobody says what a version changes: it is a flow, and
 // what is new, moved or gone in it is worked out here, against the flow as the code has it. It is kept as that
 // difference, so it still lies right over the flow when the code changes underneath it.
@@ -39,13 +39,13 @@ const same = (a: Way, b: Way) => a.from === b.from && a.to === b.to;
 const inThe = (list: readonly Way[], w: Way) => list.some((x) => same(x, w));
 const plain = (s: string) => s.toLowerCase().replace(/[“”"'’\s]+/g, ' ').trim();
 
-/** The flow as the code has it: every screen (and choice) on the map and the arrows between them. */
+/** The flow as the code has it: every screen (and choice) in it and the arrows between them. */
 export function flowOf(map: CodeMap): Flow {
-  const nodes = map.nodes.filter((n) => !n.removed && !n.proposed);
+  const nodes = map.nodes;
   const ids = new Set(nodes.map((n) => n.id));
   return {
     screens: nodes.map((n) => ({ id: n.id, name: n.name, about: n.explain?.concept ?? '', kind: n.kind, branch: n.branch ?? null })),
-    arrows: map.edges.filter((e) => !e.removed && !e.proposed && ids.has(e.from) && ids.has(e.to) && e.from !== e.to).map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label, branch: e.branch ?? null })),
+    arrows: map.edges.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to).map((e) => ({ id: e.id, from: e.from, to: e.to, label: e.label, branch: e.branch ?? null })),
   };
 }
 

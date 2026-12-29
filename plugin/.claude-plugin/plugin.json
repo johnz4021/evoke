@@ -25,10 +25,7 @@
         "channel",
         "--via",
         "plugin"
-      ],
-      "env": {
-        "ILLUMINATE_NO_UPDATE_CHECK": "1"
-      }
+      ]
     }
   }
 }

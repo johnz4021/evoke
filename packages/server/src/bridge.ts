@@ -9,11 +9,11 @@
 //
 // A request can go unheard: no `illuminate_listen` call is open (the session closed, or Claude stopped listening) and
 // the session wasn't started with channels, so the announcement is dropped and nothing tells us. In Codex, work started
-// on the page (rather than in its chat) is never heard on its own. So a request no one has picked up says so on the map
+// on the page (rather than in its chat) is never heard on its own. So a request no one has picked up says so on the page
 // after `nudgeMs`, and gives up after `giveUpMs` rather than wait forever.
 //
 // Once handed over, a request ends when the agent submits it or gives up, when its own program says it stopped
-// (`AtWork.stopped`, from the hosts' hooks), or when the person stops it on the map (`halt`).
+// (`AtWork.stopped`, from the hosts' hooks), or when the person stops it on the page (`halt`).
 import { AgentStopped, type Agent, type AgentRequest, type AgentResponse, type Asking, type Drew, type Now } from './agent';
 import { CLAUDE_CODE, type AgentHost } from './host';
 import { validatorFor } from './schemas';
@@ -74,7 +74,7 @@ export type Bridge = {
 };
 
 export const CLAUDE_CODE_SESSION = 'claude-code';
-/** Said on the map when they stopped the work there themselves. */
+/** Said on the page when they stopped the work there themselves. */
 export const YOU_STOPPED = 'You stopped this.';
 
 export const NOT_PICKED_UP = CLAUDE_CODE.notPickedUp;
@@ -84,19 +84,19 @@ const view = (e: Entry): BridgeRequest => ({ id: e.id, label: e.label, prompt: e
 
 export function createBridge(o: {
   announce: (r: BridgeRequest) => void;
-  /** Which agent picks requests up, for what the map says (default Claude Code). Asked per request: the channel only
+  /** Which agent picks requests up, for what the page says (default Claude Code). Asked per request: the channel only
    * knows once the MCP client has connected. */
   host?: () => AgentHost;
   /**
-   * The person pressed Stop on the map while the agent is on this: have it stop. True once it has been told, which is
+   * The person pressed Stop on the page while the agent is on this: have it stop. True once it has been told, which is
    * after the step it is on; false when there is no telling it.
    */
   halt?: (id: string) => Promise<boolean>;
   /** A request is finished with, however it ended. */
   settled?: (id: string) => void;
-  /** How long the map waits for that before it says the work is stopped anyway (default 20 s). */
+  /** How long the page waits for that before it says the work is stopped anyway (default 20 s). */
   haltMs?: number;
-  /** After this long unclaimed, say so on the map (default: the host's `nudgeMs`). */
+  /** After this long unclaimed, say so on the page (default: the host's `nudgeMs`). */
   nudgeMs?: number;
   /** After this long unclaimed, give up with an error (default 5 min). */
   giveUpMs?: number;
@@ -153,7 +153,7 @@ export function createBridge(o: {
         void o.halt(entry.id).then((told) => entry.reject(new AgentStopped(told ? YOU_STOPPED : unheard)));
       };
       req.signal?.addEventListener('abort', onAbort, { once: true });
-      // The newest waiting call: one Claude has open right now (making a map, handing in) beats an older listener left
+      // The newest waiting call: one Claude has open right now (starting a flow, handing in) beats an older listener left
       // running in the background, which keeps waiting for the next request.
       const waiter = waiters.pop();
       if (waiter) {
@@ -162,7 +162,7 @@ export function createBridge(o: {
         waiter(entry);
         return;
       }
-      // The agent is on other work (another map's question, or a map catching up with a build): this one is next, and
+      // The agent is on other work (another flow's): this one is next, and
       // nobody is late in picking it up until that is done.
       entry.wait = () => {
         entry.wait = null;

@@ -1,12 +1,12 @@
-// Codex's permission prompts and questions, answered on the map. The plugin's hook (plugin/hooks/codex.json) calls PERMISSION_TOOL on
+// Codex's permission prompts and questions, answered on the page. The plugin's hook (plugin/hooks/codex.json) calls PERMISSION_TOOL on
 // this session's own MCP server as Codex is about to ask (Codex never sees the tool: it isn't listed).
 //
 // Unlike Claude Code, Codex waits for the hook before it shows its own prompt (seen with Codex 0.173.0), so whatever
-// waits here holds Codex up. The map therefore only gets a prompt the person can see there, for work that map asked
-// for: exactly one request must be in hand for the hook's chat and turn, and a page on that map must be open.
+// waits here holds Codex up. The page therefore only gets a prompt the person can see there, for work that flow asked
+// for: exactly one request must be in hand for the hook's chat and turn, and its page must be open.
 // `{}` hands the prompt to Codex, at once if any of that doesn't hold, and later if the person chooses to answer there,
-// the page closes, or nobody answers. After that the map can't see how it was answered, so it only says Codex asked.
-// The call being cancelled (Esc in Codex, or Codex's own time limit) takes the prompt off the map.
+// the page closes, or nobody answers. After that the page can't see how it was answered, so it only says Codex asked.
+// The call being cancelled (Esc in Codex, or Codex's own time limit) takes the prompt off the page.
 // Questions work the same way, in two forms. QUESTION_TOOL (illuminate's own, offered to Codex, since its own question
 // tool is off outside plan mode): the answer is the tool's result. Codex's own question, in plan mode: the plugin's hook
 // refuses it with the person's answer as the reason, which Codex reads, and its window never asks.
@@ -51,10 +51,10 @@ export function describeCodexAsk(tool: string, input: unknown, cwd: unknown): Om
   return shown({ ...describeChange(what, detail, why), where, scope: 'If you allow it, it can write outside the project.' });
 }
 
-/** Codex's question tool on the map; not one of Codex's own. */
+/** Codex's question tool on the page; not one of Codex's own. */
 export const QUESTION_TOOL = 'illuminate_question';
-const IN_CHAT = text('The map isn\'t in front of the person right now, so ask them in this chat instead, and end your turn to wait for their answer. Then carry on with the request.');
-const NOT_YET = text('They haven\'t answered yet, and the question is still on the map. Call illuminate_question again with the same questions to keep waiting.');
+const IN_CHAT = text('The page isn\'t in front of the person right now, so ask them in this chat instead, and end your turn to wait for their answer. Then carry on with the request.');
+const NOT_YET = text('They haven\'t answered yet, and the question is still on the page. Call illuminate_question again with the same questions to keep waiting.');
 const NO_ANSWER = text('They haven\'t answered. Go with what you think is best, and say in what you hand in what you decided and why.');
 
 type Open = {
@@ -79,7 +79,7 @@ export function createCodexPermissions(o: {
   inChat: (id: string) => void;
   /** Whether a page that shows this prompt is open, and in view. */
   showing: (id: string) => Promise<'in view' | 'open' | null>;
-  /** How long the map can answer before Codex asks itself (default 5 min). */
+  /** How long the page can answer before Codex asks itself (default 5 min). */
   waitMs?: number;
   /** How long one call to QUESTION_TOOL can wait, and how long the person has in all. */
   questionMs: number;
@@ -111,7 +111,7 @@ export function createCodexPermissions(o: {
     a.at.say(a.ask.questions ? 'Codex is asking you something in its own window' : `Codex asked in its own window to ${a.ask.what}`);
   };
 
-  /** Puts it on the map, and hands it to Codex once the map isn't the place to answer it any more. */
+  /** Puts it on the page, and hands it to Codex once the page isn't the place to answer it any more. */
   function put(at: AtWork, ask: Omit<Asking, 'id' | 'handTo'>, how: Pick<Open, 'reply' | 'handed' | 'refused'>, waitMs: number): Open {
     const timers: ReturnType<typeof setInterval>[] = [];
     const a: Open = { ask: { id: crypto.randomUUID(), ...ask, handTo: 'Codex' }, at, ...how, settle: null, stop: () => { for (const t of timers) clearInterval(t); } };
@@ -174,7 +174,7 @@ export function createCodexPermissions(o: {
         refused: deny,
       }, o.waitMs ?? 5 * 60_000), extra);
     },
-    /** QUESTION_TOOL: Codex asks the person something on the map. */
+    /** QUESTION_TOOL: Codex asks the person something on the page. */
     async ask(at: AtWork | null, args: Record<string, unknown>, extra: Extra): Promise<Text> {
       if (!at) return text('You have no illuminate request in hand, so ask the person in this chat.', true);
       const asked = questionsOf(args);
@@ -204,7 +204,7 @@ export function createCodexPermissions(o: {
       }
       return true;
     },
-    /** They pressed Stop on the map: what is being asked for it is refused. */
+    /** They pressed Stop on the page: what is being asked for it is refused. */
     refuse(request: string, why: string) {
       for (const a of open.filter((x) => x.at.id === request)) drop(a, a.refused(why));
     },

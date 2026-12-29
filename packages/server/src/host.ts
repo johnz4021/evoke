@@ -10,27 +10,25 @@ export { CLAUDE_CODE, CODEX, CODEX_CLIENT };
 
 export type HostId = 'claude-code' | 'codex';
 
-/** What the bridge and the map page are told about the agent. */
+/** What the bridge and the page are told about the agent. */
 export type AgentHost = {
   id: HostId;
   /** The agent's name, as the person knows it. */
   name: string;
-  /** What the map page is told: who is working, and where questions are asked. */
+  /** What the page is told: who is working, and where things are said to it. */
   page: PageAgent;
-  /** Progress on the map once the agent has picked a request up. */
+  /** Progress on the page once the agent has picked a request up. */
   claimed: string;
-  /** Progress on the map while a request waits for the agent. */
+  /** Progress on the page while a request waits for the agent. */
   waiting: string;
-  /** Said on the map when a request has waited `nudgeMs` with nobody picking it up. */
+  /** Said on the page when a request has waited `nudgeMs` with nobody picking it up. */
   notPickedUp: string;
   /** The error once nobody picked a request up at all. */
   neverPickedUp: string;
-  /** How long a request waits unclaimed before the map says `notPickedUp`. */
+  /** How long a request waits unclaimed before the page says `notPickedUp`. */
   nudgeMs: number;
   /** How long a tool call waits for what comes next before handing the turn back. */
   waitMs: number;
-  /** The npm tag a release for this agent's plugin only is published under (`npm publish --tag`). */
-  releaseTag: string;
 };
 
 /** Which agent is behind an MCP client, from the client info it sent when it connected (Claude Code until then). */

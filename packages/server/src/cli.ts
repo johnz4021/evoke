@@ -1,20 +1,17 @@
 // The illuminate command.
-//   illume "<question>"        map a question about the repo, then open the map
-//   illume ux ["<part of the app>"]  work on its design: its screens as a flow, changed on the page
-//   illume open [<map-id>]     open saved maps
-//   illume check <map-id|file> re-check a saved map against the code (exit 1 if anything is unconfirmed)
-//   illume list                list saved maps
-//   illume channel             run as a Claude Code channel (an MCP server over stdio; Claude Code starts it)
+//   illume                      open the page: the flows there are, and where to start a new one
+//   illume "<what>"             work on a part of the app, or on something it doesn't have yet
+//   illume open [<flow-id>]     open a flow there is
+//   illume list                 list the flows
+//   illume channel              run inside Claude Code or Codex (an MCP server over stdio; they start it)
 // Options: --repo <dir> (default: current directory)  --port <n> (default 4317)  --no-open  --model <id>
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { openBrowser } from './browser';
-import { check, initTreeSitterForChecks, parseMap } from './cli-support';
 import { startServer } from './server';
 import { createStore } from './store';
-import { checkForUpdate, updateMessage } from './updates';
 
-type Args = { command: 'map' | 'ux' | 'open' | 'check' | 'list' | 'channel' | 'help'; rest: string[]; repo: string; repoGiven: boolean; port: number; open: boolean; model?: string; via?: 'plugin' };
+type Args = { command: 'flow' | 'open' | 'list' | 'channel' | 'help'; rest: string; repo: string; repoGiven: boolean; port: number; open: boolean; model?: string; via?: 'plugin' };
 
 function parseArgs(argv: string[]): Args {
   const flags: Record<string, string | boolean> = {};
@@ -27,77 +24,53 @@ function parseArgs(argv: string[]): Args {
     else positional.push(a);
   }
   const first = positional[0];
-  const command = flags.help || !first ? 'help' : (['ux', 'open', 'check', 'list', 'channel', 'help'].includes(first) ? first : 'map') as Args['command'];
+  const command = (flags.help ? 'help' : !first ? 'open' : ['open', 'list', 'channel', 'help'].includes(first) ? first : 'flow') as Args['command'];
   return {
     command,
-    rest: command === 'map' ? [positional.join(' ')] : command === 'ux' ? [positional.slice(1).join(' ')] : positional.slice(1),
+    rest: command === 'flow' ? positional.join(' ') : positional[1] ?? '',
     repo: path.resolve(String(flags.repo ?? process.cwd())),
     repoGiven: typeof flags.repo === 'string',
     port: Number(flags.port ?? 4317),
     open: flags.open !== false,
     model: typeof flags.model === 'string' ? flags.model : undefined,
-    // The plugin starts the channel with `--via plugin`, so an update is suggested the plugin's way.
+    // The plugins start the channel with `--via plugin`: theirs is the one set up to wait longer (hosts/codex.ts).
     via: flags.via === 'plugin' ? 'plugin' : undefined,
   };
 }
 
-const HELP = `illume: ask how your code works, get a map you can point at.
+const HELP = `illume: work on how your app looks and flows, with Claude.
 
-  illume "<question>"          map a question about this repo and open it
-  illume ux ["<part of it>"]    work on its design: see its screens as a flow and change them, or draw something new
-  illume open [<map-id>]       open saved maps
-  illume check <map-id|file>   re-check a saved map against the code
-  illume list                  list saved maps
-  illume channel               run inside Claude Code as a channel (see the README)
+  illume                       open the page: your flows, and where to start a new one
+  illume "<what>"              work on a part of the app ("signing up"), or something it doesn't have yet
+  illume open [<flow-id>]      open a flow you have
+  illume list                  list your flows
+  illume channel               run inside Claude Code or Codex (see the README)
 
 Options: --repo <dir>  --port <n>  --no-open  --model <id>
-Needs Claude: an Anthropic API key (ANTHROPIC_API_KEY). As a channel, it uses the Claude Code session it runs in.`;
+Needs Claude: an Anthropic API key (ANTHROPIC_API_KEY). Inside Claude Code or Codex, it uses the session it runs in.`;
 
 async function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (args.command === 'help') {
-    // Started by an MCP client without `channel` (stdin is a pipe): say so where its logs show it, not on stdout.
-    if (!process.stdin.isTTY && !process.argv.slice(2).length) {
-      console.error('illume was started with no command. To run it as a Claude Code channel, add `channel`:\n  claude mcp add --scope user illuminate -- npx -y @johnz4021/illuminate@latest channel');
-      process.exitCode = 1;
-      return;
-    }
-    return console.log(HELP);
+  // Started by an MCP client without `channel` (stdin is a pipe): say so where its logs show it, not on stdout.
+  if (!process.stdin.isTTY && !process.argv.slice(2).length) {
+    console.error('illume was started with no command. To run it inside Claude Code or Codex, add `channel`.');
+    process.exitCode = 1;
+    return;
   }
+  if (args.command === 'help') return console.log(HELP);
   if (args.command === 'channel') {
     const { runChannel } = await import('./channel');
-    return runChannel({ root: args.repoGiven ? args.repo : undefined, port: args.port, via: args.via ?? 'mcp' });
+    return runChannel({ root: args.repoGiven ? args.repo : undefined, port: args.port, via: args.via });
   }
   if (!fs.existsSync(args.repo)) throw new Error(`No such folder: ${args.repo}`);
 
   if (args.command === 'list') {
-    const maps = createStore(args.repo).list();
-    if (!maps.length) return console.log('No maps yet. Try: illume "what happens when …?"');
-    for (const m of maps) console.log(`${m.id}  ${m.question}`);
+    const flows = createStore(args.repo).list();
+    if (!flows.length) return console.log('No flows yet. Try: illume "signing up"');
+    for (const f of flows) console.log(`${f.id}  ${f.title ?? f.question}`);
     return;
   }
 
-  if (args.command === 'check') {
-    const target = args.rest[0];
-    if (!target) throw new Error('Which map? illume check <map-id|file>');
-    await initTreeSitterForChecks();
-    const raw = fs.existsSync(target) ? (JSON.parse(fs.readFileSync(target, 'utf8')) as { map?: unknown }) : createStore(args.repo).get(target);
-    if (!raw) throw new Error(`No map "${target}" in ${args.repo}/.illuminate/maps`);
-    const parsed = parseMap('map' in raw ? raw.map : raw);
-    if (!parsed.ok) throw new Error(`The map isn't valid:\n${parsed.problems.join('\n')}`);
-    const report = check(parsed.map, args.repo);
-    console.log(`${report.summary.confirmed} of ${report.summary.claims} claims confirmed`);
-    for (const [kind, group] of [['box', report.nodes], ['arrow', report.edges], ['missing connection', report.absences]] as const) {
-      for (const [id, c] of Object.entries(group)) if (c.status === 'unconfirmed') console.log(`  ✗ ${kind} ${id}: ${c.reasons.join('; ')}`);
-    }
-    const { pending, done } = report.summary.proposals;
-    if (pending + done) console.log(`${done} of ${pending + done} proposed changes are done in the code`);
-    process.exitCode = report.summary.unconfirmed ? 1 : 0;
-    return;
-  }
-
-  // Asked now, said after the link (if npm answers in time): a newer version is out.
-  const update = checkForUpdate();
   const server = await startServer({
     root: args.repo,
     port: args.port,
@@ -105,23 +78,15 @@ async function main() {
     // Stop once the last illuminate tab has been closed for a while (never while Claude is working), or from the page.
     autoStop: {},
     onStop: (reason) => {
-      console.log(reason === 'requested' ? 'Stopped from the page.' : 'No illuminate tab is open, so illuminate stopped. Your maps are saved.');
+      console.log(reason === 'requested' ? 'Stopped from the page.' : 'No illuminate tab is open, so illuminate stopped. Your flows are saved.');
       process.exit(0);
     },
   });
-  let url: string;
-  if (args.command === 'map' || (args.command === 'ux' && args.rest[0])) {
-    const id = server.startMap(args.rest[0] ?? '', { ux: args.command === 'ux' });
-    url = server.pageUrl(id);
-    console.log(`${args.command === 'ux' ? 'Finding the screens of' : 'Mapping'} "${args.rest[0]}" in ${args.repo}`);
-  } else {
-    url = server.pageUrl(args.command === 'ux' ? undefined : args.rest[0]);
-  }
+  if (args.command === 'flow') console.log(`Finding the screens of "${args.rest}" in ${args.repo}`);
+  const url = server.pageUrl(args.command === 'flow' ? server.startFlow(args.rest) : args.rest || undefined);
   console.log(`\n  ${url}\n`);
-  console.log(`${args.open ? 'Opening it in your browser.' : 'Open that link to see the map.'} Stops when you close the tab, or Ctrl+C.`);
+  console.log(`${args.open ? 'Opening it in your browser.' : 'Open that link to see it.'} Stops when you close the tab, or Ctrl+C.`);
   if (args.open) openBrowser(url);
-  const newer = await Promise.race([update, new Promise<null>((r) => setTimeout(() => r(null), 1500).unref?.())]);
-  if (newer) console.error(`\n${updateMessage(newer, 'cli')}`);
   const stop = () => void server.close().then(() => process.exit(0));
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);

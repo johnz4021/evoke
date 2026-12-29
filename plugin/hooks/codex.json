@@ -1,5 +1,5 @@
 {
-  "description": "While Codex works for illuminate: its permission prompts and questions show on the map, what the person says there reaches it between steps, and the map hears when it stops.",
+  "description": "While Codex works for illuminate: its permission prompts and questions show on the page, what the person says there reaches it between steps, and the page hears when it stops.",
   "hooks": {
     "PermissionRequest": [
       {
@@ -9,7 +9,7 @@
             "server": "illuminate",
             "tool": "illuminate_hook_permission",
             "timeout": 330,
-            "statusMessage": "Waiting for your answer on the illuminate map",
+            "statusMessage": "Waiting for your answer on the illuminate page",
             "input": {
               "tool": "${tool_name}",
               "input": "${tool_input}",
@@ -40,7 +40,7 @@
             "server": "illuminate",
             "tool": "illuminate_hook_question",
             "timeout": 330,
-            "statusMessage": "Waiting for your answer on the illuminate map",
+            "statusMessage": "Waiting for your answer on the illuminate page",
             "input": {
               "input": "${tool_input}",
               "session": "${session_id}",

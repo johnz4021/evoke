@@ -12,7 +12,6 @@
     "illume": "node packages/server/bin/illuminate.mjs",
     "illuminate": "node packages/server/bin/illuminate.mjs",
     "preview": "npm run build && tsx packages/server/scripts/preview.ts",
-    "preview:ux": "npm run build && tsx packages/server/scripts/preview-ux.ts",
     "dev-plugin": "npm run build && node scripts/dev-plugin.mjs",
     "release": "node scripts/release.mjs"
   },

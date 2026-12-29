@@ -1,9 +1,9 @@
 ---
 name: ux
-description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person talks with you beside them, points at things on a screen, and compares versions of a screen or of the whole flow, and the screens update as you change the code. Something the app doesn't have yet, or an app that doesn't exist yet, starts on an empty canvas there. Use when the user wants to see, rework or design the UX of an app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "design a referral flow", "I have an idea for an app"). For how the code works, use illuminate instead.
+description: Open a page for working on how this app looks and flows. It shows the app's own screens, drawn from its code, in the order people go through them; the person talks with you beside them, points at things on a screen, and compares versions of a screen or of the whole flow, and the screens update as you change the code. Something the app doesn't have yet, or an app that doesn't exist yet, starts on an empty canvas there. Use when the user wants to see, rework or design the UX of an app of any kind: mobile (React Native, SwiftUI, Flutter, Android), web or desktop ("let me work on the sign-up flow", "show me the screens of checkout", "design a referral flow", "I have an idea for an app").
 ---
 
-# illuminate: the design page
+# illuminate
 
 The person works on their app's design without switching between you and the app: they see its screens as a flow,
 drawn from the code, talk with you about them, look at versions you draw, and watch the screens change.
@@ -18,10 +18,19 @@ friend") or a whole new app. Don't work out first which it is: the page's first 
 and asks them what they want to work on, so don't ask in the terminal. In Claude Code, call `illuminate_listen` then: what
 they type comes to you as a request.
 
-It opens the page and hands you work as requests, like `illuminate_map` does: first the flow, then the screens to draw
-from their code a few at a time, then whatever they ask for on the page. Do each one and `illuminate_submit` it. When a result holds no
-request, call `illuminate_listen` in Claude Code and leave it running. In Codex, pass the chat's UUID
-(`printenv CODEX_THREAD_ID`) as `thread_id` and the absolute project path as `repo`.
+**When they want one they already have**: `illuminate_ux` without `what` lists their flows with ids; pass one as `flow`.
+
+It opens the page in their browser and hands you work as requests in tool results: first the flow, then the screens to draw
+from their code a few at a time, then whatever they say on the page. Do each one and `illuminate_submit` it.
+
+In Claude Code, when a result holds no request, call `illuminate_listen` and leave it running: it moves to the background and
+returns when they say something. If it says nothing was said yet, call it again without mentioning it; if it says
+illuminate stopped listening, don't. If they say "listen to illuminate", call it.
+
+In Codex there is no `illuminate_listen`. Pass the chat's UUID (`printenv CODEX_THREAD_ID`) as `thread_id` and the absolute
+project path as `repo`. What they say on the page comes to the chat with a ticket: call `illuminate_next` with it. What they
+say about the flow in the chat, pass on with `illuminate_say`. Read a long request in parts with `illuminate_more`. When
+illuminate says it is still working, or they say "carry on with illuminate", call `illuminate_next` without a ticket.
 
 ## While they work
 
@@ -46,5 +55,36 @@ request, call `illuminate_listen` in Claude Code and leave it running. In Codex,
   works. Names, dates and numbers on them can be made up.
 - For a Next.js or Vite app with its packages installed, the page also offers to run a private copy and show its real
   screens. That is their choice, made on the page. Don't answer for them.
-- If you have no `illuminate_ux` tool, the illuminate you have is older than this skill, or its server didn't start: the
-  illuminate skill says what to check. Outside Claude Code and Codex: `illume ux "<part of the app>"`.
+- It never reads secret files (`.env*`, keys), and neither do you for it. The page only listens on 127.0.0.1.
+
+## If you have no `illuminate_ux` tool
+
+In Claude Code, illuminate's server didn't start. It runs on Node (20.19 or later, started with `npx`), so check that first:
+
+1. Run `node --version` and `npx --version`.
+2. If Node is missing or older than 20.19, say so in a sentence and offer to install or update it. Do it only if the
+   person agrees. Use what their machine already has: the version manager they use (`nvm`, `fnm`, `volta`, `asdf`);
+   otherwise Homebrew on a Mac (`brew install node`) or `winget install OpenJS.NodeJS.LTS` on Windows; otherwise install
+   `fnm` or `nvm` into their home folder. Avoid anything that asks for an administrator password: you can't type one.
+   Don't remove or replace a Node version their other tools depend on; add a newer one beside it and make it the default.
+3. Check `node --version` again in a new shell. Then tell them to quit and reopen Claude Code (it only sees the new Node
+   after a restart) and ask again.
+4. If Node was already new enough, check Claude Code itself: run `claude --version`. illuminate needs 2.1.275 or later.
+   If it is older, tell them to run `claude update` in a terminal, then quit and reopen Claude Code and ask again. Don't
+   run the update yourself: it replaces the program this session is running in.
+5. If both are new enough, the first start most likely took too long: Claude Code starts illuminate with `npx`, which
+   downloads it the first time, and gives up after 30 seconds. Download it and see whether it starts by running
+   `npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz channel </dev/null` (it starts and exits straight away; allow it a few
+   minutes). If that exits without an error, tell them to run `/mcp`, choose plugin:illuminate:illuminate and
+   Reconnect, then ask their question again. When Claude Code gives up on a slow first start it stops `npx` partway,
+   which can leave a half-downloaded copy that `npx` then reuses. So if the error comes from a file inside an `_npx`
+   folder (a module that can't be found, such as `@oxc-parser/binding-…`, a file that "extends beyond end of file",
+   one that isn't a valid binary, or "Unexpected end"), delete just the `_npx/<id>` folder named in the error's path
+   (it holds only npx's downloaded copy of illuminate, nothing of theirs), run the command again, and say in a
+   sentence that you did. Tell them any other error in plain words. Don't install anything else.
+
+## Outside Claude Code and Codex
+
+`illume "<what they want to work on>"` in the project's folder (or with `--repo <dir>`) does the same from a terminal. It needs
+`ANTHROPIC_API_KEY`. `illume` alone opens the start page, `illume list` prints the flows and `illume open <flow-id>` opens
+one. Run it in the background; it stops by itself after they close the page. If it isn't installed, say so instead of guessing.

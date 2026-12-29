@@ -1,18 +1,12 @@
-// Screens: what the person sees at a box. A screen is shown only if the checker can tie it to the repo:
-// - a capture must be one illuminate saved under `.illuminate/screens/` (its record and image still matching), and a
-//   highlighted label must be both on the captured screen and in the code the box cites;
-// - an image must be a file in the repo that the cited code names;
-// - a sketch's elements must each appear in the markup file it was drawn from, unless the box carries a proposal and
-//   the element is part of it (then it is shown as proposed until the file has it).
-// - a wireframe draws one of the map's pages: each region's file must be the page's file or one it brings in, and each
-//   element's text must be in its region's file. The layout (which slot a region is in) is not checked.
-// No model calls, and nothing is written here: captures are taken and saved by the server (`screens.ts` there).
+// Pictures of the running app's screens: one is shown only if it is a picture illuminate took itself, saved under
+// `.illuminate/screens/` with a record of what was on it, and both still match. Also which of the project's own pictures
+// may be shown (in drawings). No model calls, and nothing is written here: pictures are taken by the server.
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
-import { isAddition, isSafeRelativePath, type MapNode, type Page, type Screen, type Slot } from './format';
-import { isSecretPath, type RepoReader } from './repo';
+import { isSafeRelativePath, type MapNode } from './format';
+import { isSecretPath } from './repo';
 
 export const SCREENS_DIR = '.illuminate/screens';
 export const IMAGE_TYPES: Record<string, string> = {
@@ -27,10 +21,10 @@ export const CapturedElement = z.object({ tag: z.string(), text: z.string(), x: 
 export const Capture = z.object({
   id: z.string().regex(CAPTURE_ID),
   /**
-   * A page on this machine, an HTML file in the repo, or a screen of the app itself, run privately by illuminate with
-   * sample data (`path`: the address in the app; `dir`: the app's folder in the repo).
+   * A screen of the app itself, run privately with sample data (`path`: the address in the app; `dir`: the app's folder
+   * in the repo). The other two are from earlier versions.
    */
-  source: z.union([z.object({ kind: z.literal('page'), url: z.string() }), z.object({ kind: z.literal('file'), file: z.string() }), z.object({ kind: z.literal('app'), path: z.string(), dir: z.string() })]),
+  source: z.union([z.object({ kind: z.literal('app'), path: z.string(), dir: z.string() }), z.object({ kind: z.literal('page'), url: z.string() }), z.object({ kind: z.literal('file'), file: z.string() })]),
   title: z.string(),
   width: z.number().positive(),
   height: z.number().positive(),
@@ -41,20 +35,9 @@ export const Capture = z.object({
 export type Capture = z.output<typeof Capture>;
 export type CapturedElement = z.output<typeof CapturedElement>;
 
-/** A box on the capture, as fractions of its width and height. */
-export type ScreenBox = { x: number; y: number; w: number; h: number };
-export type ScreenShow =
-  | { kind: 'capture'; capture: string; title: string; width: number; height: number; from: string; /** The app's own screen, shown with sample data. */ sample?: true; box: ScreenBox | null }
-  | { kind: 'image'; file: string }
-  | { kind: 'sketch'; file: string; elements: NonNullable<Screen['elements']>; highlight: string | null }
-  | { kind: 'wireframe'; page: PageShow; region: string | null; highlight: string | null };
-/** A page as it can be drawn: the regions that checked out, each with the elements found in its file. */
-export type PageShow = { id: string; name: string; file: string; regions: { id: string; slot: Slot; label: string; file: string; elements: { kind: string; text: string }[] }[] };
-/** What the checker made of a page. `dropped` says, by region id, why a region isn't drawn. */
-export type PageCheck = { show: PageShow | null; reason: string | null; dropped: Record<string, string> };
+/** `from`: the address in the app it is a picture of. */
+export type ScreenShow = { kind: 'capture'; capture: string; title: string; width: number; height: number; from: string };
 export type ScreenCheck = { status: 'confirmed' | 'unconfirmed'; reasons: string[]; show: ScreenShow | null };
-
-const norm = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 
 export const capturePaths = (root: string, id: string) => ({
   record: path.join(root, SCREENS_DIR, `${id}.json`),
@@ -71,7 +54,7 @@ export function readCapture(root: string, id: string): { ok: true; capture: Capt
     if (!parsed.success || parsed.data.id !== id) return { ok: false, reason: `the record of capture ${id} can't be read` };
     capture = parsed.data;
   } catch {
-    return { ok: false, reason: `there is no capture ${id}; take one with illuminate_capture` };
+    return { ok: false, reason: `there is no capture ${id}` };
   }
   let image: Buffer;
   try {
@@ -103,102 +86,11 @@ export function repoImage(root: string, rel: string): { ok: true; path: string; 
   return { ok: true, path: real, type };
 }
 
-/** The element on a capture that a label points at: the one whose text is the label, else the smallest that contains it. */
-export function findOnCapture(capture: Capture, label: string): CapturedElement | null {
-  const want = norm(label);
-  const exact = capture.elements.find((e) => norm(e.text) === want);
-  if (exact) return exact;
-  const holding = capture.elements.filter((e) => norm(e.text).includes(want)).sort((a, b) => a.w * a.h - b.w * b.h);
-  return holding[0] ?? null;
-}
-
-/** How many files a page may bring in, directly or through others, before the search for a region's file gives up. */
-const MAX_PAGE_FILES = 600;
-
-/**
- * A page of the map, checked region by region: the region's file must be the page's own file or one it brings in
- * (through imports, however many steps), and every element's text must be in that file. A region that fails is left
- * off the drawing; the rest of the page stays. Where regions sit can't be checked, and the drawing says so.
- */
-export function checkPage(page: Page, repo: RepoReader, importsOf: (file: string) => readonly string[]): PageCheck {
-  const own = repo.read(page.file);
-  if (!own.ok) return { show: null, reason: `${page.file}: ${own.reason}`, dropped: {} };
-  const reached = new Set([page.file]);
-  for (const queue = [page.file]; queue.length && reached.size < MAX_PAGE_FILES; ) {
-    for (const to of importsOf(queue.shift()!)) {
-      if (reached.has(to)) continue;
-      reached.add(to);
-      queue.push(to);
-    }
-  }
-  const dropped: Record<string, string> = {};
-  const regions: PageShow['regions'] = [];
-  for (const r of page.regions) {
-    const read = repo.read(r.file);
-    const missing = read.ok ? r.elements.filter((e) => !norm(read.text).includes(norm(e.text))) : [];
-    if (!read.ok) dropped[r.id] = `${r.file}: ${read.reason}`;
-    else if (!reached.has(r.file)) dropped[r.id] = `${r.file} isn't part of this page: ${page.file} doesn't bring it in`;
-    else if (missing.length) dropped[r.id] = missing.map((e) => `"${e.text}" isn't in ${r.file}`).join('; ');
-    else regions.push({ id: r.id, slot: r.slot, label: r.label, file: r.file, elements: r.elements.map((e) => ({ kind: e.kind, text: e.text })) });
-  }
-  if (!regions.length) return { show: null, reason: `no region of page "${page.id}" checked out: ${Object.values(dropped).join('; ')}`, dropped };
-  return { show: { id: page.id, name: page.name, file: page.file, regions }, reason: null, dropped };
-}
-
-export function checkScreen(n: MapNode, repo: RepoReader, pageOf: (id: string) => PageCheck | null = () => null): ScreenCheck | null {
-  const sc = n.screen;
-  if (!sc) return null;
-  const fail = (...reasons: string[]): ScreenCheck => ({ status: 'unconfirmed', reasons, show: null });
-  const cited = [...new Set(n.evidence.map((e) => e.file))];
-  const inCitedCode = (text: string) => cited.some((f) => norm(repo.text(f) ?? '').includes(norm(text)));
-
-  if (sc.kind === 'wireframe') {
-    const page = pageOf(sc.page ?? '');
-    if (!page) return fail(`the map has no page "${sc.page ?? ''}"`);
-    if (!page.show) return fail(page.reason ?? 'the page could not be checked');
-    const region = sc.region ? page.show.regions.find((r) => r.id === sc.region) : null;
-    if (sc.region && !region) return fail(page.dropped[sc.region] ?? `page "${page.show.id}" has no region "${sc.region}"`);
-    if (sc.highlight && !region?.elements.some((e) => norm(e.text) === norm(sc.highlight!))) return fail(`the highlight "${sc.highlight}" isn't one of the elements of region "${sc.region ?? ''}"`);
-    // The box has to be about this page: it cites the page's code, or the thing it marks is in the code it cites.
-    const about = cited.includes(page.show.file) || (!!region && cited.includes(region.file)) || (!!sc.highlight && inCitedCode(sc.highlight));
-    if (!about) return fail(`the code this box cites (${cited.join(', ')}) isn't part of what it marks on page "${page.show.id}"`);
-    return { status: 'confirmed', reasons: [], show: { kind: 'wireframe', page: page.show, region: region?.id ?? null, highlight: sc.highlight ?? null } };
-  }
-
-  if (sc.kind === 'capture') {
-    const got = readCapture(repo.root, sc.capture ?? '');
-    if (!got.ok) return fail(got.reason);
-    const c = got.capture;
-    let box: ScreenBox | null = null;
-    if (sc.highlight) {
-      const el = findOnCapture(c, sc.highlight);
-      if (!el) return fail(`"${sc.highlight}" isn't on the captured screen`);
-      if (!inCitedCode(sc.highlight)) return fail(`"${sc.highlight}" isn't in the code this box cites (${cited.join(', ')})`);
-      box = { x: el.x / c.width, y: el.y / c.height, w: el.w / c.width, h: el.h / c.height };
-    }
-    const from = c.source.kind === 'page' ? c.source.url : c.source.kind === 'app' ? c.source.path : c.source.file;
-    return { status: 'confirmed', reasons: [], show: { kind: 'capture', capture: c.id, title: c.title, width: c.width, height: c.height, from, ...(c.source.kind === 'app' ? { sample: true as const } : {}), box } };
-  }
-
-  const file = sc.file ?? '';
-  if (sc.kind === 'image') {
-    const img = repoImage(repo.root, file);
-    if (!img.ok) return fail(img.reason);
-    if (!inCitedCode(path.basename(file))) return fail(`the code this box cites (${cited.join(', ')}) doesn't mention ${path.basename(file)}`);
-    return { status: 'confirmed', reasons: [], show: { kind: 'image', file } };
-  }
-
-  // A sketch shows what's in the markup file. On a box that carries a proposal it may also show what isn't there yet:
-  // an element marked `proposed`, or every element of a box that is itself a proposed addition (whose file may not
-  // exist). Whether an element is still only proposed is read from the file, not taken from the map.
-  const read = repo.read(file);
-  const adding = isAddition(n);
-  if (!read.ok && !adding) return fail(`${file}: ${read.reason}`);
-  const text = read.ok ? norm(read.text) : '';
-  const written = sc.elements ?? [];
-  const missing = written.filter((e) => !(adding || e.proposed) && !text.includes(norm(e.text)));
-  if (missing.length) return fail(...missing.map((e) => `"${e.text}" isn't in ${file}`));
-  if (sc.highlight && !written.some((e) => norm(e.text) === norm(sc.highlight!))) return fail(`the highlight "${sc.highlight}" isn't one of the sketch's elements`);
-  const elements = written.map((e) => ({ kind: e.kind, text: e.text, ...(text.includes(norm(e.text)) ? {} : { proposed: true }) }));
-  return { status: 'confirmed', reasons: [], show: { kind: 'sketch', file, elements, highlight: sc.highlight ?? null } };
+export function checkScreen(n: MapNode, root: string): ScreenCheck | null {
+  if (!n.screen) return null;
+  const got = readCapture(root, n.screen.capture);
+  if (!got.ok) return { status: 'unconfirmed', reasons: [got.reason], show: null };
+  const c = got.capture;
+  const from = c.source.kind === 'page' ? c.source.url : c.source.kind === 'app' ? c.source.path : c.source.file;
+  return { status: 'confirmed', reasons: [], show: { kind: 'capture', capture: c.id, title: c.title, width: c.width, height: c.height, from } };
 }

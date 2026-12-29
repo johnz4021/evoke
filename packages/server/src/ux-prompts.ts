@@ -1,25 +1,11 @@
-// What the agent is told for work asked for on a design map's page (ux.ts): draw the app as its flow of screens, answer
-// what the person says there, and bring the flow up to date.
-import type { CheckReport, CodeMap, MapNode } from '@illuminate/core';
+// What the agent is told in the conversation on a flow's page (ux.ts): answer what the person says there, and bring the
+// flow up to the code after a change. Finding the flow in the first place is in prompts.ts.
+import type { CheckReport, CodeMap } from '@illuminate/core';
 import type { Flow, NewScreen } from './flow';
 import { DRAWINGS_AFTER, drawingsSection, newScreensRules } from './drawing-prompts';
 import type { DrawingSet, Sketch } from './drawings';
-import { evidenceRepairPrompt } from './prompts';
-
-/** For the map maker, beside the journey rules: this one is made of screens only, since that is what gets designed. */
-export const UX_SECTION = [
-  '## What this map is for',
-  'The person works on the design of this app here: they see its screens in the order people go through them, click a screen to change what is on it, and drag, add or take out screens. So this journey is made of screens only. Where the journey rules below say otherwise, this wins:',
-  '- Every box has `kind` `screen`: one for each thing a person looks at (a page, a dialog, a page in a state worth designing). No `action` or `choice` boxes. What the person does to get to the next screen is the words on the arrow, short ("taps Book", "picks a date").',
-  '- Where the way splits, draw an arrow out of the screen to each next one, each named for what the person picks or what happens. The way most people go is the main path; each other way is a branch.',
-  '- Include every screen on the way, up to about 10, and the few states that matter for the design (an error, nothing there yet) as branches. Leave out screens that aren\'t part of what they asked for.',
-  '- Name a screen the way the person would say it ("Pick a time", "Your bookings"), never by its component or address. `explain.concept` says in one sentence what someone does there.',
-  '- Each screen cites the component that draws it (the line that defines it, or a line of what it shows), and each arrow the line that takes the person there.',
-  '- No absences, and leave `tour` empty: nothing here is walked through.',
-  '- `title` names this part of the app in a few words, the way they would ("Signing up").',
-  '- They may have asked for something the app doesn\'t have. If none of its screens are there yet, return `nodes` and `edges` empty: it is drawn as something new next. Don\'t put other screens in their place.',
-  '- `asks`: true when what they typed is more than which part of the app to show: something to change, a problem, a question. Draw the app as it is all the same; their words come to you as the first message on the page, once its screens are drawn.',
-];
+import { written } from './maker';
+import { FLOW_RULES, PATCH_RULE, unconfirmedLines } from './prompts';
 
 export type PointedAt = { tag: string; text: string };
 /** "the button “Book now”" */
@@ -142,8 +128,8 @@ function flowSection(flows: Parameters<typeof chatPrompt>[0]['flows']): string[]
   ];
 }
 
-/** After a change to the code: the flow's boxes and arrows brought up to it. It always shows the app as it is now. */
-export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; /** The version of the flow that was built: what it changed, and its new screens. */ built: { lines: readonly string[]; add: readonly NewScreen[] } | null; /** The agent said the screens, or the ways between them, are others now. */ moved?: boolean; /** Boxes and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
+/** After a change to the code: the flow's screens and arrows brought up to it. It always shows the app as it is now. */
+export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: readonly string[]; /** The version of the flow that was built: what it changed, and its new screens. */ built: { lines: readonly string[]; add: readonly NewScreen[] } | null; /** The agent said the screens, or the ways between them, are others now. */ moved?: boolean; /** Screens and arrows whose words name what was just changed. */ quoted?: readonly string[] }): string {
   const off = o.report.summary.unconfirmed > 0;
   return [
     'Now bring the flow on the design page up to the code as it is.',
@@ -151,18 +137,16 @@ export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: re
     `Files written: ${o.written.join(', ') || 'none found'}.`,
     ...(o.built ? ['', 'What the version you built changes (you know what you built):', ...o.built.lines.map((l) => `- ${l}`), ...(o.built.add.length ? [`A new screen keeps the id it has there: ${o.built.add.map((s) => `"${s.name}" is \`${s.id}\``).join(', ')}.`] : [])] : []),
     ...(o.moved ? ['', 'You said the app now has other screens or other ways between them: draw those in. A new screen you have already named in what you returned keeps that id.'] : []),
-    ...(off ? ['', 'A program re-read the code and can\'t find what these cite any more:', ...evidenceRepairPrompt(o.report).split('\n').filter((l) => l.startsWith('- '))] : []),
+    ...(off ? ['', 'A program re-read the code and can\'t find what these cite any more:', ...unconfirmedLines(o.report)] : []),
     ...(o.quoted?.length ? ['', `These name something on a screen that was just changed, so their words may be out of date: ${o.quoted.map((id) => `\`${id}\``).join(', ')}.`] : []),
     '',
     '## The flow as it is drawn now (JSON)',
-    JSON.stringify({ areas: o.map.areas, nodes: o.map.nodes.map(({ screen: _, ...n }) => n), edges: o.map.edges }),
+    JSON.stringify(written(o.map)),
     '',
     '## How',
-    '- It shows the app as it is now, nothing else: no `proposed`, no `removed`, no `since`. A screen that is gone goes in `remove`, and so do its arrows.',
-    '- Every box is a `screen` someone looks at and cites the component that draws it (`file`, `line`, the exact `text` on that line). Every arrow cites the line that takes the person there, and its label is what they do ("taps Book").',
-    '- The way most people go has no `branch`; each other way carries its branch\'s name, on its boxes and arrows.',
-    '- Leave `screen` off: illuminate shows the screens itself.',
+    '- It shows the app as it is now, nothing else. A screen that is gone goes in `remove`, and so do its arrows.',
+    ...FLOW_RULES,
     '',
-    'Return only the changes, not the whole flow: each new or changed box and arrow complete, with the same id, and the ids to drop in `remove`. Everything you leave out stays as it is. If nothing in it changed, return empty lists.',
+    `${PATCH_RULE} If nothing in it changed, return empty lists.`,
   ].join('\n');
 }

@@ -20,7 +20,7 @@ const Named = z.object({ name: z.string().min(1).max(200), value: z.string().max
 export const ScreenStep = z.object({ do: z.enum(['click', 'fill', 'choose', 'upload', 'wait']), on: z.string().min(1).max(200), value: z.string().max(500).optional() });
 
 export const ScreenPlan = z.object({
-  /** The box this is the screen of. */
+  /** The id of the screen of the flow this is. */
   box: z.string(),
   /** The address to open, from the first slash. */
   go: z.string().regex(/^\//, 'must start with /').max(600),
@@ -29,8 +29,6 @@ export const ScreenPlan = z.object({
   steps: z.array(ScreenStep).max(12).optional(),
   /** Words that are on this screen and not on the app's other screens: how illuminate knows it got the right one. */
   shows: z.array(z.string().min(1).max(200)).min(1).max(4),
-  /** The words on the thing this box is about, which gets marked. */
-  highlight: z.string().max(120).optional(),
   /** Replies for this screen only; they win over the shared ones. */
   replies: z.array(SampleReply).max(40).optional(),
   cookies: z.array(Named).max(10).optional(),

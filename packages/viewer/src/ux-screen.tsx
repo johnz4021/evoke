@@ -6,11 +6,12 @@ import { api, screenUrl, type ScreenParts } from './api';
 import { Drawn, type Measured } from './drawn';
 import type { Part } from './drawn-parts';
 import { RealScreenLink } from './pictures';
+import type { Shot } from './screen';
 import type { Size } from './ux-flow';
 import { bySize } from './ux-layout';
 import { bestMatch } from './ux-look';
 import type { Pointed } from './ux-state';
-import type { FlowArrow, FlowScreen, ScreenShow } from './types';
+import type { FlowArrow, FlowScreen } from './types';
 
 const WORDS: Record<string, string> = { a: 'link', button: 'button', input: 'field', textarea: 'field', select: 'field', img: 'picture', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', label: 'label', part: 'part with' };
 export const kindOf = (tag: string) => WORDS[tag] ?? 'text';
@@ -21,7 +22,7 @@ function useParts(capture: string | null): (ScreenParts & { url: string }) | nul
   useEffect(() => {
     if (!capture) return setParts(null);
     let gone = false;
-    const url = screenUrl({ kind: 'capture', capture });
+    const url = screenUrl(capture);
     const picture = new Image();
     picture.src = url;
     void Promise.all([api.parts(capture), picture.decode().catch(() => {})]).then(([p]) => { if (!gone) setParts({ ...p, url }); }, () => {});
@@ -65,7 +66,7 @@ function BesideScreens({ side, screens, onGo }: { side: 'from' | 'to'; screens: 
 
 export function OpenScreen({ screen, show, drawing, versions, before, busy, broken, from, to, on, marks, hint, onPoint, onGo, onRedraw }: {
   screen: FlowScreen;
-  show: ScreenShow | null;
+  show: Shot | null;
   drawing: { v: string; at: Size; /** The version it is, not in the code. */ version: string | null; stale: boolean; files: readonly string[]; notFound: readonly string[]; /** A screen that isn't built yet. */ planned?: boolean } | null;
   versions: Versions | null;
   /** The picture, or the drawing, from before the last change to it. */
@@ -84,7 +85,7 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
   onPoint: (on: Pointed | null) => void;
   onRedraw: () => void;
 }) {
-  const parts = useParts(show?.kind === 'capture' ? show.capture : null);
+  const parts = useParts(show?.capture ?? null);
   const [measured, setMeasured] = useState<({ v: string } & Measured) | null>(null);
   const onMeasured = useCallback((v: string, m: Measured) => setMeasured({ v, ...m }), []);
   const [past, setPast] = useState(false);
@@ -105,7 +106,7 @@ export function OpenScreen({ screen, show, drawing, versions, before, busy, brok
         {shown ? (
           <div className={`ux-shot${show ? '' : ` ux-shot-drawn ux-in-${at!.frame}`}${drawing?.planned || drawing?.version ? ' ux-shot-planned' : ''}`} style={show ? { aspectRatio: `${shown.width} / ${shown.height}` } : undefined}>
             {show && parts
-              ? <img src={past && before && 'capture' in before ? screenUrl({ kind: 'capture', capture: before.capture }) : parts.url} alt={`The screen “${screen.name}”`} draggable={false} className={past ? 'ux-past' : undefined} />
+              ? <img src={past && before && 'capture' in before ? screenUrl(before.capture) : parts.url} alt={`The screen “${screen.name}”`} draggable={false} className={past ? 'ux-past' : undefined} />
               : <Drawn v={drawnNow!} width={at!.width} height={at!.height} whole label={`The screen “${screen.name}”, drawn from the code`} onMeasured={onMeasured} marks={marks} hint={hint} />}
             {show && !past && [...marks, ...(hint ? [hint] : [])].flatMap((m) => list[bestMatch(list.map((e) => e.text), m)] ?? []).map((r, i) => <span key={i} className="ux-mark" style={{ left: pct(r.x, shown.width), top: pct(r.y, shown.height), width: pct(r.w, shown.width), height: pct(r.h, shown.height) }} />)}
             {!past && list.map((e, i) => (

@@ -1,7 +1,7 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { MapRefs } from '../src/map-ref';
+import { FlowRefs } from '../src/flow-ref';
 import { Markdown, parseBlocks } from '../src/markdown';
 
 const html = (text: string) => renderToStaticMarkup(createElement(Markdown, { text }));
@@ -37,29 +37,19 @@ describe('Markdown in what Claude writes', () => {
     expect(out).toContain('&lt;img');
   });
 
-  it('shows a part of the map it names as a chip, only when the map has it, and as plain words elsewhere', () => {
-    const text = 'It [announces it](box:s4) but [nothing listens](box:gone).';
-    const onMap = renderToStaticMarkup(createElement(MapRefs.Provider, { value: { known: (id: string) => id === 's4', show: () => {} } }, createElement(Markdown, { text })));
-    expect(onMap).toContain('<button type="button" class="map-ref" title="Show it on the map">announces it</button>');
-    expect(onMap).toContain('<span>nothing listens</span>');
-    expect(html(text)).not.toContain('button'); // no map to point at
-    expect(html(text)).toContain('announces it');
-  });
-
-  it('takes what a link names on a screen, and never shows it as text', () => {
-    const text = 'Press [the button](box:s4 "Finish booking") or [the other](box:gone "Skip").';
-    const out = renderToStaticMarkup(createElement(MapRefs.Provider, { value: { known: (id: string) => id === 's4', show: () => {}, point: () => {} } }, createElement(Markdown, { text })));
-    expect(out).toContain('title="Show it">the button</button>');
-    expect(out).toContain('<span>the other</span>');
-    expect(out).not.toContain('Finish booking');
-  });
-
-  it('marks a link to something the reply itself drew as new', () => {
-    const text = 'It [announces it](box:s4) to [a new listener](box:n1).';
-    const value = { known: () => true, show: () => {}, drew: (id: string) => id === 'n1' };
-    const out = renderToStaticMarkup(createElement(MapRefs.Provider, { value }, createElement(Markdown, { text })));
-    expect(out).toContain('class="map-ref" title="Show it on the map">announces it</button>');
-    expect(out).toContain('class="map-ref new" title="Drawn for this reply. Show it on the map">a new listener<span class="map-ref-new">new</span></button>');
+  it('shows a screen it names as a chip, only when the flow has it, and as plain words elsewhere', () => {
+    const refs = { known: (id: string) => id === 's4', show: () => {}, point: () => {} };
+    const onPage = (text: string) => renderToStaticMarkup(createElement(FlowRefs.Provider, { value: refs }, createElement(Markdown, { text })));
+    const text = 'On [the details](box:s4) but not [the other](box:gone).';
+    expect(onPage(text)).toContain('<button type="button" class="flow-ref" title="Show it">the details</button>');
+    expect(onPage(text)).toContain('<span>the other</span>');
+    expect(html(text)).not.toContain('button'); // nothing to point at
+    expect(html(text)).toContain('the details');
+    // What a link names on a screen is never shown as text.
+    const part = onPage('Press [the button](box:s4 "Finish booking") or [skip](box:gone "Skip it").');
+    expect(part).toContain('title="Show it">the button</button>');
+    expect(part).not.toContain('Finish booking');
+    expect(part).not.toContain('Skip it');
   });
 
   it('treats headings as emphasised lines', () => {

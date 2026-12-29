@@ -1,4 +1,4 @@
-// The little git illuminate needs: which commit a map was made from, whether a file has uncommitted changes, and which
+// The little git illuminate needs: which commit a flow was made from, whether a file has uncommitted changes, and which
 // files were written while the agent worked.
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
@@ -40,8 +40,7 @@ export type TreeState = ReadonlyMap<string, string>;
 /**
  * Folders that editors and their extensions write into on their own while someone works (chat logs, local history,
  * workspace state), and files the system leaves. A repo that doesn't ignore them would otherwise look as if the agent
- * were writing code whenever the editor saves its chat: SpecStory saved one mid-question, and a plan map became a map
- * of a change that never happened.
+ * were writing code whenever the editor saves its chat: SpecStory saved one mid-question.
  */
 const EDITOR_FOLDERS = ['.specstory', '.history', '.lh', '.vscode', '.idea', '.cursor', '.windsurf', '.zed', '.fleet'];
 const EDITOR_FILES = ['.DS_Store', 'Thumbs.db', 'desktop.ini'];

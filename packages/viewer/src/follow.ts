@@ -1,5 +1,5 @@
-// Keeping the newest turn of the conversation in view. A reply's code loads after it is shown, and every earlier
-// reply's code loads again when the panel reopens, so the height keeps changing after the first scroll: the panel
+// Keeping the newest turn of the conversation in view. What was drawn in a reply loads after it is shown,
+// so the height keeps changing after the first scroll: the panel
 // keeps following the newest turn until the person scrolls it themselves.
 
 /** Where to scroll so the newest turn starts at the top of the view (the browser clamps it, so a short one sits at the bottom). */

@@ -17,7 +17,7 @@ const parts = (v: string): number[] | null => {
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 };
 
-/** Whether a Codex of this version can be sent questions from the map; null when the version isn't one to compare. */
+/** Whether a Codex of this version can be sent work from the page; null when the version isn't one to compare. */
 export function takesQueuedTurns(version: string | undefined): boolean | null {
   const have = version ? parts(version) : null;
   const need = parts(QUEUE_SINCE)!;
@@ -105,6 +105,6 @@ export async function findQueueCommand(): Promise<string | null> {
 
 export async function queueRequest(command: string, thread: string, ticket: string): Promise<void> {
   await codex(command, ['queue', '--thread', thread, '--message',
-    `Illuminate has a request from the map. Call illuminate_next with ticket "${ticket}". Complete the request through illuminate_submit. The answer belongs on the map.`],
+    `Illuminate has a request from its page. Call illuminate_next with ticket "${ticket}". Complete the request through illuminate_submit. The result belongs on the page.`],
     15000);
 }

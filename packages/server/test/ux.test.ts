@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, DESIGN_MAP_SCHEMA, MAP_PATCH_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_SCHEMA, FLOW_PATCH_SCHEMA } from '../src/schemas';
 import type { RealScreensOptions } from '../src/real-screens';
 import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from './booking';
@@ -21,7 +21,6 @@ function shows(at: string, go: string): { tag: string; text: string }[] {
   return [...readFileSync(file, 'utf8').matchAll(/<(h1|button|p)[^\n]*?>([^<>{}\n]+)<\/\1>/g)].map((m) => ({ tag: m[1]!, text: m[2]!.trim() }));
 }
 const tools = (taken: string[]): Tools => ({
-  can: () => true,
   find: () => ({ ok: true, app: { kind: 'vite', dir: '', copy: '', bin: 'x' } }),
   copy: async (root) => {
     const at = mkdtempSync(join(tmpdir(), 'illuminate-copy-'));
@@ -95,8 +94,8 @@ const words = async (m: any, box: string) => {
 /** A design page with its real screens on, open in a browser. */
 async function design(agent: Agent = bookingAgent(root, { asked }), agentEdits = true, every = 20): Promise<string> {
   server = await startServer({ root, agent, agentEdits, screenTools: tools(taken), live: { every, notice: 0 } });
-  const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
-  await connect(`&m=${body.id}&ux=1`);
+  const { body } = await call('POST', '/api/maps', { question: 'booking a class' });
+  await connect(`&m=${body.id}`);
   // Its screens are drawn first; then they ask for the running app.
   await until(body.id, (m) => m.map && m.pictures?.state === 'available');
   await call('POST', `/api/maps/${body.id}/pictures`, { real: true });
@@ -109,12 +108,11 @@ describe('a design page', () => {
     const id = await design();
     const m = await get(id);
     expect(server!.pageUrl(id)).toContain(`/ux/${id}?`);
-    expect(asked.find((r) => r.schema === DESIGN_MAP_SCHEMA)!.prompt).toContain('made of screens only');
+    expect(asked.find((r) => r.schema === FLOW_SCHEMA)!.prompt).toContain('## What they want to work on\nbooking a class\n');
     expect(m.meta.ux).toBe(true);
     expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
     expect(await words(m, 'details')).toContain('Finish booking');
-    // Ordinary maps have none of this.
-    expect((await call('POST', `/api/maps/nope/ux/flow`)).status).toBe(404);
+    expect((await call('POST', '/api/maps/nope/ux/flow')).status).toBe(404);
   });
 
   it('keeps the pictures up to date with whatever is written, without asking Claude', async () => {
@@ -150,7 +148,7 @@ describe('a design page', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(taken.length).toBe(n);
     // Opened again, it catches up with what was written meanwhile.
-    await connect(`&m=${id}&ux=1`);
+    await connect(`&m=${id}`);
     await until(id, async (x) => quiet(x) && (await words(x, 'details'))?.includes('Save my seat'));
   });
 });
@@ -158,7 +156,7 @@ describe('a design page', () => {
 describe('changing something on a screen', () => {
   it('is made straight away, shown, and can be undone', async () => {
     const id = await design();
-    const redrawn = did(MAP_PATCH_SCHEMA);
+    const redrawn = did(FLOW_PATCH_SCHEMA);
     expect((await ux(id, 'message', { box: 'time', on: { tag: 'h1', text: 'Pick a time' }, said: 'make this say Choose a slot' })).status).toBe(202);
     let m = await until(id, async (x) => x.ux.edits[0]?.status === 'done' && quiet(x) && (await words(x, 'time'))?.includes('Choose a slot'));
     expect(m.ux.edits[0]).toMatchObject({ name: 'Pick a time', files: ['src/screens/time.jsx'], undoable: true });
@@ -181,11 +179,11 @@ describe('changing something on a screen', () => {
     await ux(id, 'message', { box: 'booked', on: { tag: 'h1', text: 'You’re booked' }, said: 'make this say See you there' });
     let m = await until(id, (x) => x.ux.edits[0]?.status === 'done' && !x.job);
     expect(m.report.summary.unconfirmed).toBe(0);
-    expect(did(MAP_PATCH_SCHEMA)).toBe(0);
+    expect(did(FLOW_PATCH_SCHEMA)).toBe(0);
     const picture = m.report.screens.services.show.capture;
     await ux(id, 'message', { box: 'details', on: { tag: 'button', text: 'Finish booking' }, said: 'make this say Reserve' });
     m = await until(id, (x) => x.ux.edits[1]?.status === 'done' && quiet(x));
-    expect(did(MAP_PATCH_SCHEMA)).toBe(1);
+    expect(did(FLOW_PATCH_SCHEMA)).toBe(1);
     expect(m.ux.flow.arrows.map((a: any) => a.label)).toContain('taps Reserve');
     // Redrawn, the other screens keep the pictures they had.
     expect(m.report.screens.services.show.capture).toBe(picture);
@@ -203,7 +201,7 @@ describe('changing something on a screen', () => {
     expect((await ux(id, 'undo', { edit: m.ux.edits[0].id })).status).toBe(202);
     expect(code('src/screens/details.jsx')).toBe(readFileSync(new URL('./fixtures/booking-app/src/screens/details.jsx', import.meta.url), 'utf8'));
     // Each is announced once, and the first says more is coming.
-    const done = events.flatMap((e) => (e.type === 'job' && e.job === 'ask' && e.status === 'done' ? [e.ux] : []));
+    const done = events.flatMap((e) => (e.type === 'job' && e.job === 'ask' && e.status === 'done' ? [{ more: !!e.more }] : []));
     expect(done).toEqual([{ more: true }, { more: false }]);
   });
 
@@ -508,8 +506,8 @@ describe('screens drawn from the code', () => {
   /** A design page as it opens: nothing is run. */
   async function drawn(agent: Agent = bookingAgent(root, { asked }), agentEdits = true): Promise<string> {
     server = await startServer({ root, agent, agentEdits, screenTools: { ...tools(taken), find: () => ({ ok: false, reason: 'not a web app' }) } as Tools, live: { every: 20, notice: 0 } });
-    const { body } = await call('POST', '/api/maps', { question: 'booking a class', ux: true });
-    await connect(`&m=${body.id}&ux=1`);
+    const { body } = await call('POST', '/api/maps', { question: 'booking a class' });
+    await connect(`&m=${body.id}`);
     await until(body.id, (m) => still(m) && Object.keys(m.ux.drawings?.screens ?? {}).length === 5);
     return body.id;
   }
@@ -528,7 +526,7 @@ describe('screens drawn from the code', () => {
     expect(m.ux.drawings).toMatchObject({ frame: 'browser', width: 1280, height: 800 });
     expect(await shown(m, 'details')).toContain('Finish booking');
     for (const s of Object.values<any>(m.ux.drawings.screens)) expect(s).toMatchObject({ stale: false, notFound: [] });
-    // Kept beside the map, so opening it again draws nothing.
+    // Kept beside the flow, so opening it again draws nothing.
     expect(existsSync(join(root, `.illuminate/drawings/${id}.json`))).toBe(true);
   });
 
@@ -714,8 +712,8 @@ describe('screens drawn from the code', () => {
 describe('a new flow', () => {
   const start = async (question: string, at = root) => {
     server ??= await startServer({ root: at, agent: bookingAgent(at, { asked }), agentEdits: true, screenTools: { ...tools(taken), find: () => ({ ok: false, reason: 'not a web app' }) } as Tools, live: { every: 20, notice: 0 } });
-    const { body } = await call('POST', '/api/maps', { question, ux: true });
-    await connect(`&m=${body.id}&ux=1`);
+    const { body } = await call('POST', '/api/maps', { question });
+    await connect(`&m=${body.id}`);
     return body.id as string;
   };
   const still = (m: any) => m.map && !m.job && !m.pictures && m.ux.edits.every((e: any) => e.status !== 'working' && e.status !== 'waiting');
@@ -760,7 +758,7 @@ describe('a new flow', () => {
     const id = await start('An app to invite a friend to things', at);
     let m = await until(id, answered);
     // Nothing to read, so nobody is asked to look for screens.
-    expect(did(DESIGN_MAP_SCHEMA)).toBe(0);
+    expect(did(FLOW_SCHEMA)).toBe(0);
     expect(m.meta.title).toBe('Inviting a friend');
     const [calm, loud] = m.ux.edits[0].flows;
     expect(calm.size).toMatchObject({ frame: 'phone' });

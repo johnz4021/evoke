@@ -1,4 +1,4 @@
-// What an agent is on right now, for the working card on the map: the latest thing it wrote between steps, and what has
+// What an agent is on right now, for the working card on the page: the latest thing it wrote between steps, and what has
 // been running for a while (a command, a helper, something left running when its turn ended). It comes from the hooks
 // its own program runs at each step (plugin/hooks/step.mjs), so nothing is asked of the agent for it: asking it to
 // report would cost a round trip each time, and during a long command it can't say anything anyway. The page shows
@@ -6,7 +6,7 @@
 import type { Now, Running } from '../agent';
 import type { Step } from './steps';
 
-/** Tool calls that aren't work to show: illuminate's own (they wait on purpose), and questions the map already shows. */
+/** Tool calls that aren't work to show: illuminate's own (they wait on purpose), and questions the page already shows. */
 const NOT_WORK = /illuminate|^AskUserQuestion$|^request_user_input$/;
 /** A link to one of illuminate's pages. */
 const OWN_ADDRESS = /http:\/\/127\.0\.0\.1:\d+\/\S*\?t=/;

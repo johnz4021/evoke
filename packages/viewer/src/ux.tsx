@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, connect, pageUrl } from './api';
 import { asksInChat, updatedAgent } from './asking';
-import { NowLine } from './panel';
+import { NowLine } from './now-line';
 import { PermissionBar } from './permission';
 import { PicturesBar, RealScreensContext, waitingFor } from './pictures';
 import { screenOf } from './screen';
@@ -27,12 +27,12 @@ import { askedBody, askedText, firstFlow, flowsIn, flowsOffered, offered, onEven
 function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedraw: () => void }) {
   const { state, text, refreshing } = ux.live;
   const old = Object.values(ux.drawings?.screens ?? {}).filter((s) => s.stale).length;
-  if (old && !busy) return <span className="map-status off">The code of {old === 1 ? 'a screen' : `${old} screens`} was changed <button className="linklike" onClick={onRedraw}>Draw {old === 1 ? 'it' : 'them'} again</button></span>;
-  if (state === 'failed') return <span className="map-status off" title={text}>The app doesn’t start right now</span>;
-  if (state === 'starting') return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Starting a private copy of the app</span>;
+  if (old && !busy) return <span className="flow-status off">The code of {old === 1 ? 'a screen' : `${old} screens`} was changed <button className="linklike" onClick={onRedraw}>Draw {old === 1 ? 'it' : 'them'} again</button></span>;
+  if (state === 'failed') return <span className="flow-status off" title={text}>The app doesn’t start right now</span>;
+  if (state === 'starting') return <span className="flow-status building" role="status"><i className="building-dot" aria-hidden="true" />Starting a private copy of the app</span>;
   if (state === 'off') return null;
-  if (refreshing.length) return <span className="map-status building" role="status"><i className="building-dot" aria-hidden="true" />Updating {refreshing.length === 1 ? 'a screen' : `${refreshing.length} screens`}</span>;
-  return <span className="map-status ok" title="A private copy of the app runs with sample data. When its code changes, here or in your editor, the screens are pictured again. What its servers do isn't tried.">Up to date with the code</span>;
+  if (refreshing.length) return <span className="flow-status building" role="status"><i className="building-dot" aria-hidden="true" />Updating {refreshing.length === 1 ? 'a screen' : `${refreshing.length} screens`}</span>;
+  return <span className="flow-status ok" title="A private copy of the app runs with sample data. When its code changes, here or in your editor, the screens are pictured again. What its servers do isn't tried.">Up to date with the code</span>;
 }
 
 /** What to show of a screen from before its last change. */
@@ -81,7 +81,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
       () => setP((was) => ({ ...was, phase: 'missing' })),
     );
   }, [mapId]);
-  useEffect(() => connect((e) => setP((was) => onEvent(was, e, mapId)), (on) => { if (on) load(); }, onStopped, mapId, true), [mapId, load, onStopped]);
+  useEffect(() => connect((e) => setP((was) => onEvent(was, e, mapId)), (on) => { if (on) load(); }, onStopped, mapId), [mapId, load, onStopped]);
   useEffect(() => { document.title = p.question ? `${p.question} · design` : 'illuminate'; }, [p.question]);
   // What went wrong goes away by itself.
   useEffect(() => {
@@ -162,8 +162,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     for (const s of flow.screens) {
       // Not in the app: only in the version of the flow on show.
       const fresh = view && s.mark === 'new' ? view : null;
-      const shot = screenOf(p.report, s.id);
-      const show = shot?.kind === 'capture' ? shot : null;
+      const show = screenOf(p.report, s.id);
       const busy = active?.box === s.id && writing ? 'Changing it' : fresh?.undrawn[s.id] === 'working' ? 'Drawing it' : coming.includes(s.id) ? (show || ux.live.state !== 'off' ? 'Picturing it' : 'Drawing it') : ux.live.refreshing.includes(s.id) ? 'Updating' : null;
       const drawn = fresh ? fresh.sketches[s.id] : active?.versions.findLast((v) => v.screen === s.id && v.v)?.v ?? ux.drawings?.screens[s.id]?.v;
       out[s.id] = {
@@ -236,7 +235,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const sketch = isNew ? view!.sketches[screen!.id] : undefined;
   const was = beforeOf(lastEdit);
   // The same as it is now, or a picture where there are drawings now (or the other way round): nothing to compare.
-  const before = was && ('capture' in was ? (shot?.kind === 'capture' && shot.capture !== was.capture ? was : null) : (!shot && now && now.v !== was.drawn ? was : null));
+  const before = was && ('capture' in was ? (shot && shot.capture !== was.capture ? was : null) : (!shot && now && now.v !== was.drawn ? was : null));
 
   // Versions: those there are to choose from on this screen, or the ones they opened from the conversation.
   const shownTurn = showing && ux ? ux.edits.find((e) => e.id === showing.turn) : undefined;
@@ -264,19 +263,18 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     <div className="app ux">
       <header className="topbar">
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
-        <div className="topbar-map">
+        <div className="topbar-flow">
           {screen || loose ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{(screen ?? loose)!.name}</strong></> : <FlowMenu mapId={mapId} title={p.question} />}
-          {fresh && !!flows.length && <span className="map-status" title="These screens are only drawn. Go with a version to have it built.">Not built yet</span>}
+          {fresh && !!flows.length && <span className="flow-status" title="These screens are only drawn. Go with a version to have it built.">Not built yet</span>}
           {ux && <LiveStatus ux={ux} busy={drawing || working} onRedraw={redraw} />}
         </div>
-        {p.phase === 'ready' && !fresh && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
         <StopButton busy={!!p.job || working} agentName={p.agent.name} onStopped={onStopped} onError={setError} />
       </header>
       <div className={`ux-body${ux && p.phase === 'ready' ? ' ux-with-side' : ''}`}>
         <main className="ux-main">
           {p.job?.asking?.[0] && <PermissionBar key={p.job.asking[0].id} mapId={mapId} ask={p.job.asking[0]} more={p.job.asking.length - 1} agent={p.agent.name} />}
           {p.phase === 'loading' && <div className="empty"><p className="muted">Loading…</p></div>}
-          {p.phase === 'missing' && <div className="empty"><p>There is no design page here. <a href={pageUrl()}>See all of them</a></p></div>}
+          {p.phase === 'missing' && <div className="empty"><p>There is no flow here. <a href={pageUrl()}>See all of them</a></p></div>}
           {p.phase === 'making' && (
             <div className="empty">
               <div className="ux-making" role="status">
@@ -298,7 +296,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
                 </Looks.Provider>
                 {!flow.screens.length && <div className="empty ux-blank" role="status"><p className="muted">{working ? `${p.agent.name} is on it. What it draws appears here.` : 'Nothing is drawn here yet.'}</p></div>}
                 {ways && <Flip versions={ways} of="the flow" />}
-                {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} design />}
+                {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} />}
                 {!chat && flow.screens.length > 0 && <Tips done={!!asked && 'picked' in asked} away={!!asking} />}
               </div>
               {screen && (isNew ? (
