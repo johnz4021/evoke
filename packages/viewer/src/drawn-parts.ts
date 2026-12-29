@@ -7,7 +7,8 @@ export type Part = { tag: string; text: string; x: number; y: number; w: number;
 /** Clicked, these are one thing, whatever they are made of. */
 const WHOLE = 'button, a, label, select, textarea, input, img, svg, [role=button], [role=link], [role=tab], [role=switch], [role=checkbox]';
 const ROLE: Record<string, string> = { button: 'button', link: 'a', tab: 'button', switch: 'button', checkbox: 'button' };
-const tidy = (s: string | null | undefined) => (s ?? '').replace(/\s+/g, ' ').trim();
+// Not only text: a list item has a `value` too, and it is a number.
+const tidy = (s: unknown) => (typeof s === 'string' ? s.replace(/\s+/g, ' ').trim() : '');
 /** What an element says: what is in it, or what stands for that in a field or a picture. */
 const says = (el: Element) => tidy((el as HTMLInputElement).value) || tidy((el as HTMLInputElement).placeholder) || tidy(el.getAttribute('aria-label')) || tidy(el.getAttribute('alt')) || tidy(el.textContent);
 
