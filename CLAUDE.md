@@ -286,7 +286,12 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   running past two minutes to the background and wakes the session when it returns, so questions asked on the map
   reach the session without the channel flag. Claude Code drops a call quiet for 30 minutes even while it sends
   progress, so a listening call returns after 25 minutes and Claude starts another; five quiet ones in a row (about two
-  hours) and Claude is told to stop until the person asks.
+  hours) and Claude is told to stop until the person asks. After an answer there is no separate call to listen: the
+  `illuminate_submit` that handed it in waits on in the same way (`rest` in `hosts/claude-code.ts`; `whatNext` in `channel.ts`),
+  since each call Claude makes reads the whole conversation again. The same five short questions on the design page with real
+  Claude Code (2026-12-29): 12 model calls instead of 18, and 17 instead of 22 when each call had moved to the background;
+  27 to 39% fewer tokens read again, about 10% cheaper. Non-interactive sessions move calls to the background only with
+  `CLAUDE_AUTO_BACKGROUND_TASKS=1` (and `CLAUDE_CODE_MCP_AUTO_BACKGROUND_MS`), which is how to test it.
   In Claude Code, only when nothing is listening is a request pushed as a channel message and fetched with `illuminate_next`. Output is
   validated with the zod schema behind each output schema (`validatorFor` in `schemas.ts`) and problems go back to
   Claude. The session's own tools are used, so read-only and the secret guard are instructions there, not enforced.

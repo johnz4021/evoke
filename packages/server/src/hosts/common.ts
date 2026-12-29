@@ -209,6 +209,11 @@ export type HostAdapter = {
   closed(): void;
   /** `illuminate_next` with no request waiting. */
   idle(extra: Extra): Promise<Text>;
+  /**
+   * What was handed in is done and on the page: waits, in that same call, for what the person says next. Only for an agent
+   * whose calls can stay open that long; without it the agent is told it is done, and what to do then (`answered`, `followUp`).
+   */
+  rest?(extra: Extra): Promise<Text>;
   /** A waiting call handed the turn back with nothing to do yet. */
   stillWorking: string;
   /** Said after a map is ready, or after a job failed, so the agent picks up what comes next. */

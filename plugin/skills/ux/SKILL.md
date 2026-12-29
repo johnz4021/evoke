@@ -26,7 +26,9 @@ request, call `illuminate_listen` in Claude Code and leave it running. In Codex,
 ## While they work
 
 - What they say on the page comes to you with what they were looking at, what they pointed at, and the place in the flow they said it at or the screens they picked. It is a conversation like the one
-  in the terminal: answer, draw or change the code as you judge best, submit, and listen again.
+  in the terminal: answer, draw or change the code as you judge best, and submit. In Claude Code that
+  `illuminate_submit` call stays open and returns with the next thing they say, so don't call `illuminate_listen` after it
+  unless its result says to. If it moves to the background, your answer is shown: end your turn without adding anything.
 - `illuminate_draw` puts a version of a screen, or of the whole flow, on their canvas straight away, in the middle of your
   work. They can change the flow by hand too: that is a version called "Yours", and it comes with what they say.
 - Don't start the app, a simulator or a browser, or take screenshots, to check your work. They are looking at the page.

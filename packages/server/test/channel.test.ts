@@ -187,6 +187,20 @@ describe('the channel', () => {
     expect(res.status).toBe(202);
     return { url, mapId };
   };
+  /** Hands in an answer and, once it is on the map, cancels the call, which would stay open for the next question. */
+  const handIn = async (req: string, output: Record<string, unknown>) => {
+    const ac = new AbortController();
+    const url = new URL(mapUrl);
+    const count = async () => (await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/').pop()!}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { answers?: unknown[] }).answers?.length ?? 0;
+    const before = await count();
+    const open = client.callTool({ name: 'illuminate_submit', arguments: { request_id: requestId(req), output } }, undefined, { signal: ac.signal });
+    const over = expect(open).rejects.toThrow();
+    for (let i = 0; i < 200 && (await count()) === before; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(await count()).toBe(before + 1);
+    await new Promise((r) => setTimeout(r, 50));
+    ac.abort();
+    await over;
+  };
 
   it('hands a question asked on the map to the listening call, keeping it alive meanwhile, and the answer goes back', async () => {
     const progress: number[] = [];
@@ -198,14 +212,29 @@ describe('the channel', () => {
     const { url, mapId } = await ask('Where does the welcome email start?');
     const req = (await listening).content.map((c) => c.text).join('\n');
     expect(req).toContain('Answering "Where does the welcome email start?"');
-    expect(req).toContain('call illuminate_listen again');
+    expect(req).toContain('stays open for what they say next');
     expect(pushed).toEqual([]);
 
-    const done = await call('illuminate_submit', {
+    // Handed in, that call stays open, and brings the next question: no other call just to listen.
+    let back = false;
+    const submitted = call('illuminate_submit', {
       request_id: requestId(req),
       output: { route: 'answer', concept: 'It starts when a patient converts.', refs: [] },
-    });
-    expect(done.text).toContain('is shown on the map. Call illuminate_listen again');
+    }).finally(() => { back = true; });
+    const answersOf = async () => (await (await fetch(`${url.origin}/api/maps/${mapId}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { answers?: unknown[] }).answers ?? [];
+    let answers = 0;
+    for (let i = 0; i < 100 && !answers; i++) { await new Promise((r) => setTimeout(r, 20)); answers = (await answersOf()).length; }
+    expect(answers).toBe(1);
+    await new Promise((r) => setTimeout(r, 300)); // longer than a call waits for work on its way (waitMs)
+    expect(back).toBe(false);
+    await ask('And who sends it?');
+    const next = await submitted;
+    expect(next.text).toContain('Answering "And who sends it?"');
+    expect(next.text).toContain('stays open for what they say next');
+    expect(pushed).toEqual([]);
+    // What can't be used comes back at once, to be put right.
+    expect(await call('illuminate_submit', { request_id: requestId(next.text), output: 'not json' })).toMatchObject({ isError: true });
+    await call('illuminate_fail', { request_id: requestId(next.text), reason: 'enough' });
     const saved = await (await fetch(`${url.origin}/api/maps/${mapId}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { answers: { concept: string }[] };
     expect(saved.answers.at(-1)?.concept).toBe('It starts when a patient converts.');
   });
@@ -279,8 +308,7 @@ describe('the channel', () => {
     await waitFor(() => pushed.length > 0);
     expect(pushed[0]!.content).toContain('Who sends the reminder?');
     const req = await call('illuminate_next');
-    const done = await call('illuminate_submit', { request_id: requestId(req.text), output: { route: 'answer', concept: 'The nightly job.', refs: [] } });
-    expect(done.text).toContain('is shown on the map');
+    await handIn(req.text, { route: 'answer', concept: 'The nightly job.', refs: [] });
     pushed.length = 0;
   });
 
@@ -292,11 +320,7 @@ describe('the channel', () => {
 
     const req = await call('illuminate_next');
     expect(req.text).not.toContain('Answer from what is in this request alone'); // one request, with Claude's own tools
-    const done = await call('illuminate_submit', {
-      request_id: requestId(req.text),
-      output: { route: 'answer', concept: 'Nothing listens for the announcement, so the rules never run.', refs: ['miss'] },
-    });
-    expect(done.text).toContain('is shown on the map');
+    await handIn(req.text, { route: 'answer', concept: 'Nothing listens for the announcement, so the rules never run.', refs: ['miss'] });
 
     const saved = await (await fetch(`${url.origin}/api/maps/${mapId}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { answers: { concept: string }[] };
     expect(saved.answers.at(-1)?.concept).toContain('Nothing listens');
@@ -603,9 +627,12 @@ describe('the design page from the chat', () => {
       expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: '<button data-sample>', replace: '<button data-sample style="font-size:30px">' }] }])).toContain('on the canvas');
       const page = await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { ux: { edits: { status: string; versions: { name: string; v: string }[] }[] } };
       expect(page.ux.edits[0]).toMatchObject({ status: 'working', versions: [{ name: 'Bigger' }] });
-      const done = await call('illuminate_submit', { request_id: requestId(work), output: { concept: 'It is bigger.' } });
-      expect(done).toContain('the page shows it');
-      expect(done).toContain('illuminate_listen');
+      const done = call('illuminate_submit', { request_id: requestId(work), output: { concept: 'It is bigger.' } });
+      await new Promise((r) => setTimeout(r, 300));
+      await post('message', { said: 'and the title?' });
+      const next = await done;
+      expect(next).toContain('They said: "and the title?"');
+      await call('illuminate_fail', { request_id: requestId(next), reason: 'enough' });
       expect(await draw([{ name: 'Late', screen: 'details', html: '<p>x</p>' }])).toContain('answered already');
 
       // Without a part of the app: the page asks. What isn't in the app comes straight back as the first thing said.

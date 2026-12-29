@@ -102,8 +102,8 @@ export function createChannel(o: ChannelOptions) {
   const open = o.open ?? openBrowser;
   const heartbeatMs = o.heartbeatMs ?? 30_000;
   const servers = new Map<string, Promise<IlluminateServer>>();
-  /** Listeners for "something finished", so a waiting tool call can say so. */
-  const finished = new Set<(message: string) => void>();
+  /** Listeners for "something finished", so a waiting tool call can say so. `shown`: the page shows it all, so there is nothing to tell. */
+  const finished = new Set<(message: string, shown?: boolean) => void>();
   const lastReport = new Map<string, { confirmed: number; claims: number; hidden: string[] }>();
   /** The latest answer on each map, for what the agent is told once it's checked. */
   const lastAnswer = new Map<string, Answer>();
@@ -207,7 +207,7 @@ export function createChannel(o: ChannelOptions) {
       // Asked on a design page: the page shows it, and what they asked for next may already be on its way.
       if (e.ux.more) return;
       const said = e.status === 'failed' ? `That stopped before it was done: ${e.error ?? 'unknown error'}. The page says so.` : 'It is done, and the page shows it. Your reply is there, so don\'t repeat it here.';
-      for (const f of [...finished]) f([said, h.followUp].filter(Boolean).join('\n'));
+      for (const f of [...finished]) f([said, h.followUp].filter(Boolean).join('\n'), e.status !== 'failed');
       return;
     }
     if (e.picturing) return void awaitingScreens.set(e.mapId, e.question);
@@ -215,7 +215,7 @@ export function createChannel(o: ChannelOptions) {
     if (e.status === 'failed') message = [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n');
     else if (e.job === 'make') message = await ready(e.mapId, e.question);
     else message = h.answered(e, root, lastAnswer.get(e.mapId));
-    for (const f of [...finished]) f(message);
+    for (const f of [...finished]) f(message, e.job === 'ask' && e.status !== 'failed');
   }
 
   /**
@@ -223,46 +223,57 @@ export function createChannel(o: ChannelOptions) {
    * was still dropped after 30 quiet minutes, so `illuminate_listen` also returns on its own (hosts/claude-code.ts).
    * Only possible when the call came with a progress token. Returns the function that stops them.
    */
+  let beats = 0; // progress may only go up, also when one call waits twice
   function keepAlive(extra: Extra): () => void {
     const token = extra._meta?.progressToken;
     if (token === undefined) return () => {};
-    let progress = 0;
     const beat = setInterval(() => {
       void extra
-        .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++progress, message: 'Waiting for the map' } })
+        .sendNotification({ method: 'notifications/progress', params: { progressToken: token, progress: ++beats, message: 'Waiting for the map' } })
         .catch(() => {});
     }, heartbeatMs);
     beat.unref?.();
     return () => clearInterval(beat);
   }
 
-  /** After handing something in: the next request, or what finished, or (after a while) that nothing is needed yet. */
-  async function whatNext(extra: Extra): Promise<Text> {
+  /**
+   * After handing something in: the next request, or what finished, or (after a while) that nothing is needed yet. `stay`:
+   * once the page shows it, wait on for what the person says next, where the agent's calls can (`rest`). Every call an
+   * agent makes reads the whole conversation again, so one that only starts listening costs as much as a short answer.
+   */
+  async function whatNext(extra: Extra, stay = false): Promise<Text> {
     const ac = new AbortController();
     const stop = keepAlive(extra);
     const onAbort = () => ac.abort();
     extra.signal.addEventListener('abort', onAbort, { once: true });
-    let onFinish: ((m: string) => void) | null = null;
-    const done = new Promise<string>((resolve) => {
-      onFinish = resolve;
-      finished.add(resolve);
+    let onFinish: ((m: string, shown?: boolean) => void) | null = null;
+    const done = new Promise<{ message: string; shown: boolean }>((resolve) => {
+      onFinish = (message, shown = false) => resolve({ message, shown });
+      finished.add(onFinish);
     });
     const timer = new Promise<null>((resolve) => setTimeout(() => resolve(null), waitMs()).unref?.());
+    const next = bridge.waitForNext(ac.signal);
     try {
       const winner = await Promise.race([
-        bridge.waitForNext(ac.signal).then((r) => (r ? { request: r } : null)),
-        done.then((message) => ({ message })),
+        next.then((r) => (r ? { request: r } : null)),
+        done,
         timer,
       ]);
-      if (winner && 'request' in winner) return text(host().deliver(winner.request, extra));
-      if (winner && 'message' in winner) return text(winner.message);
-      return text(host().stillWorking);
+      ac.abort();
+      // What they said meanwhile starts the moment the work before it is done, so both can come at once: the request is
+      // this call's now, and would reach nobody if only the other were returned.
+      const request = winner && 'request' in winner ? winner.request : await next;
+      if (request) return text(host().deliver(request, extra));
+      if (winner && 'message' in winner) {
+        if (!(stay && winner.shown && host().rest)) return text(winner.message);
+      } else return text(host().stillWorking);
     } finally {
       stop();
       extra.signal.removeEventListener('abort', onAbort);
       ac.abort();
       if (onFinish) finished.delete(onFinish);
     }
+    return host().rest!(extra);
   }
 
   const kit: ChannelKit = {
@@ -336,7 +347,7 @@ export function createChannel(o: ChannelOptions) {
           // What follows (a repair round, the check's result) only happens once this handler yields to the event loop,
           // so listening right after submitting misses nothing.
           const r = bridge.submit(id, args.output);
-          if (r.ok) return await whatNext(extra);
+          if (r.ok) return await whatNext(extra, true);
           return text(`That output for ${id} can't be used yet. Fix these and call illuminate_submit again:\n${r.problems.map((p) => `- ${p}`).join('\n')}`, true);
         }
         case 'illuminate_fail': {

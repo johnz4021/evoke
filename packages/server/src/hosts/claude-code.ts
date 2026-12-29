@@ -1,7 +1,8 @@
 // illuminate in Claude Code. Work reaches Claude in tool results, so no channel flag is needed:
 // - `illuminate_map` and `illuminate_submit` wait for the next request, so making a map (draft, check, repair) runs
 //   within one turn;
-// - between turns Claude keeps one `illuminate_listen` call open. Claude Code moves a call that runs past two minutes
+// - between turns Claude keeps one call open: the `illuminate_submit` of its last answer waits on for what they say next
+//   (`rest`), and `illuminate_listen` is for when there is none. Claude Code moves a call that runs past two minutes
 //   to the background and gives the person their terminal back; when they ask on the map, the call returns with the
 //   request and Claude Code wakes the session with it. Claude Code drops a call that has been quiet for 30 minutes,
 //   even one sending progress notifications (seen in a live session: dropped after 1841 s), so a listening call
@@ -40,18 +41,21 @@ export const CLAUDE_CODE: AgentHost = {
 /** Claude Code's part of the channel's instructions (sent to every client, so each agent's part is headed). */
 export const CLAUDE_CODE_INSTRUCTIONS = [
   'In Claude Code:',
-  '- Once a map is ready or an answer is shown, call illuminate_listen and leave it running. It moves to the background, so the person keeps their terminal. When they ask something on the map it returns with a request: do it, submit it, then call illuminate_listen again. If it returns saying nothing was asked yet, call it again without telling the person. Only one is needed at a time.',
+  '- Once a map is ready, call illuminate_listen and leave it running. It moves to the background, so the person keeps their terminal. When they ask something on the map it returns with a request: do it and submit it. That illuminate_submit call then stays open in the same way and returns with the next thing they say, so don\'t call illuminate_listen after it unless its result says to. When one of these calls moves to the background, what you handed in is already shown: end your turn there, with nothing to add. If it returns saying nothing was asked yet, call it again without telling the person. Only one is needed at a time.',
   '- If an illuminate channel message arrives instead, call illuminate_next to get the request.',
 ];
 
 const LISTEN: ToolDef = {
   name: 'illuminate_listen',
-  description: 'Wait for the next question the person asks on the map (or a new map they start there). Keep one running whenever you have no illuminate work: it moves to the background, and returns with a request when they ask. Do the request, submit it, then call this again.',
+  description: 'Wait for the next question the person asks on the map (or a new map they start there). Keep one running whenever you have no illuminate work and no illuminate_submit is still open: it moves to the background, and returns with a request when they ask. Do the request and submit it; that call then listens in this one\'s place.',
   annotations: local('Listen to the map', true),
   inputSchema: { type: 'object', properties: {} },
 };
 
-export const CLAUDE_CODE_TOOLS: ToolDef[] = withHostTools([LISTEN]);
+/** Said where handing in is described: the call stays open afterwards, which isn't a sign that something is wrong. */
+const STAYS_OPEN = 'After an answer it stays open until the person says something else on the page, and returns with that. If it moves to the background meanwhile, your answer is in and shown: end your turn, and don\'t hand it in again.';
+
+export const CLAUDE_CODE_TOOLS: ToolDef[] = withHostTools([LISTEN], (t) => (t.name === 'illuminate_submit' ? { ...t, description: `${t.description} ${STAYS_OPEN}` } : t));
 
 /** illuminate's tools as Claude Code names them: from the plugin, or added with `claude mcp add illuminate`. */
 const OWN_TOOL = /^mcp__(?:plugin_illuminate_)?illuminate__(.+)$/;
@@ -182,7 +186,7 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
       const r = await kit.bridge.waitForNext(ac.signal);
       if (r) {
         quiet = 0;
-        return text(deliver(r, 'After illuminate_submit, call illuminate_listen again so questions on the map keep reaching you.'));
+        return text(deliver(r, 'Your illuminate_submit call stays open for what they say next, so don\'t call illuminate_listen after it unless its result says to.'));
       }
       if (closed) return text(CLOSED);
       if (extra.signal.aborted) return text('Stopped listening. Questions asked on the map wait until you call illuminate_listen again.');
@@ -245,6 +249,7 @@ export function createClaudeCode(kit: ChannelKit, o: { listenMs: number; quietLi
       for (const l of [...closedListeners]) l();
     },
     idle: async () => text('Nothing is waiting right now.'),
+    rest: listen,
     stillWorking: 'illuminate is still working on its side. Call illuminate_listen: it returns when there is something for you.',
     followUp: LISTEN_AGAIN,
     opening: (url) => [browserLink(url), 'Give the person the link.'].join('\n'),

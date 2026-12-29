@@ -39,6 +39,8 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
   const tool = (tool: string, args: Record<string, unknown> = {}) =>
     client.callTool({ name: tool, arguments: args, _meta: { threadId: CHAT, 'x-codex-turn-metadata': { turn_id: turn, auto_review_enabled: true } } }, undefined, { timeout: 10_000 })
       .then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
+  /** Hands in what finishes the work: in Claude Code that call then stays open for what they say next. */
+  const handIn = (request_id: string, output: object) => void tool('illuminate_submit', { request_id, output }).catch(() => {});
   const idIn = (t: string) => /illuminate request (r\d+)/.exec(t)?.[1] ?? (() => { throw new Error(`no request in: ${t.slice(0, 300)}`); })();
   if (name !== 'codex-mcp-client') await tool(SESSION_TOOL, { session: 's-1' });
   const first = idIn(await tool('illuminate_map', { question: 'What happens when a patient converts?' }));
@@ -64,7 +66,7 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
     closers.push(() => ws.close());
     return ws;
   };
-  return { root, home, channel, tool, post, newMap, look, ended, ask, build, openPage, idIn, nextTurn: () => { turn = `t-${Number(turn.slice(2)) + 1}`; return turn; }, turn: () => turn };
+  return { root, home, channel, tool, handIn, post, newMap, look, ended, ask, build, openPage, idIn, nextTurn: () => { turn = `t-${Number(turn.slice(2)) + 1}`; return turn; }, turn: () => turn };
 }
 
 async function claude(o: Partial<ChannelOptions> = {}) {
@@ -99,7 +101,7 @@ describe('saying something while Claude Code builds', () => {
     expect((await s.step()).hookSpecificOutput).toMatchObject({ hookEventName: 'PostToolBatch', additionalContext: expect.stringContaining('Use the queue') });
     expect((await s.look()).job!.said![0]!.passed).toBe(true);
     expect(await s.step()).toEqual({});
-    await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done, with the queue.' } });
+    s.handIn(id, { concept: 'Done, with the queue.' });
     const { answers } = await s.ended();
     expect(answers.at(-1)).toMatchObject({ said: [`About "${name}": Use the queue`], changed: { concept: 'Done, with the queue.' } });
   });
@@ -108,7 +110,7 @@ describe('saying something while Claude Code builds', () => {
     const s = await claude();
     const id = await s.build();
     await s.post('say', { text: 'And tell the doctor', selection: {} });
-    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('is shown on the map');
+    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('And tell the doctor');
     expect((await waitFor(async () => { const j = (await s.look()).job; return j?.question === 'And tell the doctor' ? j : null; })).said).toBeUndefined();
   });
 });
@@ -134,7 +136,7 @@ describe('Stop on the map', () => {
     expect((await s.post('again')).status).toBe(202);
     const more = await s.tool('illuminate_next');
     expect(more).toContain('it was stopped before it was done');
-    await s.tool('illuminate_submit', { request_id: s.idIn(more), output: { concept: 'All done.' } });
+    s.handIn(s.idIn(more), { concept: 'All done.' });
     const after = await s.ended();
     expect(after.failure).toBeNull();
     expect(after.answers).toHaveLength(answers.length);

@@ -48,8 +48,9 @@ design the app on (see the `ux` skill).
 user's question in their own words. It opens the map in their browser and hands you work as requests: explore the code,
 then `illuminate_submit` your output. Keep going while results hold another request. Once the map is ready, call
 `illuminate_listen` and leave it running: it moves to the background, and returns with a request when the user asks
-something on the map. Do it, submit it, and call `illuminate_listen` again. If it returns saying nothing was asked yet,
-call it again without mentioning it; if it says illuminate stopped listening, don't. If the user says "listen to
+something on the map. Do it and submit it: that `illuminate_submit` call then stays open in its place and returns with the
+next thing they ask, so don't listen again after it unless its result says to. If a call returns saying nothing was asked yet,
+call `illuminate_listen` again without mentioning it; if it says illuminate stopped listening, don't. If the user says "listen to
 illuminate", call `illuminate_listen`. Keep what you say in the terminal to a sentence or two: the map does the explaining. `illuminate_open` opens saved maps.
 
 **In Codex with the illuminate MCP server** (you have `illuminate_map` and `illuminate_ask` tools, and no
