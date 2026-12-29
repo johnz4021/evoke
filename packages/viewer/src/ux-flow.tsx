@@ -339,7 +339,7 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
     {asking && !mute && ('picked' in asking
       ? <AskHere key="picked" at={around(asking.picked)} about={askedText(asking, flow)} hint={asking.picked.length > 1 ? 'What about them?' : 'What about it?'} from={null} room={room} onSay={onSay} onClose={() => onAsk(null)} />
       : <AskHere key={`${asking.after} ${asking.before}`} at={{ ...(layout.spots.find((p) => p.id === asking.id) ?? asking), w: 0, h: 0 }} about={askedText(asking, flow)} hint={asking.id.startsWith('way-') ? 'What happens if they go this way?' : 'What should happen here?'} from={asking.id.startsWith('way-') ? layout.boxes[asking.after!] ?? null : null} room={room} onSay={onSay} onClose={() => onAsk(null)} />)}
-    <button className="pill-btn ux-whole" onClick={() => { been.current = whole; onMoved(); show(!whole); }}>{whole ? 'Zoom to the start' : 'See all'}</button>
+    {count > 0 && <button className="pill-btn ux-whole" onClick={() => { been.current = whole; onMoved(); show(!whole); }}>{whole ? 'Zoom to the start' : 'See all'}</button>}
     </>
   );
 }

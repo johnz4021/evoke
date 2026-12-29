@@ -6,6 +6,8 @@ Name a part of your app ("signing up", "checkout") and it opens in your browser 
 your code: your colours, fonts, spacing and words. Point at something and say what bothers you. Claude answers, draws
 versions to choose from, or changes the code, and the screens change with it. Your app doesn't have to be running.
 
+Nothing there yet? Say what you have in mind and it starts from an empty canvas.
+
 ![The screens of a small booking app as a flow, left to right, with a conversation beside them](docs/images/flow.png)
 
 *A small demo app (a pottery studio's bookings). Every screen here was drawn by Claude from the app's code.*
@@ -45,7 +47,7 @@ claude
 /illuminate:ux
 ```
 
-Claude asks which part of your app to open. You can also say it straight away: `/illuminate:ux signing up`.
+A page opens and asks what you want to work on. You can also say it straight away: `/illuminate:ux signing up`.
 
 > **Already have the original [illuminate](https://github.com/johnz4021/illuminate)?** Remove it first, since both plugins have
 > the same name: `claude plugin uninstall illuminate@illuminate`. This one makes its maps too.
@@ -108,6 +110,15 @@ To talk about several screens at once, **Shift-click** them, or hold Shift and d
 Flip between **Now**, **Yours** and Claude's versions, ask about any of them ("like mine, but shorter"), and press **Go with
 this one** to have it built. After that you see the flow as it is now.
 
+### Start something new
+
+Click the flow's name at the top, then **New flow**, and say what you want to work on. If your app has it, you get its
+screens. If it doesn't ("let people give a class as a gift"), Claude draws a first version of it in your app's look, for
+you to push against.
+
+It works in an empty folder too: describe the app you have in mind, and Claude draws its screens and a look for them.
+Nothing is built until you press **Go with this one**.
+
 ### Find your way around
 
 The flow reads left to right. Each column is one step further into the app, other paths run below the main one, and
@@ -117,7 +128,7 @@ on its left and right.
 ## Good to know
 
 - **Which apps:** any whose code is on your machine. Tried on React Native (Expo), SwiftUI and web apps. Not tried yet: Flutter,
-  Android and desktop apps. It works on an app that exists; it doesn't design one from nothing.
+  Android and desktop apps.
 - **The screens are drawings, not screenshots.** They come close, but they show how the app looks and flows, not whether
   it works. Names, dates and numbers on them can be made up. illuminate looks up the words in your code and says which
   it couldn't find.

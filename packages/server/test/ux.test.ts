@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, DESIGN_MAP_SCHEMA, MAP_PATCH_SCHEMA } from '../src/schemas';
 import type { RealScreensOptions } from '../src/real-screens';
 import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from './booking';
@@ -109,7 +109,7 @@ describe('a design page', () => {
     const id = await design();
     const m = await get(id);
     expect(server!.pageUrl(id)).toContain(`/ux/${id}?`);
-    expect(asked.find((r) => r.schema === MAP_SCHEMA)!.prompt).toContain('made of screens only');
+    expect(asked.find((r) => r.schema === DESIGN_MAP_SCHEMA)!.prompt).toContain('made of screens only');
     expect(m.meta.ux).toBe(true);
     expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['services', 'time', 'details', 'booked', 'full']);
     expect(await words(m, 'details')).toContain('Finish booking');
@@ -708,5 +708,107 @@ describe('screens drawn from the code', () => {
     });
     expect((await get(id)).ux.drawings.screens.details.notFound).toEqual(['Complete purchase']);
     expect(asked.filter((r) => r.schema === DRAWINGS_SCHEMA && r.prompt.includes('Complete purchase'))).toHaveLength(1);
+  });
+});
+
+describe('a new flow', () => {
+  const start = async (question: string, at = root) => {
+    server ??= await startServer({ root: at, agent: bookingAgent(at, { asked }), agentEdits: true, screenTools: { ...tools(taken), find: () => ({ ok: false, reason: 'not a web app' }) } as Tools, live: { every: 20, notice: 0 } });
+    const { body } = await call('POST', '/api/maps', { question, ux: true });
+    await connect(`&m=${body.id}&ux=1`);
+    return body.id as string;
+  };
+  const still = (m: any) => m.map && !m.job && !m.pictures && m.ux.edits.every((e: any) => e.status !== 'working' && e.status !== 'waiting');
+  const answered = (m: any) => still(m) && m.ux.edits.length;
+  const html = async (v: string) => (await fetch(`${server!.url}/api/drawings/${v}?t=${server!.token}`)).text();
+
+  it('for something the app doesn\'t have is drawn on an empty canvas, in the app\'s own look, and built from there', async () => {
+    const first = await start('booking a class');
+    await until(first, (m) => still(m) && Object.keys(m.ux.drawings?.screens ?? {}).length === 5);
+    const id = await start('Let people invite a friend');
+    let m = await until(id, answered);
+    expect(m.meta.title).toBe('Inviting a friend');
+    // What they typed is the first thing said there, and nothing pretends to be in the code.
+    expect(m.ux.edits).toMatchObject([{ said: 'Let people invite a friend', status: 'done' }]);
+    expect(m.ux.flow.screens).toEqual([]);
+    const [v] = m.ux.edits[0].flows;
+    expect(v.flow.screens.map((s: any) => [s.id, s.mark])).toEqual([['invite', 'new'], ['shared', 'new']]);
+    expect(v.size).toBeUndefined();
+    expect(await html(v.sketches.invite)).toContain('.lede');
+    const prompt = asked.find((r) => r.schema === DESIGN_REPORT_SCHEMA)!.prompt;
+    expect(prompt).toContain('doesn\'t have yet');
+    expect(prompt).not.toContain('- `look`, on a version');
+    expect(prompt).toContain(`- \`${first}\` "Booking a class"`);
+
+    await ux(id, 'message', { flow: v.name, go: true, said: `Go with “${v.name}”.` });
+    m = await until(id, (x) => still(x) && x.ux.edits.length === 2);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['invite', 'shared']);
+    expect(await html(m.ux.drawings.screens.invite.v)).toContain('<h1>Invite a friend</h1>');
+    expect(m.ux.edits[0].flows[0].built).toBe(true);
+    // Undone, it is only a drawing again.
+    await ux(id, 'undo', { edit: m.ux.edits[1].id });
+    m = await get(id);
+    expect(m.ux.flow.screens).toEqual([]);
+    expect(existsSync(join(root, 'src/screens/invite.jsx'))).toBe(false);
+    expect(await html(m.ux.edits[0].flows[0].sketches.invite)).toContain('Invite a friend');
+  });
+
+  it('in an empty project comes in looks of its own, and the one that is built is the app\'s', async () => {
+    const at = mkdtempSync(join(tmpdir(), 'illuminate-new-'));
+    copies.push(at);
+    writeFileSync(join(at, 'README.md'), '# An idea\n');
+    const id = await start('An app to invite a friend to things', at);
+    let m = await until(id, answered);
+    // Nothing to read, so nobody is asked to look for screens.
+    expect(did(DESIGN_MAP_SCHEMA)).toBe(0);
+    expect(m.meta.title).toBe('Inviting a friend');
+    const [calm, loud] = m.ux.edits[0].flows;
+    expect(calm.size).toMatchObject({ frame: 'phone' });
+    expect(await html(calm.sketches.invite)).toContain('#f4f1ea');
+    expect(await html(loud.sketches.invite)).toContain('#ffd84d');
+    expect(asked[0]!.prompt).toContain('No Undo yet');
+
+    // Changed by hand, it keeps its look.
+    await ux(id, 'flow', { on: 'Loud', do: 'move', screen: 'shared', after: null, before: 'invite' });
+    m = await get(id);
+    expect(await html(m.ux.yours[0].sketches.invite)).toContain('#ffd84d');
+
+    await ux(id, 'message', { flow: 'Loud', go: true, said: 'Go with “Loud”.' });
+    m = await until(id, (x) => still(x) && x.ux.edits.length === 2);
+    expect(m.ux.flow.screens.map((s: any) => s.id)).toEqual(['invite', 'shared']);
+    expect(m.ux.drawings.frame).toBe('phone');
+    expect(await html(m.ux.drawings.screens.invite.v)).toContain('#ffd84d');
+    // No git here: it still says what was written, without an Undo.
+    expect(m.ux.edits[1].files.length).toBeGreaterThan(0);
+    expect(m.ux.edits[1].undoable).toBe(false);
+  });
+
+  it('about a part of the app that asks for more than to see it says that first, once its screens are there', async () => {
+    const id = await start('Booking should take fewer steps');
+    const m = await until(id, answered);
+    expect(m.ux.flow.screens).toHaveLength(5);
+    expect(m.ux.edits[0]).toMatchObject({ said: 'Booking should take fewer steps', flows: [{ name: 'One page' }, { name: 'Details later' }] });
+    const only = await start('Booking a class');
+    expect((await until(only, still)).ux.edits).toEqual([]);
+  });
+
+  it('can be a whole idea, longer than a title', async () => {
+    const idea = `Invite a friend. ${'They both get something for it. '.repeat(20)}`.trim();
+    const id = await start(idea);
+    const m = await until(id, answered);
+    expect(m.map.question.length).toBeLessThanOrEqual(300);
+    expect(m.ux.edits[0].said).toBe(idea);
+    expect(asked[0]!.prompt).toContain(idea);
+  });
+
+  it('is started from another one\'s conversation, and both are in the list', async () => {
+    const id = await start('booking a class');
+    await until(id, still);
+    await ux(id, 'message', { said: 'Work on inviting a friend' });
+    const m = await until(id, (x) => still(x) && x.ux.edits[0]?.another);
+    const { another } = m.ux.edits[0];
+    await until(another.id, answered);
+    expect((await get(id)).ux.edits[0].another).toEqual({ id: another.id, name: 'Inviting a friend' });
+    expect((await call('GET', '/api/maps')).body.maps.map((x: any) => [x.title, x.ux])).toEqual(expect.arrayContaining([['Booking a class', true], ['Inviting a friend', true]]));
   });
 });

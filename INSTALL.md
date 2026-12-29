@@ -42,7 +42,7 @@ There is no account and no API key: it works through your own Claude Code sessio
    /illuminate:ux
    ```
 
-   Claude asks which part of the app you want to work on. You can also say it straight away: `/illuminate:ux signing up`.
+   A page opens and asks what you want to work on. You can also say it straight away: `/illuminate:ux signing up`.
    A page opens in your browser. It takes a minute or two to find the screens, then they are drawn one after another.
 
 ## Updating

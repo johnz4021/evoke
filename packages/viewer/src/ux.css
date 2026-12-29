@@ -213,3 +213,34 @@
   .ux-planned { grid-template-columns: minmax(0, 1fr); }
   .ux .topbar .map-status, .ux .topbar a.pill-btn { display: none; }
 }
+
+/* ---------- the flows there are, and starting one ---------- */
+.ux-menu { position: relative; min-width: 0; }
+.ux-menu-title { display: flex; align-items: center; gap: 6px; max-width: 46ch; padding: 6px 12px; border: 1px solid transparent; border-radius: 10px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ux-menu-title:hover, .ux-menu-title[aria-expanded="true"] { border-color: var(--line); background: var(--surface); }
+.ux-menu-title > span { color: var(--muted); font-size: 12px; }
+.ux-menu-list { position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 60; width: max-content; min-width: 240px; max-width: min(420px, calc(100vw - 32px)); max-height: 60vh; overflow: auto; padding: 6px; display: grid; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 14px; box-shadow: var(--shadow); }
+.ux-menu-list > * { padding: 9px 12px; border-radius: 9px; color: var(--ink); text-decoration: none; font-size: 14.5px; }
+.ux-menu-list > a:hover, .ux-menu-list > a:focus-visible { background: var(--bg); }
+.ux-menu-list em { font-style: normal; }
+.ux-menu-on { font-weight: 600; }
+.ux-menu-on::after { content: " ✓"; color: var(--muted); font-weight: 400; }
+.ux-menu-list > .ux-menu-new { margin-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 9px 9px; font-weight: 600; }
+.ux-start { background: var(--bg); overflow: auto; min-height: 0; }
+.ux-start-in { width: min(560px, calc(100% - 40px)); margin: 0 auto; padding: clamp(40px, 17vh, 170px) 0 60px; }
+.ux-start h1 { margin: 0 0 18px; font-size: 28px; font-weight: 600; letter-spacing: -0.02em; text-align: center; }
+.ux-start form { display: grid; gap: 10px; padding: 12px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 16px; box-shadow: var(--shadow); }
+.ux-start textarea { border: 0; outline: 0; resize: none; background: none; font: inherit; font-size: 16px; line-height: 1.45; color: var(--ink); padding: 4px 6px; }
+.ux-start form:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), var(--shadow); }
+.ux-start form .btn { justify-self: end; }
+.ux-start-flows { margin-top: 34px; display: grid; gap: 6px; }
+.ux-start-flows h2 { margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.ux-start-flows a { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 11px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.ux-start-flows a:hover { border-color: var(--line-strong); }
+.ux-start-flows a > :last-child { flex: none; } .ux-start-flows a > :first-child { min-width: 0; flex: 0 1 auto; overflow-wrap: anywhere; }
+.ux-blank { position: absolute; inset: 0; pointer-events: none; }
+.ux-another { margin-top: 10px; justify-self: start; text-decoration: none; }
+.ux-version .ux-version-screens { display: flex; gap: 6px; justify-content: center; align-items: center; padding: 8px; aspect-ratio: 1.85; }
+.ux-version-screens > span { position: relative; overflow: hidden; border-radius: 4px; flex: 0 1 auto; max-height: 100%; min-width: 0; height: 100%; }
+/* Wider than tall: as wide as they fit beside each other. */
+.ux-version-screens > .ux-wide { flex: 0 1 50%; height: auto; }

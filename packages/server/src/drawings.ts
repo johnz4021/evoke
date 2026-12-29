@@ -18,7 +18,11 @@ import type { StoredMap } from './store';
 /** A drawing on its own: `css` is what it needs beside the shared stylesheet; `light`: the system's bars over it are light. */
 export type Sketch = { html: string; css?: string; light?: true };
 type Drawn = { html: string; light?: true; /** The files it was drawn from, and what they held then. */ files: string[]; print: string; /** Words in none of them. */ notFound: string[] };
-export type DrawingSet = { version: 1; frame: FrameKind; css: string; screens: Record<string, Drawn> };
+/** What screens share: what people use the app in, and its stylesheet. */
+export type AppLook = { frame: FrameKind; css: string };
+export type DrawingSet = AppLook & { version: 1; screens: Record<string, Drawn> };
+/** A set of drawings with another look: that of a version of the flow that has its own. */
+export const inLook = (look: AppLook | undefined, set: DrawingSet | null): DrawingSet | null => (look ? { version: 1, frame: look.frame, css: look.css, screens: set?.screens ?? {} } : set);
 export type DrawingsState = {
   frame: FrameKind;
   /** The size every screen is drawn at. */
@@ -287,8 +291,8 @@ export function createDrawings(o: {
     undrawn: (map: CodeMap, mapId: string) => screensOf(map).filter((n) => !pictured(n) && !get(mapId)?.screens[n.id]).map((n) => n.id),
 
     /** A version of a screen (or of one the app doesn't have), to be looked at; or what is wrong with it. `start`: the version its edits are to. */
-    version(mapId: string, raw: RawVersion, start?: Sketch): Sketch | string[] {
-      const set = get(mapId);
+    version(mapId: string, raw: Pick<RawVersion, 'html' | 'edits' | 'css' | 'light'> & { name?: string; screen?: string }, start?: Sketch, look?: AppLook): Sketch | string[] {
+      const set = inLook(look, get(mapId));
       if (!set) return ['the screens aren\'t drawn yet, so there is no look to draw it in'];
       const id = raw.screen ?? 'new-screen';
       const got = takeDrawings(o.root, set, { look: raw.css ? { add: raw.css } : undefined, screens: [{ screen: id, html: raw.html, edits: raw.edits, light: raw.light }] }, { allowed: new Set([id]), from: fromBox(mapId), ...(start ? { starts: { [id]: start } } : {}) });
@@ -297,9 +301,19 @@ export function createDrawings(o: {
       const css = [start?.css, raw.css].filter(Boolean).join('\n');
       return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(css ? { css } : {}) };
     },
+    /** A look as the agent wrote it, whole or added to `base`; or what is wrong with it. */
+    look(raw: { frame?: FrameKind; css?: string; add?: string }, base: AppLook | null): AppLook | string[] {
+      const got = takeDrawings(o.root, base && { version: 1, ...base, screens: {} }, { look: raw, screens: [] }, { allowed: new Set(), from: () => [] });
+      return got.set && !got.problems.length ? { frame: got.set.frame, css: got.set.css } : got.problems;
+    },
+    /** A new page starts with the look of the flow they last worked on, so all of them look like one app. */
+    begin(mapId: string, others: readonly string[]) {
+      const like = get(mapId) ? null : others.map(get).find((s) => s?.css);
+      if (like) put(mapId, { ...like, screens: {} });
+    },
     /** A planned screen's drawing, if it is one that can be shown. The first drawing on a map brings its look with it. */
-    planned(mapId: string, screen: string, raw: RawDrawings): Sketch | null {
-      const was = get(mapId);
+    planned(mapId: string, screen: string, raw: RawDrawings, look?: AppLook): Sketch | null {
+      const was = inLook(look, get(mapId));
       const got = takeDrawings(o.root, was, raw, { allowed: new Set([screen]), from: () => [] });
       const s = got.done.includes(screen) ? got.set!.screens[screen]! : null;
       if (!s) return null;
@@ -312,8 +326,8 @@ export function createDrawings(o: {
      * which are right for it now too unless they were said to look different. Returns the screens whose drawing can't be
      * right: what was said about them couldn't be used.
      */
-    settle(mapId: string, how: { fresh: readonly string[]; built: Readonly<Record<string, Sketch>>; raw?: RawDrawings }): string[] {
-      const set = get(mapId);
+    settle(mapId: string, how: { fresh: readonly string[]; built: Readonly<Record<string, Sketch>>; raw?: RawDrawings; /** The look of the version that was built, where it had its own: the app's now. */ look?: AppLook }): string[] {
+      const set = inLook(how.look, get(mapId));
       const map = o.store.get(mapId)?.map;
       if (!set || !map) return [];
       const from = fromBox(mapId);
@@ -339,8 +353,8 @@ export function createDrawings(o: {
       put(mapId, set && { ...set, screens: Object.fromEntries(Object.entries({ ...get(mapId)?.screens, ...set.screens }).filter(([id]) => there.includes(id))) });
     },
     /** The name of a drawing that isn't one of the map's screens (a planned one), to fetch it by. */
-    name(mapId: string, s: Sketch): string | null {
-      const set = get(mapId);
+    name(mapId: string, s: Sketch, look?: AppLook): string | null {
+      const set = inLook(look, get(mapId));
       return set && !readDrawing(s.html).problems.length ? named(set, s) : null;
     },
     page: (v: string, token: string): string | null => { const p = pages.get(v); return p ? drawingPage(p, token) : null; },

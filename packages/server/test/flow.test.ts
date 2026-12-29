@@ -159,4 +159,20 @@ describe('putting files back', () => {
     expect(takeBack(root, written).ok).toBe(false);
     expect(read('edited.js')).toBe('again');
   });
+
+  it('knows what was written where there is no git yet, also when it is set up meanwhile, but keeps nothing to take back', () => {
+    root = mkdtempSync(join(tmpdir(), 'illuminate-back-'));
+    write('notes.md', 'an idea');
+    write('same.md', 'x');
+    write('.env', 'KEY=1');
+    const then = rememberTree(root)!;
+    expect(then.commit).toBeNull();
+    git('init', '-q');
+    write('notes.md', 'an idea, and more');
+    write('app.js', 'the agent');
+    write('.env', 'KEY=22');
+    git('add', 'app.js', 'notes.md', 'same.md');
+    git('commit', '-q', '-m', 'x');
+    expect(writtenSince(root, then).map((w) => [w.file, w.before])).toEqual([['app.js', null], ['notes.md', false]]);
+  });
 });

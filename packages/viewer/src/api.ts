@@ -79,7 +79,7 @@ export type MapPayload = {
 export type ScreenParts = { id: string; width: number; height: number; title: string; elements: { tag: string; text: string; x: number; y: number; w: number; h: number }[] };
 
 export const api = {
-  list: () => call<{ repo: string; maps: MapMeta[]; making: { id: string; question: string }[]; agent?: PageAgent }>('GET', '/api/maps'),
+  list: () => call<{ repo: string; maps: MapMeta[]; making: { id: string; question: string; ux?: boolean }[]; agent?: PageAgent }>('GET', '/api/maps'),
   get: (id: string) => call<MapPayload>('GET', `/api/maps/${encodeURIComponent(id)}`),
   /** `parent`: the map whose question this new map grew out of. */
   make: (question: string, parent?: string) => call<{ id: string }>('POST', '/api/maps', { question, parent }),

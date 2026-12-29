@@ -44,6 +44,14 @@ const WrittenNode = Node.extend({ explain: z.object({ concept: z.string() }).par
 
 /** The map as Claude writes it (see `WrittenNode`); read back with `parseMap` against the full format. */
 const WrittenMap = CodeMap.extend({ nodes: z.array(WrittenNode).min(1) });
+/** The flow of a design page: no screens when the app doesn't have what they asked for yet. */
+const WrittenFlow = CodeMap.extend({
+  nodes: z.array(WrittenNode),
+  /** What this part of the app is called, for the page's title and the list of flows. */
+  title: z.string().max(60).optional(),
+  /** What they typed asks for something, besides seeing these screens: it is the first thing said on the page. */
+  asks: z.boolean().optional(),
+});
 
 export const RawAnswer = z.object({
   /** The reply, as Markdown, in Claude's own voice (see `ANSWER_VOICE`); the map beside it does the drawing. */
@@ -123,6 +131,8 @@ export const RawSketches = z.object({
   screens: z.array(z.object({ node: z.string(), screen: Screen })).max(14).default([]),
 });
 
+/** The look screens share. */
+const Look = z.object({ frame: FrameKind.optional(), /** The whole stylesheet. */ css: z.string().optional(), /** CSS added to the one there is. */ add: z.string().optional() });
 /** Changes to a drawing's HTML. `all`: everywhere it is, not only in one place. */
 const DrawingEdits = z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40);
 /**
@@ -130,15 +140,7 @@ const DrawingEdits = z.array(z.object({ find: z.string().min(1), replace: z.stri
  * has. What may be in them is checked in core (drawing.ts).
  */
 export const RawDrawings = z.object({
-  look: z
-    .object({
-      frame: FrameKind.optional(),
-      /** The whole stylesheet. */
-      css: z.string().optional(),
-      /** CSS added to the one there is. */
-      add: z.string().optional(),
-    })
-    .optional(),
+  look: Look.optional(),
   screens: z
     .array(
       z.object({
@@ -166,6 +168,8 @@ const Drawing = {
 };
 /** The flow as it could be: every way there is in it, and the screens the app doesn't have. What differs, flow.ts works out. */
 const RawFlow = z.object({
+  /** How its screens look, where the app has no look of its own yet. Without one it looks like the version on show. */
+  look: Look.optional(),
   arrows: z.array(z.object({ from: z.string().min(1), to: z.string().min(1), label: z.string().max(80).optional(), branch: z.string().max(60).optional() })).min(1).max(80),
   screens: z.array(z.object({ id: z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/, 'use letters, digits, _ . -'), name: z.string().min(1).max(60), about: z.string().max(1000).default(''), branch: z.string().max(60).optional(), ...Drawing })).max(12).default([]),
 });
@@ -188,12 +192,17 @@ const DesignReply = z.object({
   drawings: RawDrawings.optional(),
   /** The code now has other screens, or other ways between them; or the name of the version of the flow that was built. */
   flow: z.union([z.boolean(), z.string().min(1)]).optional(),
+  /** Another part of the app they want to work on: a flow of its own, there already (`id`) or to be made (`what`). */
+  /** What this page is about, in a few words, where it has no title yet. */
+  title: z.string().max(60).optional(),
+  another: z.object({ id: z.string().min(1).optional(), what: z.string().min(1).max(4000).optional() }).optional(),
 });
 export const RawDesignReport = DesignReply;
 /** The same where the agent can't edit files: it writes the change down. */
 export const RawDesignFix = DesignReply.extend({ edits: RawFix.shape.edits, creates: RawFix.shape.creates });
 
 export const MAP_SCHEMA = toSchema(WrittenMap);
+export const DESIGN_MAP_SCHEMA = toSchema(WrittenFlow);
 export const MAP_PATCH_SCHEMA = toSchema(RawMapPatch);
 export const ANSWER_SCHEMA = toSchema(RawAnswer);
 export const CHANGE_REPORT_SCHEMA = toSchema(RawChangeReport);
@@ -207,6 +216,7 @@ export const DESIGN_FIX_SCHEMA = toSchema(RawDesignFix);
 /** The zod schema behind each output schema, to validate output that didn't come through structured output (the channel). */
 const VALIDATORS = new Map<Record<string, unknown>, z.ZodType>([
   [MAP_SCHEMA, WrittenMap],
+  [DESIGN_MAP_SCHEMA, WrittenFlow],
   [MAP_PATCH_SCHEMA, RawMapPatch],
   [ANSWER_SCHEMA, RawAnswer],
   [CHANGE_REPORT_SCHEMA, RawChangeReport],

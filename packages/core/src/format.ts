@@ -205,7 +205,8 @@ export const CodeMap = z.object({
   /** The pages boxes show as wireframes (`screen.kind: 'wireframe'`). */
   pages: z.array(Page).optional(),
   areas: z.array(Area).min(1),
-  nodes: z.array(Node).min(1),
+  /** At least one (`parseMap`), but for a design page whose screens aren't in the code yet. */
+  nodes: z.array(Node),
   edges: z.array(Edge).default([]),
   absences: z.array(Absence).default([]),
   tour: z.array(TourStop).default([]),
@@ -239,14 +240,16 @@ export const isAddition = (x: { proposed?: Proposal }): boolean => x.proposed?.k
  * Proposals have to hang off the code: everything cites a line except a proposed addition, an arrow to or from a
  * proposed box is itself proposed, and every proposed box connects, through arrows, to a box that exists.
  * Removed code needs something to have been removed since (`since`), and an arrow can't outlive a box at its end.
+ * `empty`: a map with no boxes is all right (a design page for something the app doesn't have yet).
  */
-export function parseMap(input: unknown): ParseResult {
+export function parseMap(input: unknown, o: { empty?: boolean } = {}): ParseResult {
   const parsed = CodeMap.safeParse(input);
   if (!parsed.success) {
     return { ok: false, problems: parsed.error.issues.map((i) => `${i.path.join('.') || '(map)'}: ${i.message}`) };
   }
   const map = parsed.data;
   const problems: string[] = [];
+  if (!map.nodes.length && !o.empty) problems.push('nodes: a map needs at least one box');
   const ids = (kind: string, items: readonly { id: string }[]) => {
     const seen = new Set<string>();
     for (const { id } of items) {

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Agent, AgentRequest } from '../src/agent';
-import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA } from '../src/schemas';
+import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_MAP_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, MAP_PATCH_SCHEMA } from '../src/schemas';
 
 const FIXTURE = fileURLToPath(new URL('./fixtures/booking-app', import.meta.url));
 
@@ -156,6 +156,27 @@ function build(root: string, version: string) {
   writeFileSync(file, readFileSync(file, 'utf8').replace(flow, steps.map((s) => `  '${s}',\n`).join('')));
 }
 
+// Something the app doesn't have, or an app that doesn't exist yet: inviting a friend.
+const NEW: { id: string; name: string; about: string; button: string }[] = [
+  { id: 'invite', name: 'Invite a friend', about: 'What both of them get, and a way to share the link.', button: 'Share your link' },
+  { id: 'shared', name: 'Link sent', about: 'Who it went to, and what happens next.', button: 'Done' },
+];
+const newArrows = NEW.slice(1).map((s, i) => ({ from: NEW[i]!.id, to: s.id, label: `taps ${NEW[i]!.button}` }));
+const newScreen = (s: (typeof NEW)[number], full: boolean) => ({ id: s.id, name: s.name, about: s.about, ...(full ? { html: `<div class="page"><main><h1>${s.name}</h1><p class="lede">${s.about}</p><button>${s.button}</button></main></div>` } : {}) });
+const newLook = (paper: string, ink: string) => ({ frame: 'phone' as const, css: `.page{min-height:100%;padding:90px 28px 60px;background:${paper};color:${ink};font:17px/1.5 system-ui,sans-serif}main{display:grid;gap:16px}h1{font-size:32px;line-height:1.1;font-weight:700}button{padding:16px;border-radius:14px;background:${ink};color:${paper};text-align:center;font-weight:600}` });
+const fileOf = (id: string) => `src/screens/${id}.jsx`;
+function buildNew(root: string) {
+  mkdirSync(join(root, 'src/screens'), { recursive: true });
+  for (const s of NEW) writeFileSync(join(root, fileOf(s.id)), `export function ${s.id}({ next }) {\n  return (\n    <>\n      <h1>${s.name}</h1>\n      <p className="lede">${s.about}</p>\n      <button onClick={() => next('${s.id}')}>${s.button}</button>\n    </>\n  );\n}\n`);
+}
+function newMap(root: string) {
+  const cite = (id: string, text: string) => { const lines = readFileSync(join(root, fileOf(id)), 'utf8').split('\n'); const i = lines.findIndex((l) => l.includes(text)); return { file: fileOf(id), line: i + 1, text: lines[i]!.trim() }; };
+  return {
+    nodes: NEW.map((s) => ({ id: s.id, area: 'app', kind: 'screen', name: s.name, explain: { concept: s.about }, evidence: [cite(s.id, '<h1>')] })),
+    edges: newArrows.map((a) => ({ id: `${a.from}-${a.to}`, ...a, kind: 'then', evidence: [cite(a.from, '<button')] })),
+  };
+}
+
 /** `pause`: how long each thing takes, for the preview. */
 export function bookingAgent(root: string, o: { pause?: number; asked?: AgentRequest[] } = {}): Agent {
   const wait = (n = 1) => new Promise((r) => setTimeout(r, (o.pause ?? 0) * n));
@@ -164,10 +185,12 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
     o.asked?.push(req);
     const done = (output: unknown) => ({ output, sessionId: 'booking', cost: 0 });
     const say = async (text: string) => { req.onProgress?.({ kind: 'read', text }); await wait(); };
-    if (req.schema === MAP_SCHEMA) {
+    if (req.schema === DESIGN_MAP_SCHEMA) {
       await say('Reading src/main.jsx');
       await say('Reading src/flow.js');
-      return done(bookingMap(root, /## The question\n(.*)/.exec(req.prompt)?.[1] ?? undefined));
+      const question = /## The question\n(.*)/.exec(req.prompt)?.[1] ?? '';
+      if (/\binvit|\bfriends?\b/i.test(question)) return done({ ...bookingMap(root, question), nodes: [], edges: [], title: 'Inviting a friend' });
+      return done({ ...bookingMap(root, question || undefined), title: 'Booking a class', ...(/\b(shorter|fewer|should)\b/.test(question) ? { asks: true } : {}) });
     }
     if (req.schema === APP_PLAN_SCHEMA) {
       await wait();
@@ -191,6 +214,21 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
       await say('Reading src/screens');
       const said = /^They said: "(.*)"$/m.exec(req.prompt)?.[1] ?? '';
       const version = onShow(req.prompt);
+      const part = /^work on (.+)$/i.exec(said)?.[1];
+      if (part) return done({ concept: 'That is a flow of its own, so I opened one for it.', another: { what: part } });
+      if (req.prompt.includes('- The canvas is empty.')) {
+        // The flow first, then its screens; with no look to go by, two of them to choose from.
+        const looks = req.prompt.includes('- `look`, on a version') ? { Calm: newLook('#f4f1ea', '#23403a'), Loud: newLook('#ffd84d', '#1c1a17') } : { 'First idea': undefined };
+        const versions = (full: boolean) => Object.entries(looks).map(([name, own]) => ({ name, flow: { ...(own ? { look: own } : {}), arrows: newArrows, screens: NEW.map((s) => newScreen(s, full)) } }));
+        req.draw?.(versions(false));
+        await wait(3);
+        return done({ concept: 'Here is a first version: [they get a link](box:invite) to share, and [see who it went to](box:shared). What should the friend get?', title: 'Inviting a friend', versions: versions(true) });
+      }
+      if (version && said.startsWith('Go with') && version[2]!.includes('`invite`')) {
+        buildNew(root);
+        await wait(2);
+        return done({ concept: 'It is built the way you see it.', flow: version[1] });
+      }
       if (version && said.startsWith('Go with')) {
         for (const m of version[2]!.matchAll(/^The new screen "(.+?)" \(id `([\w-]+)`\)/gm)) planned.set(m[2]!, { name: m[1]! });
         build(root, version[2]!);
@@ -261,6 +299,7 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
     }
     if (req.schema === MAP_PATCH_SCHEMA) {
       await wait();
+      if (existsSync(join(root, fileOf('invite')))) return done(newMap(root));
       const now = bookingMap(root);
       const was = JSON.parse(/## The flow as it is drawn now \(JSON\)\n(.*)/.exec(req.prompt)?.[1] ?? '{"nodes":[],"edges":[]}') as { nodes: { id: string }[]; edges: { id: string }[] };
       const ids = new Set([...now.nodes, ...now.edges].map((x) => x.id));

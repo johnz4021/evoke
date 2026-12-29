@@ -3,7 +3,7 @@
 // here says what kind of message something is: a question, a wish or "no, quieter" is typed in the same box.
 // What was on show and what they clicked goes along with a message, and shows over the box before it is sent.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, type JobInfo } from './api';
+import { api, pageUrl, type JobInfo } from './api';
 import { Drawn } from './drawn';
 import { followTarget, latestBelow } from './follow';
 import { MapRefs } from './map-ref';
@@ -13,7 +13,7 @@ import { FlowThumb, type Size } from './ux-flow';
 import type { Card } from './ux-layout';
 import { kindOf } from './ux-screen';
 import type { Look } from './ux-look';
-import { flowsIn, sameFlow, type OnFlow, type Pointed, type Showing } from './ux-state';
+import { flowsIn, sameFlow, unmarked, type OnFlow, type Pointed, type Showing } from './ux-state';
 import type { UxState, UxTurn } from './types';
 import { workingOn } from './working';
 
@@ -41,8 +41,11 @@ function AboutLine({ about: a, known, onLook }: { about: { box: string | null; n
   return <p className="ux-about">{parts.map((x, i) => <span key={i}>{i > 0 && ' · '}{x}</span>)}</p>;
 }
 
-function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, onLook, onShow, onWay, onStop, onUndo, onDrop }: {
-  turn: UxTurn; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card; known: (box: string | null) => boolean; showing: Showing | null; way: OnFlow | null;
+/** The first screens of a flow that is all new: how they look can be what sets it apart, not only their order. */
+const firstDrawn = (v: UxTurn['flows'][number]) => v.flow.screens.flatMap((s) => v.sketches[s.id] ?? []).slice(0, 3);
+
+function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, onLook, onShow, onWay, onStop, onUndo, onDrop }: {
+  turn: UxTurn; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card; known: (box: string | null) => boolean; showing: Showing | null; way: OnFlow | null; /** Nothing of the flow is in the code yet. */ fresh: boolean;
   onLook: (at: Look, ...more: Look[]) => void; onShow: (s: Showing, built: boolean) => void; onWay: (f: OnFlow | null) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
 }) {
   const drawn = e.versions.filter((v) => v.v);
@@ -64,7 +67,9 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, onLook,
             const at = { turn: e.id, name: v.name };
             return (
               <button key={v.name} className="ux-version ux-version-flow" aria-pressed={!!way && sameFlow(way, at)} title={v.built ? 'This is how the app goes now' : v.lines.join('\n')} onClick={() => onWay(v.built ? null : at)}>
-                <span className="ux-version-picture"><FlowThumb flow={v.flow} size={card} /></span>
+                {fresh && firstDrawn(v).length ? (
+                  <span className="ux-version-picture ux-version-screens">{firstDrawn(v).map((d) => { const s = v.size ?? drawnAt!; return <span key={d} className={s.width > s.height ? 'ux-wide' : undefined} style={{ aspectRatio: `${s.width} / ${s.height}` }}><Drawn v={d} width={s.width} height={s.height} label={v.name} /></span>; })}</span>
+                ) : <span className="ux-version-picture"><FlowThumb flow={fresh ? unmarked(v.flow) : v.flow} size={card} /></span>}
                 <span>{v.name}{v.built && ' ✓'}</span>
               </button>
             );
@@ -84,6 +89,7 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, onLook,
           })}
         </div>
       )}
+      {e.another && <a className="btn ux-another" href={pageUrl(e.another.id, true)}>{e.another.name} →</a>}
       {e.status === 'working' && (
         <div className="ux-now" role="status">
           <p><i className="building-dot" aria-hidden="true" />{job ? workingOn(job, agent) : `${agent} is working`}</p>
@@ -166,7 +172,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
           <ol>
             {turns.map((e) => (
               <Turn
-                key={e.id} turn={e} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} card={card} known={known} showing={showing} way={way} onLook={onLook} onShow={onShow} onWay={onWay}
+                key={e.id} turn={e} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} card={card} known={known} showing={showing} way={way} fresh={!ux.flow.screens.length} onLook={onLook} onShow={onShow} onWay={onWay}
                 onStop={() => act(api.stopWork(mapId))} onUndo={() => act(api.ux(mapId, 'undo', { edit: e.id }))} onDrop={() => act(api.ux(mapId, 'drop', { edit: e.id }))}
               />
             ))}

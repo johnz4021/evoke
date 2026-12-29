@@ -41,6 +41,9 @@ In Claude Code, ask with AskUserQuestion: it shows them as choices and lets them
 short message and ask which, or what else. Then call `illuminate_map` with the one they pick (`illuminate_open` for
 saved maps). Don't explore more than this: the map's own request does that.
 
+**When there is no code here yet**: there is nothing to map. Call `illuminate_ux` without `what`: it opens an empty canvas to
+design the app on (see the `ux` skill).
+
 **In Claude Code with the illuminate MCP server** (you have an `illuminate_map` tool): call `illuminate_map` with the
 user's question in their own words. It opens the map in their browser and hands you work as requests: explore the code,
 then `illuminate_submit` your output. Keep going while results hold another request. Once the map is ready, call

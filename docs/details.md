@@ -6,6 +6,7 @@ The [README](../README.md) covers installing and using it. This page is the rest
 
 1. **Finding the screens.** Claude reads the code and writes down the part you named as a flow: the screens, what people do to
    get from one to the next, and the ways that branch off. A plain program checks each of them against the code.
+   If the app doesn't have it yet, the flow starts empty and Claude draws a first version of it instead.
 2. **Drawing them.** Claude draws each screen from its code, a few at a time, as HTML with your app's colours, fonts, sizes and
    words. The drawings are shown in a frame that can't run anything or load anything from the internet. illuminate looks up the
    words on them in your code, and a drawing lists the ones it can't find.
@@ -35,6 +36,7 @@ git clone https://github.com/johnz4021/illuminate-ux
 cd illuminate-ux
 npm install
 npm run preview:ux     # the page on a sample app, with a scripted Claude: costs nothing
+PREVIEW_EMPTY=1 npm run preview:ux   # the same in an empty project
 npm run dev-plugin     # prints the command that starts Claude Code with this checkout as the plugin
 npm test               # no model calls
 npm run typecheck

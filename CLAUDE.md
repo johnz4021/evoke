@@ -565,6 +565,18 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
   who do their own UX with agents): a page of its own (`/ux/<id>`, `ux.tsx` and `ux-*` in the viewer) where the app's
   flow is made of its screens, drawn from the code and changed there. The map behind it is an ordinary
   journey of screens only, marked `meta.ux` and checked like any other (Open as a map shows it).
+  - *Starting a flow* (`ux-start.tsx`, `ux-menu.tsx`; `DESIGN_MAP_SCHEMA`, `designs` in `server.ts`): the page at `/` asks "What do
+    you want to work on?" and lists the flows (and the code maps); `/illuminate:ux` on its own opens it, and the title of a flow is
+    a menu of them with New flow. One box for a part of the app, a change to one, something it doesn't have, or a new app:
+    the first request looks in the code and says which. No boxes back (`nodes` empty, allowed only here: `parseMap`'s
+    `empty`) means the app doesn't have it: the canvas is empty and what they typed becomes the first message, answered with
+    versions of the flow. `asks` means they wanted more than to see it, so their words are the first message once the
+    screens are drawn. A folder with no code (`hasCode`) skips that request. A flow is named by the agent (`title`).
+  - *One look for all flows* (`AppLook`, `inLook`, `begin` in `drawings.ts`): a new flow starts with the stylesheet and frame of the one last
+    worked on. Only while nothing of the app is in the code may a version carry its own `look`, so versions of a new app can differ in
+    look too; building one makes its look the app's. There is no Now to flip to then, and nothing is marked new.
+  - *Another flow from the conversation* (`another` on the reply): the agent can start one, or name one there is, and the page links to
+    it under the reply. It never moves the person there. Joining flows where they share a screen was left out for now.
   - *Where the screens go* (`layoutFlow` in `ux-layout.ts`; its own layout, code only, a few ms): left to right. A column
     is the most steps it takes to get to a screen (`columnsOf`, loops broken walking the main way first), so every arrow
     points right but one that goes back, which is dotted. The main way is the top row; each other way is whole on one row
@@ -640,13 +652,17 @@ npm run dev -w @illuminate/viewer   # Vite on :5317, proxies /api and /ws to a s
     (`reanchor.ts`); the agent redraws the flow only when that isn't enough, after a version of the flow is built, when the agent says the flow changed (`flow`), or when its
     names or labels quote the words that were clicked.
   - *Undo* (`takeback.ts`) puts back exactly the files a change wrote, refusing when they changed since. Newest first
-    where changes share a file. In memory only, and it needs a git repo with a commit.
+    where changes share a file. In memory only, and it needs a git repo with a commit. In a folder without one (every new
+    project) what was written is still noticed, by looking over its files (`folderState` in `git.ts`), so a build reaches the flow;
+    the agent is told there is no Undo yet and offers to set git up.
   - Tests: `test/ux.test.ts` on a small booking app (`test/booking.ts`), with a stand-in agent that really edits its
     files. `npm run preview:ux` opens it with that agent and the real app and browser. `npm run dev-plugin` builds the
     plugin running this checkout, for `claude --plugin-dir`, to try it in a real project.
   - Tried with real Claude Code on the booking app and on a copy of a Next.js chat app with a WebGL graph: 10 screens
     found on one page, 8 pictured (the other two open only from a dot inside the graph). A
     change to a screen took 11 to 17 s, a small Build 24 to 72 s. Not tried: Codex, Windows, Linux.
+    New flows (2026-12-29): something the sample app doesn't have, 8 screens in its look in 103 s; a phone app from nothing, 10
+    screens in 215 s, another look for 3 of them in 103 s, then built as a plain web page, its code in about 5 minutes.
     Drawn screens were tried on copies of an Expo app and of its older SwiftUI version, neither installed or running:
     the first screens after about 2 minutes, all of them after about 4. From the command line, a page of 9 or 10
     screens with one change or build came to $9 to $11 by the SDK's own count. Beside the SwiftUI app in a simulator, layout, sizes and

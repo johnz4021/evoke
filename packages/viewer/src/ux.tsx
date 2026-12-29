@@ -17,10 +17,11 @@ import { FlowCanvas, Looks, NotYet, type CardState, type FlowEdit } from './ux-f
 import { beside, cardFor } from './ux-layout';
 import { Tips } from './ux-tips';
 import { Chat } from './ux-chat';
+import { FlowMenu } from './ux-menu';
 import { Flip, OpenScreen, type Versions } from './ux-screen';
 import type { UxState, UxTurn } from './types';
 import { looksIn, type Look } from './ux-look';
-import { askedBody, askedText, flowsIn, flowsOffered, offered, onEvent, pick, sameFlow, sameVersion, START, versionsIn, withoutGone, type Asked, type OnFlow, type Page, type Pointed, type Showing } from './ux-state';
+import { askedBody, askedText, firstFlow, flowsIn, flowsOffered, offered, onEvent, pick, sameFlow, sameVersion, START, unmarked, versionsIn, withoutGone, type Asked, type OnFlow, type Page, type Pointed, type Showing } from './ux-state';
 
 /** What the live screens are doing, in the top bar. */
 function LiveStatus({ ux, busy, onRedraw }: { ux: UxState; busy: boolean; onRedraw: () => void }) {
@@ -74,7 +75,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   const load = useCallback(() => {
     api.get(mapId).then(
       (r) => setP((was) => ({
-        ...was, meta: r.meta, question: r.map?.question ?? r.job?.question ?? r.failure?.question ?? '', report: r.report, job: r.job, ux: r.ux ?? null, pictures: r.pictures ?? null, agent: updatedAgent(was.agent, r.agent),
+        ...was, meta: r.meta, question: r.meta?.title ?? r.map?.question ?? r.job?.question ?? r.failure?.question ?? '', report: r.report, job: r.job, ux: r.ux ?? null, pictures: r.pictures ?? null, agent: updatedAgent(was.agent, r.agent),
         phase: r.map ? 'ready' : r.job ? 'making' : r.failure ? 'failed' : 'missing', error: r.failure?.error ?? null,
       })),
       () => setP((was) => ({ ...was, phase: 'missing' })),
@@ -117,7 +118,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     const fresh = all.find((v) => !!seenFlows.current && (!open || v.turn === null) && !seenFlows.current.some((s) => sameFlow(s, v)));
     seenFlows.current = all;
     if (fresh) setWay({ turn: fresh.turn, name: fresh.name });
-    else setWay((was) => (was && !all.some((v) => sameFlow(v, was)) ? null : was));
+    else setWay((was) => (was && all.some((v) => sameFlow(v, was)) ? was : firstFlow(p.ux!)));
   }, [p.ux, open]);
 
   // A reply came in while they look at the flow: the canvas goes to what it links to, unless they have moved it since
@@ -146,9 +147,13 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   }, [asked, flow]);
   const coming = waitingFor(p.pictures);
   const drawings = ux?.drawings ?? null;
+  // Nothing of it is in the code yet: a version of it is all there is.
+  const fresh = !!ux && !ux.flow.screens.length;
+  const drawn = view?.size ?? drawings;
   const drawing = p.pictures?.state === 'working';
-  const size = useMemo(() => cardFor(drawings), [drawings?.frame]);
-  const drawnAt = useMemo(() => drawings && { frame: drawings.frame, width: drawings.width, height: drawings.height }, [drawings?.frame]);
+  const size = useMemo(() => cardFor(drawn), [drawn?.frame]);
+  const drawnAt = useMemo(() => drawn && { frame: drawn.frame, width: drawn.width, height: drawn.height }, [drawn?.frame]);
+  const canvas = useMemo(() => (flow && fresh ? unmarked(flow) : flow), [flow, fresh]);
   const cards = useMemo(() => {
     const out: Record<string, CardState> = {};
     if (!ux || !flow) return out;
@@ -247,7 +252,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
   } : null;
   const flows = ux ? flowsOffered(ux, way) : [];
   const ways: Versions | null = flows.length ? {
-    names: flows.map((v) => v.name), now: view?.name ?? null, is: 'Now',
+    names: flows.map((v) => v.name), now: view?.name ?? null, is: fresh ? null : 'Now',
     show: (name) => { const v = flows.find((f) => f.name === name); setWay(v ? { turn: v.turn, name: v.name } : null); },
     use: !view || chat || building || ux?.edits.some((e) => e.id === way?.turn && e.status === 'working') ? null : () => void api.ux(mapId, 'message', { flow: view.name, go: true, said: `Go with “${view.name}”.` }).catch(fail),
     discard: view && way?.turn === null && !building && !chat ? () => void api.ux(mapId, 'discard', { flow: view.name }).catch(fail) : null,
@@ -260,10 +265,11 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
       <header className="topbar">
         <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
         <div className="topbar-map">
-          {screen || loose ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{(screen ?? loose)!.name}</strong></> : <strong className="ux-title">{p.question}</strong>}
+          {screen || loose ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{(screen ?? loose)!.name}</strong></> : <FlowMenu mapId={mapId} title={p.question} />}
+          {fresh && !!flows.length && <span className="map-status" title="These screens are only drawn. Go with a version to have it built.">Not built yet</span>}
           {ux && <LiveStatus ux={ux} busy={drawing || working} onRedraw={redraw} />}
         </div>
-        {p.phase === 'ready' && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
+        {p.phase === 'ready' && !fresh && <a className="pill-btn" href={pageUrl(mapId)} title="The same flow as a map, with the code behind each screen">Open as a map</a>}
         <StopButton busy={!!p.job || working} agentName={p.agent.name} onStopped={onStopped} onError={setError} />
       </header>
       <div className={`ux-body${ux && p.phase === 'ready' ? ' ux-with-side' : ''}`}>
@@ -284,15 +290,16 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
           {p.phase === 'failed' && (
             <div className="empty"><div className="ux-making"><h1>The screens couldn’t be found</h1><p>{p.error}</p><button className="btn primary" onClick={() => void api.again(mapId).catch(fail)}>Try again</button></div></div>
           )}
-          {p.phase === 'ready' && ux && flow && (
+          {p.phase === 'ready' && ux && flow && canvas && (
             <>
               <div className="ux-flow" hidden={!!screen || !!loose}>
                 <Looks.Provider value={looks}>
-                  <FlowCanvas flow={flow} cards={cards} size={size} drawnAt={drawnAt} still={building || chat} mute={chat} look={look} asking={asking} onAsk={onAsk} onSay={onSay} onOpen={onOpen} onEdit={onEdit} onMoved={onMoved} onAway={onAway} />
+                  <FlowCanvas flow={canvas} cards={cards} size={size} drawnAt={drawnAt} still={building || chat} mute={chat} look={look} asking={asking} onAsk={onAsk} onSay={onSay} onOpen={onOpen} onEdit={onEdit} onMoved={onMoved} onAway={onAway} />
                 </Looks.Provider>
+                {!flow.screens.length && <div className="empty ux-blank" role="status"><p className="muted">{working ? `${p.agent.name} is on it. What it draws appears here.` : 'Nothing is drawn here yet.'}</p></div>}
                 {ways && <Flip versions={ways} of="the flow" />}
                 {!p.job?.asking?.length && <PicturesBar mapId={mapId} pictures={p.pictures} agent={p.agent} design />}
-                {!chat && <Tips done={!!asked && 'picked' in asked} away={!!asking} />}
+                {!chat && flow.screens.length > 0 && <Tips done={!!asked && 'picked' in asked} away={!!asking} />}
               </div>
               {screen && (isNew ? (
                 <div className="ux-screen">

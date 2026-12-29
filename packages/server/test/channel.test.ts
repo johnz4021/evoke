@@ -607,6 +607,15 @@ describe('the design page from the chat', () => {
       expect(done).toContain('the page shows it');
       expect(done).toContain('illuminate_listen');
       expect(await draw([{ name: 'Late', screen: 'details', html: '<p>x</p>' }])).toContain('answered already');
+
+      // Without a part of the app: the page asks. What isn't in the app comes straight back as the first thing said.
+      const asks = await call('illuminate_ux');
+      expect(asks).toContain('asks what they want to work on');
+      expect(asks).toContain('illuminate_listen');
+      expect(new URL(opened.at(-1)!).pathname).toBe('/');
+      const look = await call('illuminate_ux', { what: 'gift cards' });
+      const flow = { ...bookingMap(root), nodes: [], edges: [], title: 'Gift cards' };
+      expect(await call('illuminate_submit', { request_id: requestId(look), output: flow })).toContain('They said: "gift cards"');
     } finally {
       await client.close();
       await channel.close();

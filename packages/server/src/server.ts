@@ -16,14 +16,16 @@ import { YOU_STOPPED } from './bridge';
 import { answer, type Answer, type Selection } from './explainer';
 import { applyFix, connectAfterFix, undoFix, type AppliedFix, type FixProposal } from './fixes';
 import { headCommit, treeState, writtenBetween, type TreeState } from './git';
+import { treeNow } from './takeback';
 import { stillCurrent } from './fresh';
 import { askAboutStep } from './step';
 import { familyOf, showsWritten, updateToBuilt } from './built';
-import { makeMap, type Status } from './maker';
+import { emptyFlow, makeMap, type MakeResult, type Status } from './maker';
+import { DEFAULT_IGNORE, listRepoFiles } from '@illuminate/facts';
 import { createPictures, keepScreens, type Pictures } from './pictures';
 import { createDrawings } from './drawings';
 import { createLive } from './live';
-import { createUx, UxError, type UxState } from './ux';
+import { createUx, SAID_MAX, UxError, type UxState } from './ux';
 import { UX_SECTION } from './ux-prompts';
 import { dropCapture } from './screens';
 import type { RealScreensOptions } from './real-screens';
@@ -385,7 +387,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     begin(mapId, question, then) {
       const signal = beginJob(mapId, { kind: 'ask', question, progress: [], startedAt: Date.now() });
       const map = store.get(mapId)?.map;
-      const asked = { tree: then?.tree ?? null, prints: then && map ? fingerprints(map, root) : {} };
+      const asked = { tree: then?.tree ?? null, now: then ? () => treeNow(root, then) : undefined, prints: then && map ? fingerprints(map, root) : {} };
       const ticking = setInterval(() => noteWritten(mapId, asked), recheckEvery);
       ticking.unref?.();
       uxTicks.set(mapId, ticking);
@@ -412,6 +414,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       return true;
     },
     errorText: (err, signal) => endedBy(err, signal),
+    flows: () => flows(),
+    start: (what) => startMap(what, null, undefined, null, undefined, true),
   });
   const uxTicks = new Map<string, ReturnType<typeof setInterval>>();
   const pictures = createPictures({
@@ -444,12 +448,23 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
 
   /** Design pages being made: they aren't saved yet, but their page is another one. */
   const designs = new Set<string>();
+  /** Every design page there is, the last one worked on first, by what it is called. */
+  const flows = () => [
+    ...[...jobs].filter(([id, j]) => j.kind === 'make' && designs.has(id) && !store.get(id)).map(([id, j]) => ({ id, title: j.question })),
+    ...store.list().filter((m) => m.ux).map((m) => ({ id: m.id, title: m.title ?? m.question })),
+  ];
+  /** There is something to read here that an app could be made of, not only words and pictures. */
+  const hasCode = () => listRepoFiles(root, DEFAULT_IGNORE).some((f) => !/^(\.|LICENSE)|\.(mdx?|txt|pdf|png|jpe?g|gif|svg|webp)$/i.test(f));
   function startMap(question: string, parent: MapMeta['parent'] = null, inside?: readonly string[], kind: MapKind | null = null, again?: string, design = false): string {
-    const q = question.trim();
-    if (!q) throw new HttpError(400, 'Ask a question to map.');
+    const typed = question.trim();
+    if (!typed) throw new HttpError(400, 'Ask a question to map.');
+    // On a design page it can be a whole idea: the map keeps the start of it, the agent gets all of it.
+    const q = design && typed.length > QUESTION_MAX ? `${typed.slice(0, QUESTION_MAX - 1)}…` : typed;
+    if (typed.length > SAID_MAX) throw new HttpError(400, `That is ${typed.length} characters long. Say it in ${SAID_MAX} or fewer.`);
     // A map holds a question of up to QUESTION_MAX characters; a longer one would only fail once the map is drawn.
     if (q.length > QUESTION_MAX) throw new HttpError(400, `That question is ${q.length} characters long. Ask it in ${QUESTION_MAX} or fewer.`);
     const id = again ?? store.newId(q, new Set([...jobs.keys(), ...failures.keys()]));
+    if (design) designs.add(id);
     const inOf = parent?.box ? { mapId: parent.mapId, box: parent.box.id } : parent?.area ? { mapId: parent.mapId, area: parent.area.id } : null;
     const signal = beginJob(id, { kind: 'make', question: q, progress: [], startedAt: Date.now(), ...(inOf ? { inside: inOf } : {}) });
     // The map it is the inside of hears that its box or area is being drawn, and again once it's drawn or failed (and
@@ -458,26 +473,35 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     if (outer) tellInsides(outer);
     void (async () => {
       try {
-        const r = await makeMap({ root, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(design ? { inside: UX_SECTION } : inside?.length ? { inside } : {}), kind: design ? 'journey' : kind, signal, realScreens: design || pictures.expected() });
+        const r: Omit<MakeResult, 'report' | 'rounds'> = design && !hasCode() ? { map: emptyFlow(q), sessionId: null, cost: 0 } : await makeMap({ root, design, question: q, agent, model: o.model, agentName: page.name, onProgress: progress(id, 'make'), ...(design ? { inside: q === typed ? UX_SECTION : [...UX_SECTION, '', '## All of what they typed', typed] } : inside?.length ? { inside } : {}), kind: design ? 'journey' : kind, signal, realScreens: design || pictures.expected() });
         const now = new Date().toISOString();
         const stored: StoredMap = {
-          meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent, ...(design ? { ux: true as const } : {}) },
+          meta: { id, question: q, createdAt: now, updatedAt: now, commit: headCommit(root), makerSession: r.sessionId, explainerSession: null, cost: r.cost, parent, ...(design ? { ux: true as const, ...(r.title ? { title: r.title } : {}) } : {}) },
           map: r.map,
         };
         store.save(stored);
+        if (design) drawings.begin(id, store.list().filter((m) => m.ux && m.id !== id).map((m) => m.id));
         endJob(id);
         if (design) publishUx(stored);
         else publishMap(stored);
         // Started before the map is said to be done, so an agent waiting for what comes next gets this and not "done".
         const picturing = pictures.allowed(stored);
-        if (picturing) void pictures.run(id, r.sessionId, !design);
-        broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}), ...(design ? { ux: { more: false } } : {}) });
+        // On a design page what they typed is the first thing said there when it asks for more than to see it, or when
+        // there is nothing of it in the app to see.
+        const says = design && (r.asks || q !== typed || !r.map.nodes.length);
+        const say = () => {
+          if (!says || closing) return;
+          try { ux.message(id, { said: typed }); } catch { /* the page is there; they can say it again */ }
+        };
+        if (picturing) void pictures.run(id, r.sessionId, !design).then(say);
+        broadcast({ type: 'job', mapId: id, job: 'make', status: 'done', question: q, ...(picturing ? { picturing } : {}), ...(design ? { ux: { more: !!says } } : {}) });
+        if (!picturing) say();
         if (!picturing) broadcast({ type: 'pictures', mapId: id, pictures: pictures.of(stored) });
         if (outer) tellInsides(outer);
       } catch (err) {
         endJob(id);
         const error = endedBy(err, signal);
-        failures.set(id, { question: q, error, again: () => void startMap(q, parent, inside, kind, id, design) });
+        failures.set(id, { question: q, error, again: () => void startMap(typed, parent, inside, kind, id, design) });
         broadcast({ type: 'job', mapId: id, job: 'make', status: 'failed', question: q, error });
         if (outer) tellInsides(outer);
       }
@@ -624,8 +648,8 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
    * The files written since the question was asked (`tree`, null outside git), and of the boxes citing them, those whose
    * own code differs from when it was asked (`prints`); pages hear once there are some.
    */
-  function noteWritten(mapId: string, a: Pick<Asked, 'tree' | 'prints'>): string[] {
-    const now = a.tree && treeState(root, isSecretPath);
+  function noteWritten(mapId: string, a: Pick<Asked, 'tree' | 'prints'> & { now?: () => TreeState | null }): string[] {
+    const now = a.tree && (a.now ? a.now() : treeState(root, isSecretPath));
     const files = now ? writtenBetween(a.tree!, now) : [];
     if (!files.length) return files;
     const map = store.get(mapId)?.map;
@@ -899,7 +923,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const mapId = parts[1];
     if (!mapId) {
       if (m === 'GET') {
-        const active = [...jobs].filter(([, j]) => j.kind === 'make').map(([id, j]) => ({ id, question: j.question }));
+        const active = [...jobs].filter(([, j]) => j.kind === 'make').map(([id, j]) => ({ id, question: j.question, ...(designs.has(id) ? { ux: true } : {}) }));
         return json(res, 200, { repo: path.basename(root), maps: store.list(), making: active, agent: page });
       }
       if (m === 'POST') {
@@ -1226,11 +1250,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
       broadcast({ type: 'agent', agent });
     },
     startMap: (question: string, how = {}) => {
-      if (how.ux) {
-        const id = startMap(question, null, undefined, null, undefined, true);
-        designs.add(id);
-        return id;
-      }
+      if (how.ux) return startMap(question, null, undefined, null, undefined, true);
       // From the agent's chat: a map for a suggestion still waiting under an answer (Codex asks the person in the chat,
       // then starts it) is that suggestion taken up, so it is linked back like one taken on the page.
       const q = question.trim().toLowerCase();

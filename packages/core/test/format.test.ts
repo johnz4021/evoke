@@ -15,6 +15,12 @@ const minimal = () => ({
 });
 
 describe('parseMap', () => {
+  it('needs a box, but for a design page of something that isn\'t in the code yet', () => {
+    const none = { ...minimal(), nodes: [] };
+    expect(parseMap(none)).toMatchObject({ ok: false, problems: ['nodes: a map needs at least one box'] });
+    expect(parseMap(none, { empty: true }).ok).toBe(true);
+  });
+
   it('accepts a minimal map and fills defaults', () => {
     const r = parseMap(minimal());
     expect(r.ok).toBe(true);

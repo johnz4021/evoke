@@ -35,15 +35,15 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
   {
     name: 'illuminate_ux',
-    description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person talks with you there about what they see, points at things on a screen, and drags, adds or takes out screens; the screens update as you change the code. Returns the first piece of work for you to do.',
+    description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person talks with you there about what they see, points at things on a screen, and drags, adds or takes out screens; the screens update as you change the code. Something the app doesn\'t have yet, or an app that doesn\'t exist yet, starts there too, on an empty canvas you draw on. Returns the first piece of work for you to do.',
     annotations: local('Open the design page'),
     inputSchema: {
       type: 'object',
       properties: {
-        what: { type: 'string', maxLength: 300, description: 'The part of the app they want to work on, in their own words ("booking an appointment", "sign-up"; 300 characters at most).' },
+        what: { type: 'string', maxLength: 300, description: 'What they want to work on, in their own words: a part of the app ("booking an appointment"), a change to one, or something new. Leave it out when they haven\'t said: the page then shows their flows and asks them.' },
         repo: { type: 'string', description: 'The repo root, if not the project Claude Code was started in.' },
       },
-      required: ['what'],
+      required: [],
     },
   },
   {

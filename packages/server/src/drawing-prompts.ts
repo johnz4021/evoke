@@ -5,19 +5,35 @@ import type { DrawingSet, Sketch } from './drawings';
 
 const size = (f: keyof typeof FRAMES) => `${FRAMES[f].width}×${FRAMES[f].height}`;
 
-/** How a drawing is written. Said once in a session, with the first screens. */
-const DRAW_RULES = [
-  '## How to draw',
-  'The aim: someone who knows the app looks at the drawing and takes it for a screenshot. Read what decides how it looks before you draw: the screen\'s own markup and styles, the components it uses, and the theme (colours, type sizes, fonts, spacing, corner radii). Work out the numbers and use them; one point, dp or sp is one CSS pixel.',
-  '- `look`, once for all screens: `frame` is what people use the app in: `phone` ' + `(${size('phone')}), \`tablet\` (${size('tablet')}), \`browser\` (a web app: ${size('browser')}), \`window\` (a desktop app: ${size('window')}) or \`terminal\` (${size('terminal')})` + '. `css` is the stylesheet they share: the app\'s colours and type as variables and classes, its fonts, and a class for each component that comes back (its button, its card, its field). Keep it tight; no comments.',
+/** How a drawing is written, wherever it comes from. */
+const LOOK_RULE = '`frame` is what people use the app in: `phone` ' + `(${size('phone')}), \`tablet\` (${size('tablet')}), \`browser\` (a web app: ${size('browser')}), \`window\` (a desktop app: ${size('window')}) or \`terminal\` (${size('terminal')})` + '. `css` is the stylesheet they share: the app\'s colours and type as variables and classes, its fonts, and a class for each component that comes back (its button, its card, its field). Keep it tight; no comments.';
+const HTML_RULES = [
   '- `html` for each screen: the inside of the page, one outer element that fills it, using those classes, with `style="…"` for what only happens there. A reset takes away every browser default (headings, buttons and fields have no look of their own), so give everything its size, weight, padding and border. Lay out with flex and grid. No `vh`, no scripts, no animation, no comments.',
   '- The outer element is as tall as the screen. When the real one scrolls, let it be taller, with a bar that stays at the bottom at the very end.',
   `- On a phone or tablet the system's status bar (${FRAMES.phone.top}px on a phone, ${FRAMES.tablet.top}px on a tablet) and home indicator (${FRAMES.phone.bottom}px and ${FRAMES.tablet.bottom}px) are drawn for you, over your background: leave that room, as the app does. \`light\`: true when they need to be white. Draw everything else the platform gives the app (a navigation bar, a tab bar, switches, a sheet) the way that platform draws it. In a browser or a window, draw only the page, not the browser.`,
   '- Say what things are with the tag: `button`, `a`, `input` (with `placeholder` or `value`; its `color` is its placeholder\'s too), `textarea`, `label`, `img`, `h1` to `h3`, `p`. People click these to change them.',
   '- Icons: inline `svg`, close to the one the app uses. Pictures and fonts in the repo: `src="repo:assets/logo.png"`, `@font-face { … src: url(repo:assets/fonts/Inter.ttf) }`, with the path from the repo\'s root (fonts in `node_modules` too). For a photo the app would load, a map, a camera or a chart, draw something simple in its place that reads as that.',
+];
+const STATE_RULE = '- Draw a screen in the state its box is about, with everything loaded, as someone sees it then: no spinners, and nothing that isn\'t there in that state.';
+
+/** Drawing the app's screens from its code. Said once in a session, with the first screens. */
+const DRAW_RULES = [
+  '## How to draw',
+  'The aim: someone who knows the app looks at the drawing and takes it for a screenshot. Read what decides how it looks before you draw: the screen\'s own markup and styles, the components it uses, and the theme (colours, type sizes, fonts, spacing, corner radii). Work out the numbers and use them; one point, dp or sp is one CSS pixel.',
+  `- \`look\`, once for all screens: ${LOOK_RULE}`,
+  ...HTML_RULES,
   '- Words are copied from the code exactly, in the language the app uses. A program looks each one up in the files you name. What the app fills in (a name, a price, a date, a message, a count) isn\'t in the code: write something real-looking, the same people and things on every screen, and put `data-sample` on the smallest element that holds it.',
   '- `files`: every file you drew the screen from, from the repo\'s root: its own, its components, its theme, its texts. The drawing is marked out of date when one of them changes.',
-  '- Draw a screen in the state its box is about, with everything loaded, as someone sees it then: no spinners, and nothing that isn\'t there in that state.',
+  STATE_RULE,
+];
+
+/** Drawing screens that aren't in the code, where nothing was drawn before on this page. `look`: there is none to go by. */
+export const newScreensRules = (look: boolean): string[] => [
+  '## How to draw a new screen',
+  ...(look ? [`- \`look\`, on a version of the flow: ${LOOK_RULE} If there is an app here already, it is the app's own look: read its theme and a few screens for it, and work out the numbers. If there isn't, it is yours to design for what this is and who uses it; versions can each have their own. Leave it out to keep the look on show; \`look.add\` is for CSS it needs besides.`] : []),
+  ...HTML_RULES,
+  '- Words are the ones that would really be there. For what the app would fill in (a name, a price, a date), write something real-looking, the same people and things on every screen, with `data-sample` on the smallest element that holds it.',
+  STATE_RULE,
 ];
 
 const lines = (map: CodeMap, ids: readonly string[]) => map.nodes.filter((n) => ids.includes(n.id)).map((n) =>

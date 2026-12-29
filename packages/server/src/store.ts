@@ -29,6 +29,8 @@ export type MapMeta = {
   builtFrom?: { mapId: string; question: string; afterAnswers: number; at: string } | null;
   /** A journey's screens: real ones were tried (`tried`), or the person chose wireframes; so neither is offered again. */
   pictured?: 'tried' | 'sketches';
+  /** What a design page is called, in a few words: its question can be a whole request. */
+  title?: string;
   /** Made for working on the app's design: it opens as its flow of screens, to change there (ux.ts), not as a map. */
   ux?: true;
 };
@@ -67,7 +69,7 @@ export function createStore(root: string) {
       } catch {
         return null;
       }
-      const parsed = parseMap(raw.map);
+      const parsed = parseMap(raw.map, { empty: !!raw.meta?.ux });
       if (!parsed.ok || !raw.meta) return null;
       // Maps saved before answers were kept have neither; a hand-edited file loses only what doesn't look right.
       const answers = Array.isArray(raw.answers)

@@ -3,6 +3,7 @@
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { listRepoFiles } from '@illuminate/facts';
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -54,7 +55,18 @@ export const isEditorWritten = (file: string): boolean => {
 
 export function treeState(root: string, skip: (file: string) => boolean): TreeState | null {
   const files = changedSince(root, 'HEAD');
-  if (!files) return null;
+  return files && statesOf(root, files, skip);
+}
+
+/** More files than this and a folder isn't looked over again and again. */
+const MOST_FILES = 5000;
+/** The same for a folder git can't speak for (a new project before its first commit): every file in it. Null when there are too many. */
+export function folderState(root: string, skip: (file: string) => boolean): TreeState | null {
+  const files = listRepoFiles(root);
+  return files.length > MOST_FILES ? null : statesOf(root, files, skip);
+}
+
+function statesOf(root: string, files: Iterable<string>, skip: (file: string) => boolean): TreeState {
   const out = new Map<string, string>();
   for (const f of files) {
     if (f.startsWith('.illuminate/') || isEditorWritten(f) || skip(f)) continue;

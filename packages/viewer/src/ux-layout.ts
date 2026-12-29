@@ -13,7 +13,8 @@ const WIDE = { phone: 216, tablet: 270, browser: 320, window: 320, terminal: 320
 export function cardFor(d: { frame: keyof typeof WIDE; width: number; height: number } | null): Card {
   if (!d) return CARD;
   const w = WIDE[d.frame];
-  const picture = Math.round((w * d.height) / d.width);
+  // Inside its border.
+  const picture = Math.round(((w - 3) * d.height) / d.width);
   return { w, picture, h: picture + NAME };
 }
 export const CARD: Card = { w: 272, picture: 170, h: 170 + NAME };

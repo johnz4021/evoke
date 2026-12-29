@@ -6,7 +6,7 @@ import { check, forkPoint, parseMap, patchMap, resolveCommit, settledProposals, 
 import type { Agent, Progress } from './agent';
 import { headStart, symbolIndexOf } from './hints';
 import { evidenceRepairPrompt, makerPrompt, patchRepairPrompt, shapeRepairPrompt } from './prompts';
-import { MAP_PATCH_SCHEMA, MAP_SCHEMA, RawMapPatch } from './schemas';
+import { DESIGN_MAP_SCHEMA, MAP_PATCH_SCHEMA, MAP_SCHEMA, RawMapPatch } from './schemas';
 import type { MapKind } from './kinds';
 
 export type Status = { kind: 'status'; text: string };
@@ -26,9 +26,14 @@ export type MakeOptions = {
   kind?: MapKind | null;
   /** illuminate will picture the app's own screens afterwards (real-screens.ts), so a journey is drawn without wireframes. */
   realScreens?: boolean;
+  /** The flow of a design page: it comes with a title, and may have no screens (the app doesn't have them yet). */
+  design?: boolean;
 };
-export type MakeResult = { map: CodeMap; report: CheckReport; sessionId: string | null; cost: number; rounds: number };
+export type MakeResult = { map: CodeMap; report: CheckReport; sessionId: string | null; cost: number; rounds: number; /** On a design page: what it is called, and whether what they typed asks for more than to see it. */ title?: string; asks?: boolean };
 
+/** The flow of something the app doesn't have yet: nothing is in the code, so nothing is on it. */
+export const emptyFlow = (question: string): CodeMap => ({ version: 1, question, view: 'journey', areas: [{ id: 'app', label: 'The app' }], nodes: [], edges: [], absences: [], tour: [] });
+const noScreens = (output: unknown): boolean => { const nodes = (output as { nodes?: unknown } | null)?.nodes; return Array.isArray(nodes) && !nodes.length; };
 const withQuestion = (output: unknown, question: string) =>
   output && typeof output === 'object' ? { ...(output as Record<string, unknown>), version: 1, question } : output;
 
@@ -61,7 +66,9 @@ export async function makeMap(o: MakeOptions): Promise<MakeResult> {
   const run = (prompt: string, resume: string | null, schema: Record<string, unknown>) =>
     o.agent({ prompt, label: `Making the map for "${o.question}"`, schema, cwd: o.root, resume, model: o.model, onProgress: o.onProgress, signal: o.signal });
 
-  let res = await run(makerPrompt(o.question, hints.text, o.inside, o.kind ?? null, o.realScreens), null, MAP_SCHEMA);
+  const whole = o.design ? DESIGN_MAP_SCHEMA : MAP_SCHEMA;
+  let res = await run(makerPrompt(o.question, hints.text, o.inside, o.kind ?? null, o.realScreens), null, whole);
+  const besides: { title?: string; asks?: boolean } = {};
   let cost = res.cost ?? 0;
   let rounds = 1;
   /** What the check sends back: claims it couldn't confirm, and proposals the code shows were misread. */
@@ -73,8 +80,13 @@ export async function makeMap(o: MakeOptions): Promise<MakeResult> {
   let current: CodeMap | null = null;
 
   for (let attempt = 0; ; attempt++) {
-    const parsed: ParseResult = pinned(reply === 'map' || !current ? parseMap(withQuestion(res.output, o.question)) : applyPatch(current, res.output), o.root);
+    const parsed: ParseResult = pinned(reply === 'map' || !current ? (o.design && noScreens(res.output) ? { ok: true, map: emptyFlow(o.question) } : parseMap(withQuestion(res.output, o.question))) : applyPatch(current, res.output), o.root);
     let repair: { prompt: string; reply: 'map' | 'patch' } | null = null;
+    if (o.design && reply === 'map' && res.output && typeof res.output === 'object') {
+      const { title, asks } = res.output as { title?: unknown; asks?: unknown };
+      if (typeof title === 'string' && title.trim()) besides.title = title.trim().slice(0, 60);
+      if (asks === true) besides.asks = true;
+    }
     if (!parsed.ok) {
       lastProblems = parsed.problems;
       repair = current ? { prompt: patchRepairPrompt(parsed.problems), reply: 'patch' } : { prompt: shapeRepairPrompt(parsed.problems), reply: 'map' };
@@ -88,11 +100,11 @@ export async function makeMap(o: MakeOptions): Promise<MakeResult> {
     }
     if (!repair || attempt >= (o.repairs ?? 2)) break;
     status(parsed.ok ? `Asking ${who} to fix the claims that didn't check out` : current ? `Asking ${who} to fix its changes` : `Asking ${who} to fix the map's structure`);
-    res = await run(repair.prompt, res.sessionId, repair.reply === 'map' ? MAP_SCHEMA : MAP_PATCH_SCHEMA);
+    res = await run(repair.prompt, res.sessionId, repair.reply === 'map' ? whole : MAP_PATCH_SCHEMA);
     reply = repair.reply;
     cost += res.cost ?? 0;
     rounds++;
   }
   if (!best) throw new Error(`${who}'s map couldn't be read: ${lastProblems.slice(0, 5).join('; ')}`);
-  return { ...best, sessionId: res.sessionId, cost, rounds };
+  return { ...best, sessionId: res.sessionId, cost, rounds, ...besides };
 }

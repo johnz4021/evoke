@@ -57,7 +57,8 @@ export function patchMap(map: CodeMap, patch: MapPatch): ParseResult {
     nodes: upsert(base.nodes, patch.nodes),
     edges: upsert(base.edges, patch.edges),
     absences: upsert(base.absences, patch.absences),
-  });
+    // One that had no boxes may still have none.
+  }, { empty: !map.nodes.length });
 }
 
 export function removeAbsences(map: CodeMap, ids: readonly string[]): CodeMap {

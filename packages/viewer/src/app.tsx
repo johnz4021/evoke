@@ -15,7 +15,7 @@ import { stored } from './code';
 import { parseToured, startsTour, TOURED_KEY } from './toured';
 import { MapGraph } from './graph';
 import { DesignPage } from './ux';
-import { Home } from './home';
+import { Start } from './ux-start';
 import { navigate, usePath } from './nav';
 import { StopButton, Stopped } from './stop';
 import { Panel } from './panel';
@@ -57,7 +57,7 @@ function Screens() {
   const design = /^\/ux\/([a-z0-9-]{1,80})\/?$/.exec(path);
   if (design) return <DesignPage key={design[1]} mapId={design[1]!} onStopped={onStopped} />;
   const m = /^\/m\/([a-z0-9-]{1,80})\/?$/.exec(path);
-  return m ? <MapScreen key={m[1]} mapId={m[1]!} onStopped={onStopped} /> : <Home onStopped={onStopped} />;
+  return m ? <MapScreen key={m[1]} mapId={m[1]!} onStopped={onStopped} /> : <Start onStopped={onStopped} />;
 }
 
 /** Every map in this repo, to jump between, with the current one showing. */
@@ -458,7 +458,7 @@ function MapScreen({ mapId, onStopped }: { mapId: string; onStopped: () => void 
         <MapStatus report={s.report} />
         {s.job?.asking?.length ? <span className="map-status needs-you" role="status">Waiting for you</span> : s.job?.building && <Building job={s.job} agent={s.agent.name} />}
         {drawn && <ExportMenu mapId={mapId} map={drawn} report={s.report} added={added} version={version} last={last} splits={splits} />}
-        <a className="pill-btn" href={pageUrl()} title="Ask a new question and make a map for it">New map</a>
+        <a className="pill-btn" href={pageUrl()} title="Your flows, and a new one">Flows</a>
         <StopButton busy={!!s.job} agentName={s.agent.name} onStopped={onStopped} onError={(message) => dispatch({ type: 'error', message })} />
         <span className={s.connected ? 'live on' : 'live'} title={s.connected ? 'Connected to illuminate' : 'Reconnecting to illuminate…'} />
       </header>

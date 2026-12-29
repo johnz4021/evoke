@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { askAt } from '../src/ask-here';
 import type { Flow, UxState, UxTurn } from '../src/types';
-import { askedText, pick, flowsOffered, offered, onEvent, withoutGone } from '../src/ux-state';
+import { askedText, firstFlow, flowsFrom, pick, flowsOffered, offered, onEvent, unmarked, withoutGone } from '../src/ux-state';
 import { bestMatch, looksIn, shiftFor, viewFor } from '../src/ux-look';
 import { beside, bySize, CARD, layoutFlow, spotFor } from '../src/ux-layout';
 
@@ -225,5 +225,19 @@ describe('where a reply points', () => {
     expect(shiftFor({ x: 0, y: 100, w: 10, h: 40 }, 800, 1600)).toBe(0);
     expect(shiftFor({ x: 0, y: 1000, w: 10, h: 40 }, 800, 1600)).toBe(620);
     expect(shiftFor({ x: 0, y: 1550, w: 10, h: 40 }, 800, 1600)).toBe(800);
+  });
+});
+
+describe('a flow with nothing in the code yet', () => {
+  const v = (name: string) => ({ name, lines: [], sketches: {}, undrawn: {}, built: false, flow: { screens: [{ id: 'a', name: 'A', about: '', kind: 'screen', branch: null, mark: 'new' as const }], arrows: [] } });
+  const ux = (screens: number) => ({ flow: { screens: Array(screens).fill(v('x').flow.screens[0]), arrows: [] }, yours: [], offered: 'e1', edits: [{ id: 'e1', flows: [v('Calm'), v('Loud')] }] }) as unknown as UxState;
+  it('shows the first version of it by itself', () => {
+    expect(firstFlow(ux(0))).toEqual({ turn: 'e1', name: 'Calm' });
+    expect(firstFlow(ux(1))).toBeNull();
+  });
+  it('doesn\'t call every screen new', () => expect(unmarked(v('Calm').flow).screens[0]!.mark).toBeUndefined());
+  it('is in the list of flows by its title, also while it is being drawn', () => {
+    const meta = (id: string, more: object) => ({ id, question: `about ${id}`, updatedAt: '2026-01-01', ...more }) as never;
+    expect(flowsFrom({ maps: [meta('one', { ux: true, title: 'One' }), meta('code', {})], making: [{ id: 'two', question: 'Two', ux: true }, { id: 'three', question: 'a map' }] }).map((f) => [f.id, f.title, !!f.making])).toEqual([['two', 'Two', true], ['one', 'One', false]]);
   });
 });

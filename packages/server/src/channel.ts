@@ -79,7 +79,7 @@ export const CHANNEL_INSTRUCTIONS = [
   '- When the person asks how something works across files ("what happens when…", "how does X reach Y", "what did this change do"), what someone sees or goes through in the app (a user journey), or how a change would look before it\'s made ("how would we add…", "plan…"), or asks for a map, diagram or walkthrough, call illuminate_map with their question in their own words.',
   '- A map can hold proposals: boxes and arrows that aren\'t in the code yet, or that would change or go, drawn on top of the code as it is. The request explains how. illuminate works out from the code which proposals are done, and an open map keeps up as the code changes, so the person sees what you build.',
   '- A map can show a change that was made: "what did you just change?", "what did the last commit do?". The request explains how. You draw the code as it is now and name the commit to compare with; illuminate works out from the two versions what is new, different or gone. Use it when the person wants to see what a task changed.',
-  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), or asks for the design page, call illuminate_ux with the part of the app they mean. It opens a page with the app\'s screens in the order people go through them, and a conversation with you beside them. What they say there comes to you as requests, with what they pointed at; you can answer, draw versions of a screen for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
+  '- When the person wants to work on how the app looks or flows (its screens, its UX, a redesign), to design something it doesn\'t have yet or an app that doesn\'t exist yet, or asks for the design page, call illuminate_ux with what they said. It opens a page with the app\'s screens in the order people go through them, and a conversation with you beside them. What they say there comes to you as requests, with what they pointed at; you can answer, draw versions of a screen for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
   '- illuminate gives you work as requests in tool results. Each request says what to do and the JSON to return. Explore the code with Read, Grep and Glob, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
   '- A picture of the screen can ground a map for people who don\'t read code. Use your judgement: when a flow starts from something the person sees (a button, a form, a page) a screen on that box helps; for backend-only questions leave screens out. illuminate_screens lists what this repo can show; illuminate_capture screenshots a page already running on this machine, or an HTML file in the repo, and shows you the result. Look at it before using it: if it shows a login page, an error or the wrong state, don\'t use it. Never start the app yourself to get a screenshot. When nothing is running, a map can still show a wireframe of the page drawn from the code; the request explains how.',
   '- Never read secret files (.env, keys).',
@@ -110,6 +110,8 @@ export function createChannel(o: ChannelOptions) {
   /** Maps whose screens are being put on them, and the question of those just made, which are announced once that's done. */
   const picturing = new Set<string>();
   const awaitingScreens = new Map<string, string>();
+  /** Design pages whose first message follows once their screens are drawn. */
+  const sayingMore = new Set<string>();
 
   const mcp = new Server(
     { name: 'illuminate', version: VERSION ?? '0.0.0-dev' },
@@ -190,6 +192,8 @@ export function createChannel(o: ChannelOptions) {
     if (e.type === 'pictures') {
       if (e.pictures?.state === 'working') return void picturing.add(e.mapId);
       if (!picturing.delete(e.mapId)) return;
+      // What they typed to start this comes next, as a request.
+      if (sayingMore.delete(e.mapId)) return;
       const made = awaitingScreens.get(e.mapId);
       awaitingScreens.delete(e.mapId);
       const how = e.pictures?.state === 'failed' ? `Not every screen could be shown: ${e.pictures.text}` : 'The screens are on its boxes.';
@@ -198,6 +202,7 @@ export function createChannel(o: ChannelOptions) {
       return;
     }
     if (e.type !== 'job' || e.status === 'started') return;
+    if (e.ux?.more && e.job === 'make') return void (e.picturing && sayingMore.add(e.mapId));
     if (e.ux && e.job === 'ask') {
       // Asked on a design page: the page shows it, and what they asked for next may already be on its way.
       if (e.ux.more) return;
@@ -298,8 +303,15 @@ export function createChannel(o: ChannelOptions) {
         case 'illuminate_map': {
           const design = req.params.name === 'illuminate_ux';
           const question = String((design ? args.what : args.question) ?? '').trim();
-          if (!question) return text(design ? 'Say which part of the app they want to work on.' : 'Pass the person\'s question.', true);
+          if (!question && !design) return text('Pass the person\'s question.', true);
           const server = await serverFor(rootOf(args.repo));
+          if (!question) {
+            // Their flows, and where to start a new one: what they type there comes as a request.
+            const url = server.pageUrl();
+            open(url);
+            const update = await updateNote();
+            return text([h.opening(url), 'It shows the flows they have here and asks what they want to work on. Tell them in a sentence.', h.followUp, update ?? ''].filter(Boolean).join('\n'));
+          }
           const id = server.startMap(question, { ux: design });
           // The job runs asynchronously, so listening now misses neither the first request nor an early failure.
           const next = whatNext(extra);

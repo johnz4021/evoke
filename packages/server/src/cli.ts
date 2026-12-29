@@ -1,6 +1,6 @@
 // The illuminate command.
 //   illume "<question>"        map a question about the repo, then open the map
-//   illume ux "<part of the app>"  work on its design: its screens as a flow, changed on the page
+//   illume ux ["<part of the app>"]  work on its design: its screens as a flow, changed on the page
 //   illume open [<map-id>]     open saved maps
 //   illume check <map-id|file> re-check a saved map against the code (exit 1 if anything is unconfirmed)
 //   illume list                list saved maps
@@ -44,7 +44,7 @@ function parseArgs(argv: string[]): Args {
 const HELP = `illume: ask how your code works, get a map you can point at.
 
   illume "<question>"          map a question about this repo and open it
-  illume ux "<part of the app>" work on its design: see its screens as a flow, and change them there
+  illume ux ["<part of it>"]    work on its design: see its screens as a flow and change them, or draw something new
   illume open [<map-id>]       open saved maps
   illume check <map-id|file>   re-check a saved map against the code
   illume list                  list saved maps
@@ -96,8 +96,6 @@ async function main() {
     return;
   }
 
-  if (args.command === 'ux' && !args.rest[0]) throw new Error('Which part of the app? illume ux "booking an appointment"');
-
   // Asked now, said after the link (if npm answers in time): a newer version is out.
   const update = checkForUpdate();
   const server = await startServer({
@@ -112,12 +110,12 @@ async function main() {
     },
   });
   let url: string;
-  if (args.command === 'map' || args.command === 'ux') {
+  if (args.command === 'map' || (args.command === 'ux' && args.rest[0])) {
     const id = server.startMap(args.rest[0] ?? '', { ux: args.command === 'ux' });
     url = server.pageUrl(id);
     console.log(`${args.command === 'ux' ? 'Finding the screens of' : 'Mapping'} "${args.rest[0]}" in ${args.repo}`);
   } else {
-    url = server.pageUrl(args.rest[0]);
+    url = server.pageUrl(args.command === 'ux' ? undefined : args.rest[0]);
   }
   console.log(`\n  ${url}\n`);
   console.log(`${args.open ? 'Opening it in your browser.' : 'Open that link to see the map.'} Stops when you close the tab, or Ctrl+C.`);

@@ -43,6 +43,22 @@ export function flowsOffered(ux: Pick<UxState, 'yours' | 'edits' | 'offered'>, o
   const turn = on?.turn ?? ux.offered;
   return [...theirs(ux), ...ux.edits.filter((e) => e.id === turn).flatMap(drawnIn)];
 }
+/** Where nothing is in the code yet, a version of the flow is all there is to look at: the first there is to choose from. */
+export const firstFlow = (ux: Pick<UxState, 'flow' | 'yours' | 'edits' | 'offered'>): OnFlow | null => {
+  const v = ux.flow.screens.length ? undefined : flowsOffered(ux, null)[0] ?? flowsIn(ux).at(-1);
+  return v ? { turn: v.turn, name: v.name } : null;
+};
+/** Where everything is new, saying so on each screen says nothing. */
+export const unmarked = (f: Flow): Flow => {
+  const plain = <T extends { mark?: string }>(x: T): T => (x.mark === 'new' ? { ...x, mark: undefined } : x);
+  return { screens: f.screens.map(plain), arrows: f.arrows.map(plain) };
+};
+/** One of the project's design pages, in a list of them. `at`: when it was last worked on. */
+export type FlowLink = { id: string; title: string; at?: string; making?: true };
+export const flowsFrom = (r: { maps: readonly MapMeta[]; making: readonly { id: string; question: string; ux?: boolean }[] }): FlowLink[] => [
+  ...r.making.filter((m) => m.ux && !r.maps.some((x) => x.id === m.id)).map((m) => ({ id: m.id, title: m.question, making: true as const })),
+  ...r.maps.filter((m) => m.ux).map((m) => ({ id: m.id, title: m.title ?? m.question, at: m.updatedAt })),
+];
 /** A flow without what a version of it takes out, which is only drawn to be seen gone. */
 export const withoutGone = (f: Flow): Flow => ({ screens: f.screens.filter((s) => s.mark !== 'gone'), arrows: f.arrows.filter((a) => a.mark !== 'gone') });
 
@@ -74,7 +90,7 @@ export function onEvent(p: Page, e: ServerEvent, mapId: string): Page {
   if (e.mapId !== mapId) return p;
   switch (e.type) {
     case 'ux': return { ...p, ux: e.ux };
-    case 'map': return { ...p, phase: 'ready', meta: e.meta, question: e.map.question, report: e.report };
+    case 'map': return { ...p, phase: 'ready', meta: e.meta, question: e.meta.title ?? e.map.question, report: e.report };
     case 'pictures': return { ...p, pictures: e.pictures };
     case 'job':
       if (e.status === 'started') return { ...p, job: { kind: e.job, question: e.question, progress: [], startedAt: e.at ?? Date.now() }, error: null, phase: e.job === 'make' ? 'making' : p.phase, question: p.question || e.question };
