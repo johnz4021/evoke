@@ -3,10 +3,10 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import WebSocket from 'ws';
 import { afterEach, describe, expect, it } from 'vitest';
-import { STOPPED_CLOSE_CODE, startServer, type IlluminateServer, type ServerOptions } from '../src/server';
+import { STOPPED_CLOSE_CODE, startServer, type EvokeServer, type ServerOptions } from '../src/server';
 import { careAgent, cleanup, copyCareApp, waitFor } from './helpers';
 
-const servers: IlluminateServer[] = [];
+const servers: EvokeServer[] = [];
 afterEach(async () => {
   await Promise.all(servers.splice(0).map((s) => s.close()));
   cleanup();
@@ -27,17 +27,17 @@ async function start(o: Partial<ServerOptions> = {}) {
   return { server, root, stops };
 }
 
-function tab(server: IlluminateServer) {
+function tab(server: EvokeServer) {
   const ws = new WebSocket(`ws://127.0.0.1:${server.port}/ws?t=${server.token}`);
   const closed = new Promise<number>((r) => ws.once('close', (code) => r(code)));
   return { ws, closed, open: new Promise((r) => ws.once('open', r)) };
 }
 
-const stopRequest = (server: IlluminateServer) =>
-  fetch(`${server.url}/api/stop`, { method: 'POST', headers: { 'x-illuminate-token': server.token } });
+const stopRequest = (server: EvokeServer) =>
+  fetch(`${server.url}/api/stop`, { method: 'POST', headers: { 'x-evoke-token': server.token } });
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe('stopping illuminate', () => {
+describe('stopping Evoke', () => {
   it('stays up while a tab is open, and stops a little after the last one closes', async () => {
     const { server, stops } = await start({ autoStop: { afterLastTabMs: 50, beforeFirstTabMs: 10_000 } });
     const t = tab(server);
@@ -71,7 +71,7 @@ describe('stopping illuminate', () => {
     release();
     await waitFor(() => stops.length > 0);
     expect(stops).toEqual(['idle']);
-    expect(existsSync(join(root, `.illuminate/maps/${id}.json`))).toBe(true); // the flow was saved before stopping
+    expect(existsSync(join(root, `.evoke/flows/${id}.json`))).toBe(true); // the flow was saved before stopping
   });
 
   it('does nothing on its own without autoStop', async () => {

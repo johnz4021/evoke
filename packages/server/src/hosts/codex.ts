@@ -1,15 +1,15 @@
-// illuminate in Codex. Codex starts the same MCP server as Claude Code (it names itself "codex-mcp-client" in the
+// Evoke in Codex. Codex starts the same MCP server as Claude Code (it names itself "codex-mcp-client" in the
 // initialize request; host.ts), and here it works differently:
 // - the page opens in the default browser. A chat that passed its id (`thread_id`, or the desktop app's
 //   `_meta.threadId`) is paired: things are said on the page, and work started there reaches the chat as a queued
-//   turn (`codex queue`, codex-queue.ts) carrying a ticket that `illuminate_next` claims. That is the job
-//   `illuminate_listen` does in Claude Code, which Codex can't do: it has no background calls and drops notifications
+//   turn (`codex queue`, codex-queue.ts) carrying a ticket that `evoke_next` claims. That is the job
+//   `evoke_listen` does in Claude Code, which Codex can't do: it has no background calls and drops notifications
 //   it doesn't know. A later chat that opens the page takes the pairing over;
 // - without pairing (no chat id, a Codex too old to take queued turns, or no CLI with `queue` found), the person says it
-//   in the chat, and the page says why when they can change it (`whyChat`); `illuminate_say` passes it to the flow that
+//   in the chat, and the page says why when they can change it (`whyChat`); `evoke_say` passes it to the flow that
 //   is open. A paired chat can be used that way too;
-// - no call waits longer than about 40 s (Codex's tool timeout), and `illuminate_next` is how Codex carries on waiting;
-// - a request longer than Codex keeps of a tool result comes in parts (`illuminate_more`);
+// - no call waits longer than about 40 s (Codex's tool timeout), and `evoke_next` is how Codex carries on waiting;
+// - a request longer than Codex keeps of a tool result comes in parts (`evoke_more`);
 // - what it needs permission for, and what it wants to ask the person, is asked on the page first, and in Codex only after
 //   (codex-permissions.ts);
 // - the plugin's script says when it takes a step and when its turn ends (steps.ts), which is how what the person says on
@@ -18,7 +18,7 @@
 import { randomUUID } from 'node:crypto';
 import type { AtWork, BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
-import type { IlluminateServer } from '../server';
+import type { EvokeServer } from '../server';
 import { browserLink, local, requestText, text, withHostTools, type ChannelKit, type Extra, type HostAdapter, type ToolDef } from './common';
 import { createCodexPermissions, QUESTION_TOOL } from './codex-permissions';
 import { gaveUp, reminder, saidText, stopText } from './during';
@@ -30,7 +30,7 @@ import { createSteps, type Step } from './steps';
 export const CODEX_CLIENT = 'codex-mcp-client';
 
 /** What the plugin's hook on Codex's own question tool calls. Not listed. */
-export const OWN_QUESTION_TOOL = 'illuminate_hook_question';
+export const OWN_QUESTION_TOOL = 'evoke_hook_question';
 const STOP = stopText('End your turn with a few words at most. If they say something else on the page, it reaches this chat by itself.');
 
 export const CODEX: AgentHost = {
@@ -40,7 +40,7 @@ export const CODEX: AgentHost = {
   claimed: 'Codex is working on this in the Codex chat',
   waiting: 'Waiting for Codex to pick this up',
   // Without a paired chat, Codex can't be woken from the page, so this is said as soon as it's clear nobody has it.
-  notPickedUp: 'Codex can\'t see work started on this page. In the Codex chat, say "carry on with illuminate", and it will pick this up.',
+  notPickedUp: 'Codex can\'t see work started on this page. In the Codex chat, say "carry on with Evoke", and it will pick this up.',
   neverPickedUp: 'Codex never picked this up, so nothing was done. Say it in the Codex chat instead.',
   nudgeMs: 1_500,
   // Codex's documented default tool timeout is 60 s; progress doesn't extend it.
@@ -52,21 +52,21 @@ const PAIRED: AgentHost = {
   ...CODEX,
   page: { name: 'Codex', asks: 'page' },
   nudgeMs: 30_000,
-  notPickedUp: 'Waiting for Codex. If the chat is idle, say “carry on with illuminate” there.',
+  notPickedUp: 'Waiting for Codex. If the chat is idle, say “carry on with Evoke” there.',
 };
 
 /** Codex's part of the channel's instructions (sent to every client, so each agent's part is headed). */
 export const CODEX_INSTRUCTIONS = [
-  'In Codex (no illuminate_listen there):',
-  '- Pass `repo`, the absolute path of the project, to illuminate_ux, and `thread_id`, the current chat\'s UUID (printenv CODEX_THREAD_ID), if available: then what the person says on the page reaches this chat. It comes as a queued message that names a ticket: call illuminate_next with that ticket. illuminate opens their default browser; give them the link in case the tab didn\'t appear.',
-  '- When the person says something about the flow here in the chat (a screen, how it looks, a change), call illuminate_say with it: it joins the conversation on the page, and your reply shows there.',
-  '- If something about the work is really the person\'s to decide, call illuminate_question: it shows on the page, where they are. Don\'t ask it in the chat.',
-  '- A long request comes in parts: read every part with illuminate_more before you start. If a result says illuminate is still working, or the person says to carry on with illuminate, call illuminate_next.',
+  'In Codex (no evoke_listen there):',
+  '- Pass `repo`, the absolute path of the project, to evoke_flow, and `thread_id`, the current chat\'s UUID (printenv CODEX_THREAD_ID), if available: then what the person says on the page reaches this chat. It comes as a queued message that names a ticket: call evoke_next with that ticket. Evoke opens their default browser; give them the link in case the tab didn\'t appear.',
+  '- When the person says something about the flow here in the chat (a screen, how it looks, a change), call evoke_say with it: it joins the conversation on the page, and your reply shows there.',
+  '- If something about the work is really the person\'s to decide, call evoke_question: it shows on the page, where they are. Don\'t ask it in the chat.',
+  '- A long request comes in parts: read every part with evoke_more before you start. If a result says Evoke is still working, or the person says to carry on with Evoke, call evoke_next.',
 ];
 
 const OWN_TOOLS: ToolDef[] = [
   {
-    name: 'illuminate_say',
+    name: 'evoke_say',
     description: 'Pass on something the person said in this chat about a flow that is open in the browser, as if they had said it on its page. Returns the first piece of work for you to do; what you hand in shows on the page.',
     annotations: local('Say it on the page'),
     inputSchema: {
@@ -79,8 +79,8 @@ const OWN_TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'illuminate_more',
-    description: 'Read the next part of an illuminate request that came in parts. Read every part before you start on it.',
+    name: 'evoke_more',
+    description: 'Read the next part of an Evoke request that came in parts. Read every part before you start on it.',
     annotations: local('Read the rest of a request', true),
     inputSchema: {
       type: 'object',
@@ -93,7 +93,7 @@ const OWN_TOOLS: ToolDef[] = [
   },
   {
     name: QUESTION_TOOL,
-    description: 'Ask the person to decide something while you work on an illuminate request. It shows on the page they are looking at, with your options as buttons and room for their own answer; returns what they answered. Only for what is really theirs to decide.',
+    description: 'Ask the person to decide something while you work on an Evoke request. It shows on the page they are looking at, with your options as buttons and room for their own answer; returns what they answered. Only for what is really theirs to decide.',
     annotations: local('Ask on the page'),
     inputSchema: {
       type: 'object',
@@ -119,17 +119,17 @@ const OWN_TOOLS: ToolDef[] = [
 /** How the shared tools read in Codex. */
 function inCodex(tool: ToolDef): ToolDef {
   const props = { ...(tool.inputSchema.properties as Record<string, unknown>) };
-  if (tool.name === 'illuminate_next') {
+  if (tool.name === 'evoke_next') {
     return {
       ...tool,
-      description: 'Get the next piece of work illuminate has for you, waiting up to 40 seconds for it. Call it when a result says illuminate is still working, when a queued turn supplies a ticket, or when the person says to carry on with illuminate.',
-      inputSchema: { ...tool.inputSchema, properties: { ...props, ticket: { type: 'string', description: 'The opaque ticket from a queued Illuminate message. Pass it exactly.' } } },
+      description: 'Get the next piece of work Evoke has for you, waiting up to 40 seconds for it. Call it when a result says Evoke is still working, when a queued turn supplies a ticket, or when the person says to carry on with Evoke.',
+      inputSchema: { ...tool.inputSchema, properties: { ...props, ticket: { type: 'string', description: 'The opaque ticket from a queued Evoke message. Pass it exactly.' } } },
     };
   }
-  if (tool.name === 'illuminate_ux') {
+  if (tool.name === 'evoke_flow') {
     props.thread_id = { type: 'string', description: 'Pass the current chat UUID from printenv CODEX_THREAD_ID in your shell so that what is said on the page reaches this chat. Omit if unavailable.' };
   }
-  // The folder Codex starts illuminate in isn't always the project's, so Codex is asked to name the repo.
+  // The folder Codex starts Evoke in isn't always the project's, so Codex is asked to name the repo.
   if (!props.repo) return tool;
   return { ...tool, inputSchema: { ...tool.inputSchema, properties: { ...props, repo: { type: 'string', description: 'The absolute path of the project you are working in. Pass it every time.' } } } };
 }
@@ -191,7 +191,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   let queueCommand: Promise<string | null> | undefined;
   /** No CLI with `codex queue` was found when a chat asked to pair. */
   let noQueueCommand = false;
-  /** Tickets name this process, so one from another illuminate (an earlier run) is never mistaken for one of ours. */
+  /** Tickets name this process, so one from another Evoke (an earlier run) is never mistaken for one of ours. */
   const instance = randomUUID();
   /** Requests that came in parts, and the next part to hand over. */
   const parts = new Map<string, { parts: string[]; next: number }>();
@@ -313,13 +313,13 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
       return {
         page: tooOldOnPage(old),
         agent: `Their Codex is ${old}, and talking on the page needs Codex ${QUEUE_SINCE} or later. Tell them that in a sentence: until they update Codex and restart it, they say things here in the chat.`,
-        notPickedUp: `Codex ${old} can't be sent work from this page: that needs Codex ${QUEUE_SINCE} or later. Update Codex and restart it, or in the Codex chat say "carry on with illuminate".`,
+        notPickedUp: `Codex ${old} can't be sent work from this page: that needs Codex ${QUEUE_SINCE} or later. Update Codex and restart it, or in the Codex chat say "carry on with Evoke".`,
       };
     }
     if (noQueueCommand) {
       return {
-        page: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine to pass on what you say here.`,
-        agent: `illuminate couldn't find Codex ${QUEUE_SINCE} or later on this machine, so nothing said on the page reaches this chat. Tell them that in a sentence: until then, they say things here in the chat.`,
+        page: `Evoke couldn't find Codex ${QUEUE_SINCE} or later on this machine to pass on what you say here.`,
+        agent: `Evoke couldn't find Codex ${QUEUE_SINCE} or later on this machine, so nothing said on the page reaches this chat. Tell them that in a sentence: until then, they say things here in the chat.`,
         notPickedUp: CODEX.notPickedUp,
       };
     }
@@ -333,19 +333,19 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   };
   const whereToAsk = () => queue
     ? 'They can say things on the page: they reach this chat, and your replies show there.'
-    : 'They say things in this chat: pass each on with illuminate_say.';
+    : 'They say things in this chat: pass each on with evoke_say.';
 
   const partText = (id: string, i: number, all: string[]) =>
     [
-      `[illuminate request ${id}, part ${i + 1} of ${all.length}.${i + 1 < all.length ? ` Call illuminate_more with request_id "${id}" for part ${i + 2} before you start; the output schema is at the end of the last part.` : ' This is the last part.'}]`,
+      `[Evoke request ${id}, part ${i + 1} of ${all.length}.${i + 1 < all.length ? ` Call evoke_more with request_id "${id}" for part ${i + 2} before you start; the output schema is at the end of the last part.` : ' This is the last part.'}]`,
       '',
       all[i] ?? '',
     ].join('\n');
 
-  /** A request as a tool result; one too long for a tool result comes in parts, the rest with illuminate_more. */
+  /** A request as a tool result; one too long for a tool result comes in parts, the rest with evoke_more. */
   const deliver = (r: BridgeRequest, extra: Extra): string => {
     const from = callerOf(extra);
-    // The chat that took it keeps it: handed to that chat again in a later turn ("carry on with illuminate"), it belongs
+    // The chat that took it keeps it: handed to that chat again in a later turn ("carry on with Evoke"), it belongs
     // to that turn. Another chat that is given it can work on it, but what that chat asks stays in Codex.
     const by = takenBy.get(r.id);
     if (from && (!by || by.thread === from.thread)) takenBy.set(r.id, from);
@@ -357,13 +357,13 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
   };
 
   const running = async () =>
-    (await Promise.all([...kit.servers.values()].map((s) => s.catch(() => null)))).filter((s): s is IlluminateServer => !!s);
+    (await Promise.all([...kit.servers.values()].map((s) => s.catch(() => null)))).filter((s): s is EvokeServer => !!s);
 
   /**
-   * The flow something said in the chat is about: the server and flow its URL names, if it names one of illuminate's;
+   * The flow something said in the chat is about: the server and flow its URL names, if it names one of Evoke's;
    * else the one whose page was opened last, on any server running.
    */
-  async function pageFor(url: unknown): Promise<{ server: IlluminateServer; mapId: string | null } | null> {
+  async function pageFor(url: unknown): Promise<{ server: EvokeServer; mapId: string | null } | null> {
     const servers = await running();
     let at: URL | null = null;
     try {
@@ -413,7 +413,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     const said = String(args.said ?? '').trim();
     if (!said) return text('Pass what the person said.', true);
     const page = await pageFor(args.url);
-    if (!page) return text('No flow is open right now. Open the page with illuminate_ux.', true);
+    if (!page) return text('No flow is open right now. Open the page with evoke_flow.', true);
     const on = page.server.say(said, page.mapId);
     // The work runs asynchronously, so waiting now misses neither its first request nor an early failure.
     const first = await kit.whatNext(extra);
@@ -456,7 +456,7 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
     async beforeCall(name, args, extra) {
       const from = callerOf(extra);
       if (from) await follow.know(from.thread);
-      if (name === 'illuminate_ux') await pair(extra._meta?.threadId ?? args.thread_id);
+      if (name === 'evoke_flow') await pair(extra._meta?.threadId ?? args.thread_id);
     },
     async call(name, args, extra) {
       switch (name) {
@@ -468,14 +468,14 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
           const from = callerOf(extra);
           return permissions.ask((from && inHand(from.thread, from.turn).at(-1)) ?? kit.bridge.working(), args, extra);
         }
-        case 'illuminate_say':
+        case 'evoke_say':
           return say(args, extra);
-        case 'illuminate_more':
+        case 'evoke_more':
           return more(args);
-        case 'illuminate_listen':
+        case 'evoke_listen':
           // Not offered in Codex: a waiting call there holds up the person's turn.
-          return text('illuminate_listen isn\'t used in Codex. When the person says something about the flow in the chat, call illuminate_say.', true);
-        case 'illuminate_next':
+          return text('evoke_listen isn\'t used in Codex. When the person says something about the flow in the chat, call evoke_say.', true);
+        case 'evoke_next':
           return typeof args.ticket === 'string' ? claim(args.ticket, extra) : null;
         default:
           return null;
@@ -507,12 +507,12 @@ export function createCodex(kit: ChannelKit, o: { partChars: number; queue?: Que
       follow.end();
     },
     closed: () => permissions.clear(),
-    // This is also how Codex keeps waiting (calls here can't run long) while illuminate has work going.
+    // This is also how Codex keeps waiting (calls here can't run long) while Evoke has work going.
     async idle(extra) {
       const busy = (await Promise.all([...kit.servers.values()].map((s) => s.then((x) => x.working(), () => false)))).some(Boolean);
       return busy ? kit.whatNext(extra) : text('Nothing is waiting right now.');
     },
-    stillWorking: 'illuminate is still working on its side. Call illuminate_next to carry on: it waits for what comes next.',
+    stillWorking: 'Evoke is still working on its side. Call evoke_next to carry on: it waits for what comes next.',
     followUp: '',
     // Why the page can't reach this chat is said here, once.
     opening: (url) => [browserLink(url), whereToAsk(), queue ? '' : whyChat()?.agent ?? ''].filter(Boolean).join('\n'),

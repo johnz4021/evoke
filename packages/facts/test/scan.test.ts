@@ -10,7 +10,7 @@ const tmp: string[] = [];
 afterAll(() => { for (const d of tmp) rmSync(d, { recursive: true, force: true }); });
 
 function repo(files: Record<string, string>): string {
-  const dir = mkdtempSync(join(tmpdir(), 'illuminate-scan-'));
+  const dir = mkdtempSync(join(tmpdir(), 'evoke-scan-'));
   tmp.push(dir);
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(join(dir, path, '..'), { recursive: true });

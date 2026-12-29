@@ -1,8 +1,8 @@
-// Stopping illuminate from the page, and what a tab shows once it has stopped (by the button, Ctrl+C, or on its own).
+// Stopping Evoke from the page, and what a tab shows once it has stopped (by the button, Ctrl+C, or on its own).
 import { useEffect, useState } from 'react';
 import { api } from './api';
 
-// Stopping ends illuminate for every tab, so the button asks first. The question
+// Stopping ends Evoke for every tab, so the button asks first. The question
 // goes away by itself if it isn't answered, or on Escape.
 const ASK_FOR_MS = 8000;
 
@@ -19,8 +19,8 @@ export function StopButton({ busy, agentName = 'Claude', onStopped, onError }: {
 
   if (asking && !busy) {
     return (
-      <span className="stop-ask" role="group" aria-label="Stop illuminate?">
-        <span className="stop-ask-text">Stop illuminate? Your flows stay saved.</span>
+      <span className="stop-ask" role="group" aria-label="Stop Evoke?">
+        <span className="stop-ask-text">Stop Evoke? Your flows stay saved.</span>
         <button className="pill-btn stop-yes" autoFocus onClick={() => { setAsking(false); api.stop().then(onStopped, (e: Error) => onError(e.message)); }}>
           Stop
         </button>
@@ -36,7 +36,7 @@ export function StopButton({ busy, agentName = 'Claude', onStopped, onError }: {
       title={busy ? `${agentName} is still working` : 'Your flows stay saved.'}
       onClick={() => setAsking(true)}
     >
-      Stop illuminate
+      Stop Evoke
     </button>
   );
 }
@@ -44,10 +44,10 @@ export function StopButton({ busy, agentName = 'Claude', onStopped, onError }: {
 export function Stopped() {
   return (
     <main className="home">
-      <h1>illuminate has stopped</h1>
+      <h1>Evoke has stopped</h1>
       <p className="muted lede">You can close this tab.</p>
       <p className="muted lede">
-        Your flows are saved with the project. Open illuminate there again to carry on.
+        Your flows are saved with the project. Open Evoke there again to carry on.
       </p>
     </main>
   );

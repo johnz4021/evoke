@@ -9,11 +9,11 @@ import { startServer } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from '../test/booking';
 
 const empty = !!process.env.PREVIEW_EMPTY;
-const root = empty ? mkdtempSync(join(tmpdir(), 'illuminate-empty-')) : copyBooking(true);
+const root = empty ? mkdtempSync(join(tmpdir(), 'evoke-empty-')) : copyBooking(true);
 const cleanUp = () => removeBooking(root);
 const server = await startServer({ root, port: Number(process.env.PORT ?? 4319), agent: bookingAgent(root, { pause: 700 }), agentEdits: true, onStop: () => { cleanUp(); process.exit(0); } });
 const id = empty ? undefined : server.startFlow('Booking a class');
-console.log(`\nilluminate-ux preview (scripted Claude, no model calls) on ${empty ? 'an empty project' : 'a copy of a booking app'} in ${root}:\n\n  ${server.pageUrl(id)}\n`);
+console.log(`\nevoke-ux preview (scripted Claude, no model calls) on ${empty ? 'an empty project' : 'a copy of a booking app'} in ${root}:\n\n  ${server.pageUrl(id)}\n`);
 const stop = () => void server.close().then(() => { cleanUp(); process.exit(0); });
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);

@@ -105,6 +105,6 @@ export async function findQueueCommand(): Promise<string | null> {
 
 export async function queueRequest(command: string, thread: string, ticket: string): Promise<void> {
   await codex(command, ['queue', '--thread', thread, '--message',
-    `Illuminate has a request from its page. Call illuminate_next with ticket "${ticket}". Complete the request through illuminate_submit. The result belongs on the page.`],
+    `Evoke has a request from its page. Call evoke_next with ticket "${ticket}". Complete the request through evoke_submit. The result belongs on the page.`],
     15000);
 }

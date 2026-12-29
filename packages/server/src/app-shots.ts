@@ -1,4 +1,4 @@
-// The pictures of an app illuminate is running privately (app-run.ts): each screen in a browser profile of its own,
+// The pictures of an app Evoke is running privately (app-run.ts): each screen in a browser profile of its own,
 // with its sample replies in place of the network. A picture is kept only when the app ended up at the address it
 // should, shows the words that mark that screen, and reported no error: an app sends people elsewhere, or shows an
 // error page, without saying so, and a picture of the wrong screen is worse than none.
@@ -247,7 +247,7 @@ export function createShots(o: { app: WebApp; at: string; /** Opens the browser 
         await c.send('Fetch.enable', { patterns: [{ urlPattern: '*' }] }, tab);
         await c.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, tab);
         const storage = (screen.storage ?? []).map((s) => [s.name, s.value]);
-        await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `${QUIET_SOCKETS};if(location.origin===${JSON.stringify(app.origin)}&&!sessionStorage.getItem('__illuminate')){sessionStorage.setItem('__illuminate','1');for(const[k,v]of ${JSON.stringify(storage)}){localStorage.setItem(k,v);sessionStorage.setItem(k,v)}}` }, tab);
+        await c.send('Page.addScriptToEvaluateOnNewDocument', { source: `${QUIET_SOCKETS};if(location.origin===${JSON.stringify(app.origin)}&&!sessionStorage.getItem('__evoke')){sessionStorage.setItem('__evoke','1');for(const[k,v]of ${JSON.stringify(storage)}){localStorage.setItem(k,v);sessionStorage.setItem(k,v)}}` }, tab);
         for (const ck of screen.cookies ?? []) await c.send('Network.setCookie', { name: ck.name, value: ck.value, url: app.origin }, tab);
         const nav = await c.send('Page.navigate', { url: app.origin + screen.go }, tab);
         if (typeof nav.errorText === 'string' && nav.errorText) result.problems.push(`${screen.go} couldn't be opened (${nav.errorText})`);

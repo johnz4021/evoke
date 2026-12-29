@@ -1,4 +1,4 @@
-// Claude Code's permission prompts and questions, shown on the page while it works for illuminate, so a build doesn't sit waiting in a
+// Claude Code's permission prompts and questions, shown on the page while it works for Evoke, so a build doesn't sit waiting in a
 // terminal nobody is looking at. The plugin's hooks (plugin/hooks/claude-code.json) call these two tools on this session's own
 // MCP server; Claude never sees them (they aren't listed). No channel flag is needed.
 // - PermissionRequest runs as Claude Code asks, and its answer can allow or deny. The terminal's own prompt shows at the
@@ -17,8 +17,8 @@ import type { AtWork, Bridge } from '../bridge';
 import { plain, text, type Extra, type Text } from './common';
 import { questionsOf } from './during';
 
-export const PERMISSION_TOOL = 'illuminate_hook_permission';
-export const WAITING_TOOL = 'illuminate_hook_waiting';
+export const PERMISSION_TOOL = 'evoke_hook_permission';
+export const WAITING_TOOL = 'evoke_hook_waiting';
 export const isHookTool = (name: string): boolean => name === PERMISSION_TOOL || name === WAITING_TOOL;
 
 /** The longest text the page is asked to approve: anything longer is answered in the terminal, never cut short here. */
@@ -34,7 +34,7 @@ export const decide = (allow: boolean): Text => text(JSON.stringify({
     hookEventName: 'PermissionRequest',
     decision: allow ? { behavior: 'allow' } : {
       behavior: 'deny',
-      message: 'The person said no to this on the illuminate page. Don\'t do the same thing another way. Carry on with what you can do without it, and say in your reply what you left out because of it.',
+      message: 'The person said no to this on the Evoke page. Don\'t do the same thing another way. Carry on with what you can do without it, and say in your reply what you left out because of it.',
     },
   },
 }));
@@ -118,7 +118,7 @@ export function createPermissions(o: { bridge: Bridge; /** How long the page can
   return {
     /** A call from one of the plugin's hooks. */
     async call(name: string, args: Record<string, unknown>, extra: Extra): Promise<Text> {
-      // Only while Claude is on illuminate's work: the person's own prompts in the terminal are none of its business.
+      // Only while Claude is on Evoke's work: the person's own prompts in the terminal are none of its business.
       if (!o.bridge.working()) return NO_DECISION;
       const id = crypto.randomUUID();
       const by = byOf(args.session, args.agent);
@@ -167,7 +167,7 @@ export function createPermissions(o: { bridge: Bridge; /** How long the page can
     stepped(session: string, agent: string) {
       drop(open.filter((x) => x.by === byOf(session, agent)));
     },
-    /** Work was handed in, or illuminate closed: nothing is being asked any more. */
+    /** Work was handed in, or Evoke closed: nothing is being asked any more. */
     clear: (answer?: Text) => drop([...open], answer),
   };
 }

@@ -27,7 +27,7 @@ export const ScreenPlan = z.object({
   /** Where it ends up, when the app sends the person somewhere else. */
   lands: z.string().regex(/^\//, 'must start with /').max(600).optional(),
   steps: z.array(ScreenStep).max(12).optional(),
-  /** Words that are on this screen and not on the app's other screens: how illuminate knows it got the right one. */
+  /** Words that are on this screen and not on the app's other screens: how Evoke knows it got the right one. */
   shows: z.array(z.string().min(1).max(200)).min(1).max(4),
   /** Replies for this screen only; they win over the shared ones. */
   replies: z.array(SampleReply).max(40).optional(),

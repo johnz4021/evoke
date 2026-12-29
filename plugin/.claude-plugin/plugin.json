@@ -1,6 +1,6 @@
 {
-  "name": "illuminate",
-  "version": "0.1.0",
+  "name": "evoke",
+  "version": "0.2.0",
   "description": "Work on how your app looks and flows, with Claude Code beside you. It draws your app’s own screens from the code, in your browser; talk about them, point at things, compare versions, and watch the code and the screens change.",
   "author": {
     "name": "johnz4021"
@@ -17,11 +17,11 @@
   ],
   "hooks": "./hooks/claude-code.json",
   "mcpServers": {
-    "illuminate": {
+    "evoke": {
       "command": "npx",
       "args": [
         "-y",
-        "https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz",
+        "https://github.com/johnz4021/illuminate-ux/releases/download/v0.2.0/evoke-0.2.0.tgz",
         "channel",
         "--via",
         "plugin"

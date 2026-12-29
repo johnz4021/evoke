@@ -1,8 +1,8 @@
 // Running the person's web app privately, so its real screens can be pictured: a copy of it, in a folder of
-// illuminate's own, served by its own dev server (Next.js or Vite) on this machine only. Nothing is written to the
+// Evoke's own, served by its own dev server (Next.js or Vite) on this machine only. Nothing is written to the
 // project. The copy leaves out secrets (`.env` and the like), git history and local databases, and the app gets none of
 // the person's environment. What it asks for over the network is answered by `answer` (the sample replies) and nothing
-// else: a small file loaded before the app's server turns its requests over to illuminate and refuses every other
+// else: a small file loaded before the app's server turns its requests over to Evoke and refuses every other
 // connection, and on a Mac the system's own sandbox also keeps it from the network, the person's files, and writing
 // anywhere but its copy.
 //
@@ -14,7 +14,7 @@ import * as http from 'node:http';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { isSecretPath } from '@illuminate/core';
+import { isSecretPath } from '@evoke/core';
 import type { Asked, Reply } from './app-plan';
 
 export type WebApp = {
@@ -47,7 +47,7 @@ function upFrom(root: string, dir: string): string[] {
 }
 
 /**
- * The web app these files belong to, if illuminate can run it: Next.js or Vite, with its packages installed. The one
+ * The web app these files belong to, if Evoke can run it: Next.js or Vite, with its packages installed. The one
  * most of the files are in, when there are several.
  */
 export function findWebApp(rootGiven: string, files: readonly string[]): { ok: true; app: WebApp } | { ok: false; reason: string } {
@@ -75,12 +75,12 @@ export function findWebApp(rootGiven: string, files: readonly string[]): { ok: t
 }
 
 /** Never copied: git, build output, editors' and tools' folders. Secrets and databases are left out as well. */
-const SKIP = new Set(['.git', '.next', '.turbo', '.vercel', '.netlify', '.illuminate', '.codemap', '.cache', '.venv', 'venv', '__pycache__', 'coverage', '.DS_Store', '.claude', '.cursor', '.specstory']);
+const SKIP = new Set(['.git', '.next', '.turbo', '.vercel', '.netlify', '.evoke', '.illuminate', '.cache', '.venv', 'venv', '__pycache__', 'coverage', '.DS_Store', '.claude', '.cursor', '.specstory']);
 const DATABASE = /\.(db|sqlite3?|db-wal|db-shm|sqlite-wal|sqlite-shm)$/i;
 export const copied = (relPath: string): boolean => !SKIP.has(path.posix.basename(relPath)) && !DATABASE.test(relPath) && !isSecretPath(relPath);
 
-/** Where private copies live: illuminate's cache, never the project. */
-export const runsDir = () => path.join(process.env.ILLUMINATE_RUNS ?? path.join(os.homedir(), '.cache', 'illuminate', 'apps'));
+/** Where private copies live: Evoke's cache, never the project. */
+export const runsDir = () => path.join(process.env.EVOKE_RUNS ?? path.join(os.homedir(), '.cache', 'evoke', 'apps'));
 
 const run = (cmd: string, args: string[]) =>
   new Promise<boolean>((resolve) => {
@@ -210,16 +210,16 @@ export async function syncFiles(rootGiven: string, app: WebApp, at: string, file
 }
 
 /**
- * Loaded into the app's server before its own code. Its `fetch` asks illuminate instead of the network; a connection is
+ * Loaded into the app's server before its own code. Its `fetch` asks Evoke instead of the network; a connection is
  * refused if it leaves this machine, or goes to something that was already running on it (a database, another server):
  * only what the app itself starts (its own workers) can be reached. Plain JavaScript in a string, so the published
  * package needs no extra file.
  */
 const PRELOAD = `'use strict';
 const net = require('net'), dns = require('dns'), http = require('http');
-const ASK = process.env.ILLUMINATE_ASK, TAKEN = new Set(process.env.ILLUMINATE_TAKEN.split(','));
+const ASK = process.env.EVOKE_ASK, TAKEN = new Set(process.env.EVOKE_TAKEN.split(','));
 const local = /^(localhost|127\\.0\\.0\\.1|::1|0\\.0\\.0\\.0|::)$/;
-const refused = (what) => Object.assign(new Error('illuminate runs this app with no network: ' + what), { code: 'ECONNREFUSED' });
+const refused = (what) => Object.assign(new Error('Evoke runs this app with no network: ' + what), { code: 'ECONNREFUSED' });
 const lookup = dns.lookup;
 dns.lookup = function (host, ...a) {
   if (!host || local.test(host)) return lookup.call(dns, host, ...a);
@@ -235,8 +235,8 @@ net.Socket.prototype.connect = function (...a) {
   process.nextTick(() => this.destroy(refused((o.host || 'localhost') + ':' + port)));
   return this;
 };
-// Stops with illuminate, however illuminate went.
-const mine = Number(process.env.ILLUMINATE_PID);
+// Stops with Evoke, however Evoke went.
+const mine = Number(process.env.EVOKE_PID);
 setInterval(() => { try { process.kill(mine, 0); } catch { process.exit(); } }, 2000).unref();
 const ask = (body) => new Promise((resolve, reject) => {
   const req = http.request(ASK, { method: 'POST', agent: false }, (res) => { let s = ''; res.on('data', (d) => (s += d)); res.on('end', () => { try { resolve(JSON.parse(s)); } catch (e) { reject(e); } }); });
@@ -301,7 +301,7 @@ const freePort = () =>
 export type RunningApp = { origin: string; /** What the app's server printed, the end of it. */ log(): string; stop(): void };
 
 /** Names a made-up setting may not use: they change how the server itself runs, not what the app sees. */
-const RESERVED = /^(NODE_|npm_|LD_|DYLD_|ILLUMINATE_|PATH$|HOME$|TMPDIR$|SHELL$|__)/i;
+const RESERVED = /^(NODE_|npm_|LD_|DYLD_|EVOKE_|PATH$|HOME$|TMPDIR$|SHELL$|__)/i;
 
 /** Starts the app's dev server in its copy, and waits for it to take requests. */
 export async function startApp(o: {
@@ -346,7 +346,7 @@ export async function startApp(o: {
     ...Object.fromEntries((o.env ?? []).filter((e) => /^[A-Za-z][A-Za-z0-9_]*$/.test(e.name) && !RESERVED.test(e.name)).map((e) => [e.name, e.value])),
     PATH: [path.dirname(process.execPath), '/usr/bin', '/bin'].join(path.delimiter),
     HOME: own, TMPDIR: os.tmpdir(), NODE_ENV: 'development', NEXT_TELEMETRY_DISABLED: '1', BROWSER: 'none', NO_COLOR: '1',
-    ILLUMINATE_ASK: `http://127.0.0.1:${askPort}/${key}`, ILLUMINATE_TAKEN: taken.join(','), ILLUMINATE_PID: String(process.pid),
+    EVOKE_ASK: `http://127.0.0.1:${askPort}/${key}`, EVOKE_TAKEN: taken.join(','), EVOKE_PID: String(process.pid),
     NODE_OPTIONS: `--require ${JSON.stringify(preload)}`,
     ...(process.platform === 'win32' ? { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows' } : {}),
   };
@@ -369,7 +369,7 @@ export async function startApp(o: {
     if (process.platform === 'win32') spawn('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore' });
     else try { process.kill(-child.pid, 'SIGKILL'); } catch { /* already gone */ }
   };
-  // Never outlives illuminate.
+  // Never outlives Evoke.
   process.on('exit', stop);
   o.signal?.addEventListener('abort', stop, { once: true });
 

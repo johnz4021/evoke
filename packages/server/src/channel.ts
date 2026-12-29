@@ -1,9 +1,9 @@
-// illuminate as an MCP server a coding agent starts over stdio, so the person's own agent session does the reading and
+// Evoke as an MCP server a coding agent starts over stdio, so the person's own agent session does the reading and
 // writing (on their own sign-in) instead of a separate Agent SDK session with its own key.
 //
-// The local illuminate server runs inside this process with a bridge `Agent` (bridge.ts), and work reaches the agent
-// in tool results: `illuminate_ux` and `illuminate_submit` wait for the next request, so finding a flow and drawing its
-// screens runs within one turn. Only the person's browser can start work, and the page needs illuminate's token.
+// The local Evoke server runs inside this process with a bridge `Agent` (bridge.ts), and work reaches the agent
+// in tool results: `evoke_flow` and `evoke_submit` wait for the next request, so finding a flow and drawing its
+// screens runs within one turn. Only the person's browser can start work, and the page needs Evoke's token.
 //
 // This file is the plumbing both agents share. How work started on the page reaches the agent between turns, which
 // tools it has, and what it is told all differ between Claude Code and Codex, and live in `hosts/` (claude-code.ts,
@@ -20,7 +20,7 @@ import { CLAUDE_CODE_INSTRUCTIONS, CLAUDE_CODE_TOOLS, createClaudeCode } from '.
 import { CODEX_INSTRUCTIONS, CODEX_TOOLS, createCodex, type QueueClient } from './hosts/codex';
 import { text, type ChannelKit, type Extra, type HostAdapter, type Text, type ToolDef } from './hosts/common';
 import type { RealScreensOptions } from './real-screens';
-import { startServer, type IlluminateServer, type ServerEvent } from './server';
+import { startServer, type EvokeServer, type ServerEvent } from './server';
 
 export { requestText } from './hosts/common';
 export { partsOf } from './hosts/codex';
@@ -32,7 +32,7 @@ export type ChannelOptions = {
   open?: (url: string) => void;
   /** In Codex, how turns are queued in a paired chat (tests pass a stand-in; npm test never runs `codex`). */
   queue?: QueueClient;
-  /** How long `illuminate_ux` and `illuminate_submit` wait for what comes next before handing the turn back (default 90 s; 40 s in Codex). */
+  /** How long `evoke_flow` and `evoke_submit` wait for what comes next before handing the turn back (default 90 s; 40 s in Codex). */
   waitMs?: number;
   /** In Codex, the longest text one tool result carries before a request is split into parts (default 28,000 characters). */
   partChars?: number;
@@ -40,13 +40,13 @@ export type ChannelOptions = {
   screenTools?: RealScreensOptions['tools'];
   /** How often a waiting call sends progress (default 30 s). */
   heartbeatMs?: number;
-  /** How long one `illuminate_listen` call waits before returning so Claude can start another (default 25 min). */
+  /** How long one `evoke_listen` call waits before returning so Claude can start another (default 25 min). */
   listenMs?: number;
-  /** How many quiet listening calls in a row before illuminate stops listening (default 5, about two hours). */
+  /** How many quiet listening calls in a row before Evoke stops listening (default 5, about two hours). */
   quietListens?: number;
-  /** How long after the last illuminate tab closes the page's server stops (default 5 s, enough for a reload). */
+  /** How long after the last Evoke tab closes the page's server stops (default 5 s, enough for a reload). */
   afterLastTabMs?: number;
-  /** Where the agents' hooks look for a session's illuminate (tests; default ~/.cache/illuminate/work). */
+  /** Where the agents' hooks look for a session's Evoke (tests; default ~/.cache/evoke/work). */
   workDir?: string;
   /** How long the page waits for the agent to hear Stop (default 20 s). */
   haltMs?: number;
@@ -65,15 +65,15 @@ export type ChannelOptions = {
 };
 
 /** The released version this is, set by the release build; undefined when running from a checkout. */
-declare const __ILLUMINATE_VERSION__: string | undefined;
-const VERSION = typeof __ILLUMINATE_VERSION__ === 'string' ? __ILLUMINATE_VERSION__ : undefined;
+declare const __EVOKE_VERSION__: string | undefined;
+const VERSION = typeof __EVOKE_VERSION__ === 'string' ? __EVOKE_VERSION__ : undefined;
 
-// One text for every client: the instructions are sent before illuminate knows which agent connected, so each agent's
+// One text for every client: the instructions are sent before Evoke knows which agent connected, so each agent's
 // part is headed (and the tool results, which do know, say the rest).
 export const CHANNEL_INSTRUCTIONS = [
-  'illuminate is where the person works on the design of their app: a page in their browser with the app\'s screens, in the order people go through them, and a conversation with you beside them.',
-  '- When the person wants to see or work on how the app looks or flows (its screens, its UX, a redesign), to design something it doesn\'t have yet, or an app that doesn\'t exist yet, call illuminate_ux with what they said. What they say on the page comes to you as requests, with what they pointed at; you can answer, draw versions of a screen or of the flow for them to look at (illuminate_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
-  '- Each request says what to do and the JSON to return. Do it, then call illuminate_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call illuminate_fail.',
+  'Evoke is where the person works on the design of their app: a page in their browser with the app\'s screens, in the order people go through them, and a conversation with you beside them.',
+  '- When the person wants to see or work on how the app looks or flows (its screens, its UX, a redesign), to design something it doesn\'t have yet, or an app that doesn\'t exist yet, call evoke_flow with what they said. What they say on the page comes to you as requests, with what they pointed at; you can answer, draw versions of a screen or of the flow for them to look at (evoke_draw), or change the code, whatever fits. The page shows the result, so don\'t start the app to look at it.',
+  '- Each request says what to do and the JSON to return. Do it, then call evoke_submit with the request_id and your output. If the result holds another request, do that one too. If you can\'t finish one, call evoke_fail.',
   '- Never read secret files (.env, keys).',
   '- What you hand in is shown on the page. In the chat or terminal, say at most a sentence or two.',
   ...CLAUDE_CODE_INSTRUCTIONS,
@@ -93,7 +93,7 @@ const PORT = 4317;
 export function createChannel(o: ChannelOptions) {
   const open = o.open ?? openBrowser;
   const heartbeatMs = o.heartbeatMs ?? 30_000;
-  const servers = new Map<string, Promise<IlluminateServer>>();
+  const servers = new Map<string, Promise<EvokeServer>>();
   /** Listeners for "something finished", so a waiting tool call can say so. `shown`: the page shows it all, so there is nothing to tell. */
   const finished = new Set<(message: string, shown?: boolean) => void>();
   /** Flows whose screens are being drawn, and the question of those just made, which are announced once that's done. */
@@ -103,7 +103,7 @@ export function createChannel(o: ChannelOptions) {
   const sayingMore = new Set<string>();
 
   const mcp = new Server(
-    { name: 'illuminate', version: VERSION ?? '0.0.0-dev' },
+    { name: 'evoke', version: VERSION ?? '0.0.0-dev' },
     { capabilities: { experimental: { 'claude/channel': {} }, tools: {} }, instructions: CHANNEL_INSTRUCTIONS },
   );
 
@@ -127,7 +127,7 @@ export function createChannel(o: ChannelOptions) {
     return fs.realpathSync(dir);
   };
 
-  const serverFor = (root: string): Promise<IlluminateServer> => {
+  const serverFor = (root: string): Promise<EvokeServer> => {
     let s = servers.get(root);
     if (!s) {
       s = startServer({
@@ -139,7 +139,7 @@ export function createChannel(o: ChannelOptions) {
         agentEdits: true,
         page: host().settings().page,
         // Stop, or closing the last tab, stops the page's server. The MCP server itself stays connected, so the next
-        // illuminate tool call starts a new page server.
+        // Evoke tool call starts a new page server.
         autoStop: { afterLastTabMs: o.afterLastTabMs ?? 5_000 },
         onStop: () => {
           servers.delete(root);
@@ -184,13 +184,13 @@ export function createChannel(o: ChannelOptions) {
     }
     if (e.more) return void (e.picturing && sayingMore.add(e.mapId));
     if (e.picturing) return void awaitingScreens.set(e.mapId, e.question);
-    const message = e.status === 'failed' ? [`illuminate couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n') : await ready(e.mapId, e.question);
+    const message = e.status === 'failed' ? [`Evoke couldn't finish "${e.question}": ${e.error ?? 'unknown error'}`, h.followUp].filter(Boolean).join('\n') : await ready(e.mapId, e.question);
     for (const f of [...finished]) f(message);
   }
 
   /**
    * Progress notifications while a call waits. Claude Code's docs say they count as activity, but a backgrounded call
-   * was still dropped after 30 quiet minutes, so `illuminate_listen` also returns on its own (hosts/claude-code.ts).
+   * was still dropped after 30 quiet minutes, so `evoke_listen` also returns on its own (hosts/claude-code.ts).
    * Only possible when the call came with a progress token. Returns the function that stops them.
    */
   let beats = 0; // progress may only go up, also when one call waits twice
@@ -269,7 +269,7 @@ export function createChannel(o: ChannelOptions) {
       const own = await h.call(req.params.name, args, extra);
       if (own) return own;
       switch (req.params.name) {
-        case 'illuminate_ux': {
+        case 'evoke_flow': {
           const what = String(args.what ?? '').trim();
           const server = await serverFor(rootOf(args.repo));
           const flows = server.flows();
@@ -300,24 +300,24 @@ export function createChannel(o: ChannelOptions) {
             ],
           };
         }
-        case 'illuminate_next': {
+        case 'evoke_next': {
           const r = bridge.next();
           return r ? text(h.deliver(r, extra)) : await h.idle(extra);
         }
-        case 'illuminate_submit': {
+        case 'evoke_submit': {
           const id = String(args.request_id ?? '');
           // What follows (a repair round, the check's result) only happens once this handler yields to the event loop,
           // so listening right after submitting misses nothing.
           const r = bridge.submit(id, args.output);
           if (r.ok) return await whatNext(extra, true);
-          return text(`That output for ${id} can't be used yet. Fix these and call illuminate_submit again:\n${r.problems.map((p) => `- ${p}`).join('\n')}`, true);
+          return text(`That output for ${id} can't be used yet. Fix these and call evoke_submit again:\n${r.problems.map((p) => `- ${p}`).join('\n')}`, true);
         }
-        case 'illuminate_fail': {
+        case 'evoke_fail': {
           const id = String(args.request_id ?? '');
           const ok = bridge.fail(id, String(args.reason ?? 'no reason given'));
           return text(ok ? 'Told the person on the page.' : 'No such request is waiting.');
         }
-        case 'illuminate_draw': {
+        case 'evoke_draw': {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
           if (!at?.draw) return text(at ? 'This request has no canvas to draw on. Return what it asks for.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
           const { problems, shown } = at.draw(args.versions);
@@ -344,7 +344,7 @@ export function createChannel(o: ChannelOptions) {
   };
 }
 
-/** `illume channel`: serve the channel over stdio until the agent closes it. stdout belongs to MCP, so logs go to stderr. */
+/** `evoke channel`: serve the channel over stdio until the agent closes it. stdout belongs to MCP, so logs go to stderr. */
 export async function runChannel(o: Omit<ChannelOptions, 'root'> & { root?: string }) {
   console.log = console.error;
   console.info = console.error;

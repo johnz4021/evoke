@@ -2,7 +2,7 @@
 // themselves. It stays until they have done that once, or closed it, and then never comes back in this browser.
 import { useEffect, useState } from 'react';
 
-const KEY = 'illuminate-ux-tips';
+const KEY = 'evoke-tips';
 // localStorage can be missing or refuse (private mode): then it is there again on a later visit.
 const seen = (): boolean => {
   try { return localStorage.getItem(KEY) === 'done'; } catch { return false; }

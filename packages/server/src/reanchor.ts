@@ -2,7 +2,7 @@
 // citation no longer matches. Nothing about the flow changed, so no model is asked: each citation that no longer checks
 // out is moved to the line that now stands where the old one stood, found by comparing the file before and after. The
 // checker then decides as always; what still doesn't check out is the agent's to redraw (ux.ts).
-import type { CodeMap, MapEdge, MapNode } from '@illuminate/core';
+import type { CodeMap, MapEdge, MapNode } from '@evoke/core';
 
 type Cited = MapNode['evidence'][number];
 const flat = (s: string) => s.replace(/\s+/g, ' ').trim();

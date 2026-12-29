@@ -60,7 +60,7 @@ describe('Codex\'s permission prompts on the page', () => {
   async function start(o: { askWaitMs?: number; pageHiddenMs?: number } = {}) {
     const opened: string[] = [];
     const root = copyCareApp();
-    const channel = createChannel({ root, workDir: join(root, '.illuminate', 'work'), port: 0, open: (u) => opened.push(u), waitMs: 3000, pageGoneMs: 150, afterLastTabMs: 60_000, queue: { findCommand: async () => null, send: async () => {} }, ...o });
+    const channel = createChannel({ root, workDir: join(root, '.evoke', 'work'), port: 0, open: (u) => opened.push(u), waitMs: 3000, pageGoneMs: 150, afterLastTabMs: 60_000, queue: { findCommand: async () => null, send: async () => {} }, ...o });
     const client = new Client({ name: 'codex-mcp-client', version: '0.173.0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([channel.mcp.connect(b), client.connect(a)]);
@@ -70,11 +70,11 @@ describe('Codex\'s permission prompts on the page', () => {
         .then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
     const hook = (input: unknown = { command: 'npm test' }, from: { thread?: string; turn?: string; signal?: AbortSignal; tool?: string } = {}) =>
       tool(PERMISSION_TOOL, { tool: from.tool ?? 'Bash', input, cwd: '/repo', session: from.thread ?? CHAT, turn: from.turn ?? 't-1' }, from);
-    const request = requestIn(await tool('illuminate_ux', { what: 'looking after a patient' }));
+    const request = requestIn(await tool('evoke_flow', { what: 'looking after a patient' }));
     const page = new URL(opened[0]!);
     const t = page.searchParams.get('t')!;
     const mapId = page.pathname.split('/').pop()!;
-    const headers = { 'x-illuminate-token': t, 'content-type': 'application/json' };
+    const headers = { 'x-evoke-token': t, 'content-type': 'application/json' };
     const job = async () => ((await (await fetch(`${page.origin}/api/maps/${mapId}`, { headers })).json()) as { job: { asking?: Asking[]; progress: string[] } | null }).job;
     const asking = async () => (await job())?.asking ?? [];
     const asked = () => waitFor(async () => (await asking())[0]);
@@ -156,8 +156,8 @@ describe('Codex\'s permission prompts on the page', () => {
     expect(await s.hook(undefined, { thread: '01a262fd-ed09-7f31-9020-c5dd32b90b79' })).toBe('{}');
     expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
     expect((await s.job())!.progress.join()).not.toContain('its own window');
-    // Carried on with illuminate in that turn: now it is on this flow's work.
-    await s.tool('illuminate_next', {}, { turn: 't-2' });
+    // Carried on with Evoke in that turn: now it is on this flow's work.
+    await s.tool('evoke_next', {}, { turn: 't-2' });
     const call = s.hook(undefined, { turn: 't-2' });
     await s.answer((await s.asked()).id, true);
     expect(await call).toContain('allow');
@@ -167,9 +167,9 @@ describe('Codex\'s permission prompts on the page', () => {
     const s = await start();
     await s.openPage();
     expect((await s.ask('the lists')).ok).toBe(true);
-    await waitFor(async () => /illuminate request r2/.test(await s.tool('illuminate_next')));
+    await waitFor(async () => /Evoke request r2/.test(await s.tool('evoke_next')));
     expect(await s.hook()).toBe('{}');
-    await s.tool('illuminate_fail', { request_id: 'r2', reason: 'not now' });
+    await s.tool('evoke_fail', { request_id: 'r2', reason: 'not now' });
     const call = s.hook();
     await s.answer((await s.asked()).id, true);
     expect(await call).toContain('allow');
@@ -178,23 +178,23 @@ describe('Codex\'s permission prompts on the page', () => {
   it('only moves to a later turn when the request is handed over again, and never to another chat', async () => {
     const s = await start();
     await s.openPage();
-    await s.tool('illuminate_more', { request_id: 'r99' }, { turn: 't-2' });
-    await s.tool('illuminate_ux', {}, { turn: 't-2' });
+    await s.tool('evoke_more', { request_id: 'r99' }, { turn: 't-2' });
+    await s.tool('evoke_flow', {}, { turn: 't-2' });
     expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
     const other = { thread: '01a262fd-ed09-7f31-9020-c5dd32b90b79', turn: 't-9' };
-    expect(await s.tool('illuminate_next', {}, other)).toContain(`illuminate request ${s.request}`);
+    expect(await s.tool('evoke_next', {}, other)).toContain(`Evoke request ${s.request}`);
     expect(await s.hook(undefined, other)).toBe('{}');
   });
 
   it('stays out of it when Codex reviews its own prompts (auto review)', async () => {
     const s = await start();
     await s.openPage();
-    await s.tool('illuminate_next', {}, { turn: 't-2', auto: true });
+    await s.tool('evoke_next', {}, { turn: 't-2', auto: true });
     expect(await s.hook(undefined, { turn: 't-2' })).toBe('{}');
     expect(await s.asking()).toEqual([]);
     expect((await s.job())!.progress.join()).not.toContain('own window');
     // Turned off again: the next turn's prompts are the person's.
-    await s.tool('illuminate_next', {}, { turn: 't-3' });
+    await s.tool('evoke_next', {}, { turn: 't-3' });
     const call = s.hook(undefined, { turn: 't-3' });
     await s.answer((await s.asked()).id, true);
     expect(await call).toContain('allow');
@@ -233,14 +233,14 @@ describe('Codex\'s permission prompts on the page', () => {
     await waitFor(async () => !(await s.asking()).length);
     const call = s.hook();
     await s.asked();
-    await s.tool('illuminate_fail', { request_id: s.request, reason: 'stopping here' });
+    await s.tool('evoke_fail', { request_id: s.request, reason: 'stopping here' });
     expect(await call).toBe('{}');
     expect(await s.hook()).toBe('{}');
   });
 });
 
 describe('the Codex plugin\'s hook', () => {
-  it('calls the tool illuminate answers, and Codex waits for it longer than the page does', () => {
+  it('calls the tool Evoke answers, and Codex waits for it longer than the page does', () => {
     const read = (f: string) => JSON.parse(readFileSync(join(plugin, f), 'utf8'));
     const manifest = read('.codex-plugin/plugin.json');
     const servers = read(manifest.mcpServers).mcpServers;

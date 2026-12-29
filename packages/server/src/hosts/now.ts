@@ -6,9 +6,9 @@
 import type { Now, Running } from '../agent';
 import type { Step } from './steps';
 
-/** Tool calls that aren't work to show: illuminate's own (they wait on purpose), and questions the page already shows. */
-const NOT_WORK = /illuminate|^AskUserQuestion$|^request_user_input$/;
-/** A link to one of illuminate's pages. */
+/** Tool calls that aren't work to show: Evoke's own (they wait on purpose), and questions the page already shows. */
+const NOT_WORK = /(?:^|_)evoke_|^AskUserQuestion$|^request_user_input$/;
+/** A link to one of Evoke's pages. */
 const OWN_ADDRESS = /http:\/\/127\.0\.0\.1:\d+\/\S*\?t=/;
 /** Tools that start a helper; the helper itself is followed by its own start and stop. */
 const HELPER = /^(Agent|Task|spawn_agent)$/;
@@ -45,7 +45,7 @@ function tracker() {
     forgetWords: (was: string) => { words = ''; stale = was; },
     now: (): Now => ({ ...(words ? { words } : {}), running: [...running.values(), ...helpers.values(), ...left] }),
     step(s: Step, at: number) {
-      // Its latest words as of this step: none when that line was about illuminate, or was there before the work came.
+      // Its latest words as of this step: none when that line was about Evoke, or was there before the work came.
       // Nor when it hands over the page's address: whoever reads this is on that page.
       if (!s.agent) words = s.words === stale || OWN_ADDRESS.test(s.words) ? '' : s.words;
       switch (s.event) {

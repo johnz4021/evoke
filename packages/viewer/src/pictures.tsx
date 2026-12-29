@@ -53,5 +53,5 @@ export function RealScreenLink() {
   const ask = useContext(RealScreensContext);
   const [said, setSaid] = useState<string | null>(null);
   if (!ask) return null;
-  return <> · <button className="linklike" title="illuminate runs a private copy of the app with made-up data and takes pictures of its screens" onClick={() => void ask().then(() => setSaid(null), (e: Error) => setSaid(e.message))}>Run the app for its real screens</button>{said && <span className="warn"> {said}</span>}</>;
+  return <> · <button className="linklike" title="Evoke runs a private copy of the app with made-up data and takes pictures of its screens" onClick={() => void ask().then(() => setSaid(null), (e: Error) => setSaid(e.message))}>Run the app for its real screens</button>{said && <span className="warn"> {said}</span>}</>;
 }

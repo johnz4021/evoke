@@ -1,5 +1,5 @@
 {
-  "name": "@illuminate/facts",
+  "name": "@evoke/facts",
   "private": true,
   "type": "module",
   "main": "src/index.ts",

@@ -1,4 +1,4 @@
-// Undo for what the agent changed. The agent edits files itself and doesn't say which, so before it starts illuminate
+// Undo for what the agent changed. The agent edits files itself and doesn't say which, so before it starts Evoke
 // remembers how the project stood: the commit, and the contents of the files that already differed from it (git has
 // the rest). Afterwards, of the files written, it keeps what each held before. Taking back puts exactly those files
 // back, and refuses if any of them was changed again since: that would lose the later work. Kept in memory only, and
@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isSecretPath } from '@illuminate/core';
+import { isSecretPath } from '@evoke/core';
 import { folderState, headCommit, treeState, writtenBetween, type TreeState } from './git';
 
 const MAX = 5_000_000;

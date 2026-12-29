@@ -36,7 +36,7 @@ export function variant(edit: (m: any) => void): CodeMap {
 
 const copies: string[] = [];
 export function copyApp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'illuminate-care-'));
+  const dir = mkdtempSync(join(tmpdir(), 'evoke-care-'));
   copies.push(dir);
   cpSync(APP, dir, { recursive: true });
   return dir;

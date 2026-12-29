@@ -5,21 +5,21 @@ import type { ServerNotification } from '@modelcontextprotocol/sdk/types.js';
 import type { AskReply } from '../agent';
 import type { Bridge, BridgeRequest } from '../bridge';
 import type { AgentHost } from '../host';
-import type { IlluminateServer } from '../server';
+import type { EvokeServer } from '../server';
 
 /**
  * Tool annotations. Codex asks the person before each MCP tool call unless a tool says it only reads, or that it
- * neither destroys anything nor reaches outside this machine (openai/codex `mcp_tool_call.rs`). illuminate's tools
- * write only under `.illuminate/` and talk only to this machine, so they say so; `readOnlyHint` only where it's true.
+ * neither destroys anything nor reaches outside this machine (openai/codex `mcp_tool_call.rs`). Evoke's tools
+ * write only under `.evoke/` and talk only to this machine, so they say so; `readOnlyHint` only where it's true.
  */
 export const local = (title: string, readOnly = false) => ({ title, readOnlyHint: readOnly, destructiveHint: false, idempotentHint: false, openWorldHint: false });
 
 export type ToolDef = { name: string; description: string; inputSchema: Record<string, unknown>; annotations: ReturnType<typeof local> };
 
-/** The tools every agent gets. Each host adds its own after `illuminate_fail` (`withHostTools`). */
+/** The tools every agent gets. Each host adds its own after `evoke_fail` (`withHostTools`). */
 export const SHARED_TOOLS: ToolDef[] = [
   {
-    name: 'illuminate_ux',
+    name: 'evoke_flow',
     description: 'Open a page for working on the design of this app: its screens, drawn from its code whatever it is written in (nothing has to run), in the order people go through them. The person talks with you there about what they see, points at things on a screen, and drags, adds or takes out screens; the screens update as you change the code. Something the app doesn\'t have yet, or an app that doesn\'t exist yet, starts there too, on an empty canvas you draw on. Returns the first piece of work for you to do.',
     annotations: local('Work on the design'),
     inputSchema: {
@@ -33,14 +33,14 @@ export const SHARED_TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'illuminate_next',
-    description: 'Get the next piece of work illuminate has for you (after an illuminate channel message).',
+    name: 'evoke_next',
+    description: 'Get the next piece of work Evoke has for you (after an Evoke channel message).',
     annotations: local('Get the next request', true),
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'illuminate_submit',
-    description: 'Hand in your output for an illuminate request. It is checked; if it can\'t be read you get the problems back to fix. Returns the next piece of work, if there is one.',
+    name: 'evoke_submit',
+    description: 'Hand in your output for an Evoke request. It is checked; if it can\'t be read you get the problems back to fix. Returns the next piece of work, if there is one.',
     annotations: local('Hand in a request'),
     inputSchema: {
       type: 'object',
@@ -52,8 +52,8 @@ export const SHARED_TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'illuminate_fail',
-    description: 'Give up on an illuminate request, saying why in plain words. The person sees it on the page.',
+    name: 'evoke_fail',
+    description: 'Give up on an Evoke request, saying why in plain words. The person sees it on the page.',
     annotations: local('Give up on a request'),
     inputSchema: {
       type: 'object',
@@ -62,7 +62,7 @@ export const SHARED_TOOLS: ToolDef[] = [
     },
   },
   {
-    name: 'illuminate_draw',
+    name: 'evoke_draw',
     description: 'For a request from the page: show the person a screen, or the whole flow, as it could be, on the canvas, right away, while you go on working on that request. Draw one, or several to flip between. Nothing in the code changes.',
     annotations: local('Draw on the canvas'),
     inputSchema: {
@@ -76,21 +76,21 @@ export const SHARED_TOOLS: ToolDef[] = [
   },
 ];
 
-/** The shared tools as a host shows them (`adjust`), with its own tools after `illuminate_fail`. */
+/** The shared tools as a host shows them (`adjust`), with its own tools after `evoke_fail`. */
 export function withHostTools(own: ToolDef[], adjust: (t: ToolDef) => ToolDef = (t) => t): ToolDef[] {
   const shared = SHARED_TOOLS.map(adjust);
-  const at = shared.findIndex((t) => t.name === 'illuminate_fail') + 1;
+  const at = shared.findIndex((t) => t.name === 'evoke_fail') + 1;
   return [...shared.slice(0, at), ...own, ...shared.slice(at)];
 }
 
 /** A request as the agent reads it: what it's for, how to answer, the prompt, and the output schema. */
 export function requestText(r: BridgeRequest): string {
   return [
-    `## illuminate request ${r.id}: ${r.label}`,
+    `## Evoke request ${r.id}: ${r.label}`,
     '',
-    `When you're done, call illuminate_submit with request_id "${r.id}" and \`output\`: a JSON object matching the schema at the end.`,
+    `When you're done, call evoke_submit with request_id "${r.id}" and \`output\`: a JSON object matching the schema at the end.`,
     r.tools.length ? '' : 'Answer from what is in this request alone. Don\'t read the code for this one.',
-    r.continues ? 'This follows on from your earlier work for illuminate in this conversation.' : '',
+    r.continues ? 'This follows on from your earlier work for Evoke in this conversation.' : '',
     '',
     '---',
     r.prompt,
@@ -101,10 +101,10 @@ export function requestText(r: BridgeRequest): string {
   ].filter((line, i, all) => line !== '' || all[i - 1] !== '').join('\n');
 }
 
-/** What the agent is told after illuminate opened a page in the browser. */
+/** What the agent is told after Evoke opened a page in the browser. */
 export const browserLink = (url: string) => `Opened in your browser. If the tab didn't appear, use this link: ${url}`;
 
-/** The MCP request's extra information, as much of it as illuminate uses. */
+/** The MCP request's extra information, as much of it as Evoke uses. */
 export type Extra = {
   signal: AbortSignal;
   _meta?: { progressToken?: string | number; [key: string]: unknown };
@@ -121,7 +121,7 @@ export const plain = (s: string): string =>
 export type ChannelKit = {
   bridge: Bridge;
   /** Page servers started, by repo (some may still be starting, or have failed to). */
-  servers: ReadonlyMap<string, Promise<IlluminateServer>>;
+  servers: ReadonlyMap<string, Promise<EvokeServer>>;
   /** Waits for the next request, or what finished, or hands the turn back after a while. */
   whatNext(extra: Extra): Promise<Text>;
   /** Progress notifications while a call waits; returns the function that stops them. */
@@ -159,7 +159,7 @@ export type HostAdapter = {
   end?(): void;
   /** Every page server has stopped (Stop, or the last tab closed). */
   closed(): void;
-  /** `illuminate_next` with no request waiting. */
+  /** `evoke_next` with no request waiting. */
   idle(extra: Extra): Promise<Text>;
   /**
    * What was handed in is done and on the page: waits, in that same call, for what the person says next. Only for an agent
@@ -170,6 +170,6 @@ export type HostAdapter = {
   stillWorking: string;
   /** Said after a flow is ready, or after a job failed, so the agent picks up what comes next. */
   followUp: string;
-  /** What `illuminate_ux` says about the page it opened. */
+  /** What `evoke_flow` says about the page it opened. */
   opening(url: string): string;
 };

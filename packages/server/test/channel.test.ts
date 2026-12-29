@@ -1,4 +1,4 @@
-// illuminate as a Claude Code channel, driven the way Claude Code drives it: an MCP client calls the tools, and the
+// Evoke as a Claude Code channel, driven the way Claude Code drives it: an MCP client calls the tools, and the
 // test plays Claude by submitting output. No model is called.
 import { once } from 'node:events';
 import WebSocket from 'ws';
@@ -136,14 +136,14 @@ describe('the channel', () => {
 
   it('tells Claude Code it is a channel with tools, and how to use them', async () => {
     expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
-    expect(client.getInstructions()).toContain('illuminate_submit');
+    expect(client.getInstructions()).toContain('evoke_submit');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_listen', 'illuminate_draw']);
+    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_listen', 'evoke_draw']);
   });
 
   let pageUrl = '';
-  it('makes a flow in one turn: the first request comes back from illuminate_ux, each next one from illuminate_submit', async () => {
-    const first = await call('illuminate_ux', { what: 'looking after a patient' });
+  it('makes a flow in one turn: the first request comes back from evoke_flow, each next one from evoke_submit', async () => {
+    const first = await call('evoke_flow', { what: 'looking after a patient' });
     expect(first.isError).toBe(false);
     expect(opened).toHaveLength(1);
     pageUrl = opened[0]!;
@@ -153,22 +153,22 @@ describe('the channel', () => {
     expect(first.text).toContain('## Output schema');
     const id = requestIn(first.text);
 
-    const wrong = await call('illuminate_submit', { request_id: id, output: { title: 'x' } });
+    const wrong = await call('evoke_submit', { request_id: id, output: { title: 'x' } });
     expect(wrong.isError).toBe(true);
     expect(wrong.text).toContain('Fix these');
 
     // The flow is on the page now; its screens are drawn next, in the same turn.
-    const screens = await call('illuminate_submit', { request_id: id, output: CARE_FLOW });
+    const screens = await call('evoke_submit', { request_id: id, output: CARE_FLOW });
     expect(screens.text).toContain('- `patient` "Patient page"');
-    const done = await call('illuminate_submit', { request_id: requestIn(screens.text), output: drawn(screens.text) });
+    const done = await call('evoke_submit', { request_id: requestIn(screens.text), output: drawn(screens.text) });
     expect(done.text).toContain('The flow for "looking after a patient" is ready');
     expect(done.text).toContain(pageUrl.split('?')[0]);
     expect(done.text).toContain('Its screens are there.');
-    expect(done.text).toContain('call illuminate_listen');
+    expect(done.text).toContain('call evoke_listen');
     expect(pushed).toEqual([]);
   });
 
-  const headers = () => ({ 'x-illuminate-token': new URL(pageUrl).searchParams.get('t')!, 'content-type': 'application/json' });
+  const headers = () => ({ 'x-evoke-token': new URL(pageUrl).searchParams.get('t')!, 'content-type': 'application/json' });
   const api = () => pageUrl.split('?')[0]!.replace('/ux/', '/api/maps/');
   const edits = async () => ((await (await fetch(api(), { headers: headers() })).json()) as { ux: { edits: { said: string; status: string; reply: string }[] } }).ux.edits;
   const answered = async () => (await edits()).filter((e) => e.status === 'done').length;
@@ -177,7 +177,7 @@ describe('the channel', () => {
   const handIn = async (req: string, concept: string) => {
     const ac = new AbortController();
     const before = await answered();
-    const over = expect(client.callTool({ name: 'illuminate_submit', arguments: { request_id: requestIn(req), output: { concept } } }, undefined, { signal: ac.signal })).rejects.toThrow();
+    const over = expect(client.callTool({ name: 'evoke_submit', arguments: { request_id: requestIn(req), output: { concept } } }, undefined, { signal: ac.signal })).rejects.toThrow();
     await waitFor(async () => (await answered()) === before + 1);
     await new Promise((r) => setTimeout(r, 50));
     ac.abort();
@@ -186,7 +186,7 @@ describe('the channel', () => {
 
   it('hands what is said on the page to the listening call, keeping it alive meanwhile, and the reply goes back', async () => {
     const progress: number[] = [];
-    const listening = client.callTool({ name: 'illuminate_listen', arguments: {} }, undefined, {
+    const listening = client.callTool({ name: 'evoke_listen', arguments: {} }, undefined, {
       onprogress: (p) => progress.push(p.progress),
       timeout: 10_000,
     }) as Promise<{ content: { text: string }[] }>;
@@ -199,7 +199,7 @@ describe('the channel', () => {
 
     // Handed in, that call stays open, and brings what they say next: no other call just to listen.
     let back = false;
-    const submitted = call('illuminate_submit', { request_id: requestIn(req), output: { concept: 'On the patient page.' } }).finally(() => { back = true; });
+    const submitted = call('evoke_submit', { request_id: requestIn(req), output: { concept: 'On the patient page.' } }).finally(() => { back = true; });
     await waitFor(async () => (await answered()) === 1);
     await new Promise((r) => setTimeout(r, 300));
     expect(back).toBe(false);
@@ -209,8 +209,8 @@ describe('the channel', () => {
     expect(next.text).toContain('stays open for what they say next');
     expect(pushed).toEqual([]);
     // What can't be used comes back at once, to be put right.
-    expect(await call('illuminate_submit', { request_id: requestIn(next.text), output: 'not json' })).toMatchObject({ isError: true });
-    await call('illuminate_fail', { request_id: requestIn(next.text), reason: 'enough' });
+    expect(await call('evoke_submit', { request_id: requestIn(next.text), output: 'not json' })).toMatchObject({ isError: true });
+    await call('evoke_fail', { request_id: requestIn(next.text), reason: 'enough' });
     expect(await waitFor(async () => { const e = await edits(); return e[1]?.status === 'failed' ? e : null; })).toMatchObject([{ reply: 'On the patient page.' }, { reply: 'Claude Code couldn\'t finish this: enough' }]);
   });
 
@@ -219,35 +219,35 @@ describe('the channel', () => {
     const quietClient = new Client({ name: 'claude-code-stand-in', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([quietChannel.mcp.connect(b), quietClient.connect(a)]);
-    const listen = async () => ((await quietClient.callTool({ name: 'illuminate_listen', arguments: {} })) as { content: { text: string }[] }).content[0]!.text;
+    const listen = async () => ((await quietClient.callTool({ name: 'evoke_listen', arguments: {} })) as { content: { text: string }[] }).content[0]!.text;
     try {
-      await quietClient.callTool({ name: 'illuminate_ux', arguments: {} });
-      expect(await listen()).toContain('Nothing was said on the page yet. Call illuminate_listen again');
-      expect(await listen()).toContain('Call illuminate_listen again');
+      await quietClient.callTool({ name: 'evoke_flow', arguments: {} });
+      expect(await listen()).toContain('Nothing was said on the page yet. Call evoke_listen again');
+      expect(await listen()).toContain('Call evoke_listen again');
       expect(await listen()).toContain('stopped listening');
       // Asked to listen again after that, it listens afresh.
-      expect(await listen()).toContain('Call illuminate_listen again');
+      expect(await listen()).toContain('Call evoke_listen again');
     } finally {
       await quietClient.close();
       await quietChannel.close();
     }
   });
 
-  it('ends listening when the person stops illuminate, and doesn\'t listen while it is closed', async () => {
+  it('ends listening when the person stops Evoke, and doesn\'t listen while it is closed', async () => {
     const own = createChannel({ root, port: 0, open: () => {} });
     const c = new Client({ name: 'claude-code-stand-in', version: '0' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([own.mcp.connect(b), c.connect(a)]);
     const textOf = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
     try {
-      expect(textOf(await c.callTool({ name: 'illuminate_listen', arguments: {} }))).toContain('closed illuminate');
-      const opened = new URL(/(http:\S+)/.exec(textOf(await c.callTool({ name: 'illuminate_ux', arguments: {} })))![1]!);
-      const listening = c.callTool({ name: 'illuminate_listen', arguments: {} });
+      expect(textOf(await c.callTool({ name: 'evoke_listen', arguments: {} }))).toContain('closed Evoke');
+      const opened = new URL(/(http:\S+)/.exec(textOf(await c.callTool({ name: 'evoke_flow', arguments: {} })))![1]!);
+      const listening = c.callTool({ name: 'evoke_listen', arguments: {} });
       await new Promise((r) => setTimeout(r, 30));
-      const res = await fetch(`${opened.origin}/api/stop`, { method: 'POST', headers: { 'x-illuminate-token': opened.searchParams.get('t')!, 'content-type': 'application/json' }, body: '{}' });
+      const res = await fetch(`${opened.origin}/api/stop`, { method: 'POST', headers: { 'x-evoke-token': opened.searchParams.get('t')!, 'content-type': 'application/json' }, body: '{}' });
       expect(res.status).toBe(200);
-      expect(textOf(await listening)).toContain('Don\'t call illuminate_listen again');
-      expect(textOf(await c.callTool({ name: 'illuminate_listen', arguments: {} }))).toContain('closed illuminate');
+      expect(textOf(await listening)).toContain('Don\'t call evoke_listen again');
+      expect(textOf(await c.callTool({ name: 'evoke_listen', arguments: {} }))).toContain('closed Evoke');
     } finally {
       await c.close();
       await own.close();
@@ -256,7 +256,7 @@ describe('the channel', () => {
 
   it('stops listening when Claude Code cancels the call', async () => {
     const ac = new AbortController();
-    const listening = client.callTool({ name: 'illuminate_listen', arguments: {} }, undefined, { signal: ac.signal });
+    const listening = client.callTool({ name: 'evoke_listen', arguments: {} }, undefined, { signal: ac.signal });
     await new Promise((r) => setTimeout(r, 30));
     ac.abort();
     await expect(listening).rejects.toThrow();
@@ -264,18 +264,18 @@ describe('the channel', () => {
     await ask('Who writes the notes?');
     await waitFor(() => pushed.length > 0);
     expect(pushed[0]).toMatchObject({ content: expect.stringContaining('Who writes the notes?'), meta: { request_id: expect.stringMatching(/^r\d+$/) } });
-    await handIn((await call('illuminate_next')).text, 'Staff do.');
+    await handIn((await call('evoke_next')).text, 'Staff do.');
     expect((await edits()).at(-1)!.reply).toBe('Staff do.');
-    expect((await call('illuminate_next')).text).toBe('Nothing is waiting right now.');
+    expect((await call('evoke_next')).text).toBe('Nothing is waiting right now.');
   });
 
   it('lists the flows there are, and opens one', async () => {
-    const list = await call('illuminate_ux');
+    const list = await call('evoke_flow');
     expect(new URL(opened.at(-1)!).pathname).toBe('/');
     expect(list.text).toContain('looking-after-patient  Looking after a patient');
-    await call('illuminate_ux', { flow: 'looking-after-patient' });
+    await call('evoke_flow', { flow: 'looking-after-patient' });
     expect(opened.at(-1)).toBe(pageUrl);
-    expect(await call('illuminate_ux', { flow: 'nope' })).toMatchObject({ isError: true, text: expect.stringContaining('looking-after-patient ("Looking after a patient")') });
+    expect(await call('evoke_flow', { flow: 'nope' })).toMatchObject({ isError: true, text: expect.stringContaining('looking-after-patient ("Looking after a patient")') });
   });
 });
 
@@ -309,19 +309,19 @@ describe('the channel in Codex', () => {
 
   it('gives Codex its tools: no listening, asking from the chat, nothing that needs approval', async () => {
     expect(client.getInstructions()).toContain('In Codex');
-    expect(client.getInstructions()).toContain('illuminate_say');
+    expect(client.getInstructions()).toContain('evoke_say');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['illuminate_ux', 'illuminate_next', 'illuminate_submit', 'illuminate_fail', 'illuminate_say', 'illuminate_more', 'illuminate_question', 'illuminate_draw']);
+    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_say', 'evoke_more', 'evoke_question', 'evoke_draw']);
     for (const t of tools) expect(t.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
-    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['illuminate_next', 'illuminate_more']);
+    expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['evoke_next', 'evoke_more']);
     // Every call returns well inside Codex's tool timeout.
     expect(CODEX.waitMs).toBeLessThanOrEqual(45_000);
   });
 
-  const state = async () => (await (await fetch(pageUrl.split('?')[0]!.replace('/ux/', '/api/maps/'), { headers: { 'x-illuminate-token': new URL(pageUrl).searchParams.get('t')! } })).json()) as { agent: { asks: string }; job: { progress: string[] } | null; ux: { edits: { said: string; status: string; reply: string }[] } };
+  const state = async () => (await (await fetch(pageUrl.split('?')[0]!.replace('/ux/', '/api/maps/'), { headers: { 'x-evoke-token': new URL(pageUrl).searchParams.get('t')! } })).json()) as { agent: { asks: string }; job: { progress: string[] } | null; ux: { edits: { said: string; status: string; reply: string }[] } };
 
   it('opens the page in the browser, gives a fallback link and splits long requests', async () => {
-    const first = await call('illuminate_ux', { what: 'looking after a patient', repo: root });
+    const first = await call('evoke_flow', { what: 'looking after a patient', repo: root });
     expect(opened).toHaveLength(1);
     pageUrl = opened[0]!;
     expect(first.text).toContain(pageUrl);
@@ -330,7 +330,7 @@ describe('the channel in Codex', () => {
     const whole = async (text: string) => {
       const total = Number(/part 1 of (\d+)/.exec(text)?.[1] ?? 1);
       const pages = [text];
-      for (let i = 2; i <= total; i++) pages.push((await call('illuminate_more', { request_id: requestIn(text) })).text);
+      for (let i = 2; i <= total; i++) pages.push((await call('evoke_more', { request_id: requestIn(text) })).text);
       return pages;
     };
     const pages = await whole(first.text);
@@ -339,69 +339,69 @@ describe('the channel in Codex', () => {
     expect(pages.join('\n')).toContain('## Output schema');
     expect(pages.at(-1)!.trimEnd().endsWith('}')).toBe(true);
     for (const p of pages.slice(1)) expect(p.length).toBeLessThan(3200);
-    expect((await call('illuminate_more', { request_id: id, part: pages.length + 1 })).isError).toBe(true);
+    expect((await call('evoke_more', { request_id: id, part: pages.length + 1 })).isError).toBe(true);
 
-    const screens = await call('illuminate_submit', { request_id: id, output: CARE_FLOW });
-    const done = await call('illuminate_submit', { request_id: requestIn(screens.text), output: drawn((await whole(screens.text)).join('\n')) });
+    const screens = await call('evoke_submit', { request_id: id, output: CARE_FLOW });
+    const done = await call('evoke_submit', { request_id: requestIn(screens.text), output: drawn((await whole(screens.text)).join('\n')) });
     expect(done.text).toContain('is ready');
-    expect(done.text).not.toContain('illuminate_listen');
+    expect(done.text).not.toContain('evoke_listen');
     expect((await state()).agent).toEqual({ name: 'Codex', asks: 'chat' });
   });
 
   it('takes what is said in the Codex chat to the page, in the same turn', async () => {
     // No URL given: the flow whose page was opened last, or the last one worked on.
-    const req = await call('illuminate_say', { said: 'Where do the notes go?' });
+    const req = await call('evoke_say', { said: 'Where do the notes go?' });
     expect(req.text).toContain('They said: "Where do the notes go?"');
-    const done = await call('illuminate_submit', { request_id: requestIn(req.text), output: { concept: 'Under the patient.' } });
+    const done = await call('evoke_submit', { request_id: requestIn(req.text), output: { concept: 'Under the patient.' } });
     expect(done.text).toContain('the page shows it');
-    expect(done.text).not.toContain('illuminate_listen');
+    expect(done.text).not.toContain('evoke_listen');
     expect((await state()).ux.edits.at(-1)).toMatchObject({ said: 'Where do the notes go?', status: 'done', reply: 'Under the patient.' });
     // With the page's URL, the flow it shows.
-    const again = await call('illuminate_say', { said: 'And the leads?', url: pageUrl });
+    const again = await call('evoke_say', { said: 'And the leads?', url: pageUrl });
     expect(again.text).toContain('They said: "And the leads?"');
-    await call('illuminate_fail', { request_id: requestIn(again.text), reason: 'test' });
+    await call('evoke_fail', { request_id: requestIn(again.text), reason: 'test' });
   });
 
   it('never listens, and says when nothing is waiting', async () => {
-    expect((await call('illuminate_listen')).isError).toBe(true);
-    await waitFor(async () => (await call('illuminate_next')).text === 'Nothing is waiting right now.');
+    expect((await call('evoke_listen')).isError).toBe(true);
+    await waitFor(async () => (await call('evoke_next')).text === 'Nothing is waiting right now.');
   });
 
   it('pairs an open page, and delivers what is said there once by ticket', async () => {
     const thread = 'bbbbbbbb-1234-4321-abcd-123456789abc';
     const url = new URL(pageUrl);
-    const headers = { 'x-illuminate-token': url.searchParams.get('t')!, 'content-type': 'application/json' };
+    const headers = { 'x-evoke-token': url.searchParams.get('t')!, 'content-type': 'application/json' };
     const ws = new WebSocket(`ws://${url.host}/ws${url.search}`);
     try {
       await once(ws, 'open');
       const changed = once(ws, 'message');
-      await call('illuminate_ux', { repo: root, flow: 'looking-after-patient', thread_id: thread });
+      await call('evoke_flow', { repo: root, flow: 'looking-after-patient', thread_id: thread });
       expect(opened).toEqual([pageUrl, pageUrl]);
       expect(JSON.parse(String((await changed)[0]))).toEqual({ type: 'agent', agent: { name: 'Codex', asks: 'page' } });
       expect((await state()).agent.asks).toBe('page');
       // Opened from another chat since: that one gets it.
       const latestThread = 'aaaaaaaa-1234-4321-abcd-123456789abc';
-      expect((await call('illuminate_ux', { repo: root, thread_id: latestThread })).isError).toBe(false);
+      expect((await call('evoke_flow', { repo: root, thread_id: latestThread })).isError).toBe(false);
       const said = 'Make the notes bigger';
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
       try {
         expect((await fetch(`${url.origin}/api/maps/looking-after-patient/ux/message`, { method: 'POST', headers, body: JSON.stringify({ said }) })).status).toBe(202);
         await vi.advanceTimersByTimeAsync(30_000);
-        expect((await state()).job!.progress.at(-1)).toBe('Waiting for Codex. If the chat is idle, say “carry on with illuminate” there.');
+        expect((await state()).job!.progress.at(-1)).toBe('Waiting for Codex. If the chat is idle, say “carry on with Evoke” there.');
       } finally {
         vi.useRealTimers();
       }
       const { ticket } = await waitFor(() => queued[0]);
       expect(queued).toEqual([{ thread: latestThread, ticket }]);
-      expect((await call('illuminate_next', { ticket: 'another-session/r1' })).text).toContain('already been handled or expired');
-      const work = await call('illuminate_next', { ticket });
+      expect((await call('evoke_next', { ticket: 'another-session/r1' })).text).toContain('already been handled or expired');
+      const work = await call('evoke_next', { ticket });
       expect(work.text).toContain(said);
-      expect((await call('illuminate_next', { ticket })).text).toContain('already been handled or expired');
-      await call('illuminate_submit', { request_id: requestIn(work.text), output: { concept: 'They are bigger.' } });
+      expect((await call('evoke_next', { ticket })).text).toContain('already been handled or expired');
+      await call('evoke_submit', { request_id: requestIn(work.text), output: { concept: 'They are bigger.' } });
       expect((await state()).ux.edits.at(-1)!.reply).toBe('They are bigger.');
       // Said in the paired chat instead, it is that chat's turn already: nothing is queued.
-      const typed = await call('illuminate_say', { url: pageUrl, said: 'Thanks' });
-      await call('illuminate_submit', { request_id: requestIn(typed.text), output: { concept: 'Sure.' } });
+      const typed = await call('evoke_say', { url: pageUrl, said: 'Thanks' });
+      await call('evoke_submit', { request_id: requestIn(typed.text), output: { concept: 'Sure.' } });
       expect(queued).toHaveLength(1);
     } finally {
       ws.close();
@@ -415,12 +415,12 @@ describe('the channel in Codex', () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     try {
       await Promise.all([fallback.mcp.connect(b), c.connect(a)]);
-      const r = await c.callTool({ name: 'illuminate_ux', arguments: { thread_id: 'aaaaaaaa-1234-4321-abcd-123456789abc' } });
+      const r = await c.callTool({ name: 'evoke_flow', arguments: { thread_id: 'aaaaaaaa-1234-4321-abcd-123456789abc' } });
       const message = (r.content as { text: string }[])[0]!.text;
-      expect(message).toContain('pass each on with illuminate_say');
+      expect(message).toContain('pass each on with evoke_say');
       expect(message).not.toMatch(/queue/i);
       const url = new URL(message.match(/http:\/\/\S+/)![0]);
-      const page = await (await fetch(url.origin + '/api/maps', { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { agent: { asks: string; whyChat?: string } };
+      const page = await (await fetch(url.origin + '/api/maps', { headers: { 'x-evoke-token': url.searchParams.get('t')! } })).json() as { agent: { asks: string; whyChat?: string } };
       expect(page.agent.asks).toBe('chat');
       expect(page.agent.whyChat).toContain('couldn\'t find Codex 0.149.0 or later');
       expect(message).toContain('couldn\'t find Codex 0.149.0 or later');
@@ -438,13 +438,13 @@ describe('the channel in Codex', () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     try {
       await Promise.all([old.mcp.connect(b), c.connect(a)]);
-      const r = await c.callTool({ name: 'illuminate_ux', arguments: { thread_id: 'aaaaaaaa-1234-4321-abcd-123456789abc' } });
+      const r = await c.callTool({ name: 'evoke_flow', arguments: { thread_id: 'aaaaaaaa-1234-4321-abcd-123456789abc' } });
       const message = (r.content as { text: string }[]).map((x) => x.text).join('\n');
-      expect(message).toContain('pass each on with illuminate_say');
+      expect(message).toContain('pass each on with evoke_say');
       expect(message).toContain('Their Codex is 0.139.0, and talking on the page needs Codex 0.149.0 or later');
       expect(findCommand).not.toHaveBeenCalled();
       const url = new URL(message.match(/http:\/\/\S+/)![0]);
-      const page = await (await fetch(url.origin + '/api/maps', { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { agent: { asks: string; whyChat?: string } };
+      const page = await (await fetch(url.origin + '/api/maps', { headers: { 'x-evoke-token': url.searchParams.get('t')! } })).json() as { agent: { asks: string; whyChat?: string } };
       expect(page.agent.asks).toBe('chat');
       expect(page.agent.whyChat).toBe('Talking to Codex here needs Codex 0.149.0 or later, and this is Codex 0.139.0. Update Codex and restart it to do that.');
     } finally {
@@ -459,7 +459,7 @@ describe('the channel in Codex', () => {
     void bridge.agent({ prompt: 'x', schema: FLOW_SCHEMA, cwd: '/', onProgress: (p) => said.push(p.text) }).catch(() => {});
     await waitFor(() => said.length === 2);
     expect(said).toEqual([CODEX.waiting, CODEX.notPickedUp]);
-    expect(said[1]).toContain('carry on with illuminate');
+    expect(said[1]).toContain('carry on with Evoke');
     bridge.fail('r1', 'done');
   });
 });
@@ -484,47 +484,47 @@ describe('a flow from the chat', () => {
     await Promise.all([channel.mcp.connect(b), client.connect(a)]);
     const call = async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content.map((c) => c.text).join('\n');
     try {
-      const first = await call('illuminate_ux', { what: 'booking a class' });
+      const first = await call('evoke_flow', { what: 'booking a class' });
       expect(first).toContain('booking a class');
-      const ready = await call('illuminate_submit', { request_id: requestIn(first), output: bookingFlow(root) });
+      const ready = await call('evoke_submit', { request_id: requestIn(first), output: bookingFlow(root) });
       expect(ready).toContain('design page');
       expect(opened[0]).toMatch(/\/ux\/[a-z0-9-]+\?t=/);
 
       const url = new URL(opened[0]!);
-      const post = (what: string, body: object) => fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}/ux/${what}`, { method: 'POST', headers: { 'x-illuminate-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const post = (what: string, body: object) => fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}/ux/${what}`, { method: 'POST', headers: { 'x-evoke-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: JSON.stringify(body) });
       const drawn = (id: string) => ({ screen: id, html: `<div class="p"><h1 data-sample>${id}</h1><button data-sample>Add</button></div>`, files: ['src/main.jsx'] });
       const ids = (text: string) => [...text.matchAll(/^- `([\w-]+)` "/gm)].map((m) => m[1]!);
       // Nothing to draw on for a request that isn't about one of the page's messages.
-      expect(await call('illuminate_draw', { request_id: requestIn(ready), versions: [{ name: 'x', html: '<p>x</p>' }] })).toContain('no canvas');
-      const more = await call('illuminate_submit', { request_id: requestIn(ready), output: { look: { frame: 'browser', css: '.p{padding:20px}' }, screens: ids(ready).slice(0, 3).map(drawn) } });
-      await call('illuminate_submit', { request_id: requestIn(more), output: { screens: ids(more).map(drawn) } });
+      expect(await call('evoke_draw', { request_id: requestIn(ready), versions: [{ name: 'x', html: '<p>x</p>' }] })).toContain('no canvas');
+      const more = await call('evoke_submit', { request_id: requestIn(ready), output: { look: { frame: 'browser', css: '.p{padding:20px}' }, screens: ids(ready).slice(0, 3).map(drawn) } });
+      await call('evoke_submit', { request_id: requestIn(more), output: { screens: ids(more).map(drawn) } });
 
-      const listening = call('illuminate_listen');
+      const listening = call('evoke_listen');
       await post('message', { box: 'details', on: { tag: 'button', text: 'Add' }, said: 'make it bigger' });
       const work = await listening;
       expect(work).toContain('They said: "make it bigger"');
-      expect(work).toContain('illuminate_draw');
-      const draw = (versions: unknown) => call('illuminate_draw', { request_id: requestIn(work), versions });
+      expect(work).toContain('evoke_draw');
+      const draw = (versions: unknown) => call('evoke_draw', { request_id: requestIn(work), versions });
       expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: 'nope', replace: 'x' }] }])).toContain('not in the drawing');
       expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: '<button data-sample>', replace: '<button data-sample style="font-size:30px">' }] }])).toContain('on the canvas');
-      const page = await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}`, { headers: { 'x-illuminate-token': url.searchParams.get('t')! } })).json() as { ux: { edits: { status: string; versions: { name: string; v: string }[] }[] } };
+      const page = await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}`, { headers: { 'x-evoke-token': url.searchParams.get('t')! } })).json() as { ux: { edits: { status: string; versions: { name: string; v: string }[] }[] } };
       expect(page.ux.edits[0]).toMatchObject({ status: 'working', versions: [{ name: 'Bigger' }] });
-      const done = call('illuminate_submit', { request_id: requestIn(work), output: { concept: 'It is bigger.' } });
+      const done = call('evoke_submit', { request_id: requestIn(work), output: { concept: 'It is bigger.' } });
       await new Promise((r) => setTimeout(r, 300));
       await post('message', { said: 'and the title?' });
       const next = await done;
       expect(next).toContain('They said: "and the title?"');
-      await call('illuminate_fail', { request_id: requestIn(next), reason: 'enough' });
+      await call('evoke_fail', { request_id: requestIn(next), reason: 'enough' });
       expect(await draw([{ name: 'Late', screen: 'details', html: '<p>x</p>' }])).toContain('answered already');
 
       // Without a part of the app: the page asks. What isn't in the app comes straight back as the first thing said.
-      const asks = await call('illuminate_ux');
+      const asks = await call('evoke_flow');
       expect(asks).toContain('asks what they want to work on');
-      expect(asks).toContain('illuminate_listen');
+      expect(asks).toContain('evoke_listen');
       expect(new URL(opened.at(-1)!).pathname).toBe('/');
-      const look = await call('illuminate_ux', { what: 'gift cards' });
+      const look = await call('evoke_flow', { what: 'gift cards' });
       const flow = { screens: [], arrows: [], title: 'Gift cards' };
-      expect(await call('illuminate_submit', { request_id: requestIn(look), output: flow })).toContain('They said: "gift cards"');
+      expect(await call('evoke_submit', { request_id: requestIn(look), output: flow })).toContain('They said: "gift cards"');
     } finally {
       await client.close();
       await channel.close();

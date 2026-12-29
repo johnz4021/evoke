@@ -26,10 +26,10 @@ afterEach(async () => {
 });
 
 async function open(name: string, o: Partial<ChannelOptions> = {}) {
-  const home = mkdtempSync(join(tmpdir(), 'illuminate-home-'));
+  const home = mkdtempSync(join(tmpdir(), 'evoke-home-'));
   const opened: string[] = [];
   const root = copyCareApp();
-  const channel = createChannel({ root, port: 0, open: (u) => opened.push(u), waitMs: 2500, pageGoneMs: 150, afterLastTabMs: 60_000, haltMs: 1500, workDir: join(home, '.cache', 'illuminate', 'work'), queue: { findCommand: async () => null, send: async () => {} }, ...o });
+  const channel = createChannel({ root, port: 0, open: (u) => opened.push(u), waitMs: 2500, pageGoneMs: 150, afterLastTabMs: 60_000, haltMs: 1500, workDir: join(home, '.cache', 'evoke', 'work'), queue: { findCommand: async () => null, send: async () => {} }, ...o });
   const client = new Client({ name, version: '0.173.0' });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await Promise.all([channel.mcp.connect(b), client.connect(a)]);
@@ -39,13 +39,13 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
     client.callTool({ name: tool, arguments: args, _meta: { threadId: CHAT, 'x-codex-turn-metadata': { turn_id: turn, auto_review_enabled: true } } }, undefined, { timeout: 10_000 })
       .then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
   /** Hands in what finishes the work: in Claude Code that call then stays open for what they say next. */
-  const handIn = (request_id: string, output: object) => void tool('illuminate_submit', { request_id, output }).catch(() => {});
-  const idIn = (t: string) => /illuminate request (r\d+)/.exec(t)?.[1] ?? (() => { throw new Error(`no request in: ${t.slice(0, 300)}`); })();
+  const handIn = (request_id: string, output: object) => void tool('evoke_submit', { request_id, output }).catch(() => {});
+  const idIn = (t: string) => /Evoke request (r\d+)/.exec(t)?.[1] ?? (() => { throw new Error(`no request in: ${t.slice(0, 300)}`); })();
   if (name !== 'codex-mcp-client') await tool(SESSION_TOOL, { session: 's-1' });
   await makeCareFlow(tool);
   const page = new URL(opened[0]!);
   const mapId = page.pathname.split('/').pop()!;
-  const headers = { 'x-illuminate-token': page.searchParams.get('t')!, 'content-type': 'application/json' };
+  const headers = { 'x-evoke-token': page.searchParams.get('t')!, 'content-type': 'application/json' };
   const post = (path: string, body: object = {}, flow = mapId) => fetch(`${page.origin}/api/maps/${flow}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
   const newFlow = async (question: string) => ((await (await fetch(`${page.origin}/api/maps`, { method: 'POST', headers, body: JSON.stringify({ question }) })).json()) as { id: string }).id;
   const look = async (flow = mapId) => {
@@ -57,10 +57,10 @@ async function open(name: string, o: Partial<ChannelOptions> = {}) {
   /** They ask for a change on the page, as the agent gets it. */
   const build = async (said = 'Build it') => {
     await say(said);
-    return idIn(await tool('illuminate_next'));
+    return idIn(await tool('evoke_next'));
   };
   const openPage = async () => {
-    const ws = new WebSocket(`${page.origin.replace('http', 'ws')}/ws?t=${headers['x-illuminate-token']}&m=${mapId}`, { origin: page.origin });
+    const ws = new WebSocket(`${page.origin.replace('http', 'ws')}/ws?t=${headers['x-evoke-token']}&m=${mapId}`, { origin: page.origin });
     await new Promise((r, no) => { ws.on('open', r); ws.on('error', no); });
     ws.send('in view');
     closers.push(() => ws.close());
@@ -108,7 +108,7 @@ describe('saying something while Claude Code builds', () => {
     const s = await claude();
     const id = await s.build();
     await s.say('And tell the doctor');
-    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('They said: "And tell the doctor"');
+    expect(await s.tool('evoke_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('They said: "And tell the doctor"');
     expect((await s.look()).edits).toMatchObject([{ said: 'Build it', status: 'done' }, { said: 'And tell the doctor', status: 'working' }]);
   });
 });
@@ -122,11 +122,11 @@ describe('Stop on the page', () => {
     expect((await s.step()).hookSpecificOutput.additionalContext).toContain('pressed Stop');
     expect((await s.ended()).last).toMatchObject({ status: 'failed', reply: 'You stopped this.' });
     // Going on regardless ends its turn; listening for what they say next doesn't.
-    expect(await s.step('mcp__plugin_illuminate_illuminate__illuminate_listen')).toEqual({});
+    expect(await s.step('mcp__plugin_evoke_evoke__evoke_listen')).toEqual({});
     expect(await s.step('Edit')).toMatchObject({ continue: false });
     // Only that turn: what it does next is none of our business.
     expect(await s.step('Edit')).toEqual({});
-    expect(await s.tool('illuminate_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('No request');
+    expect(await s.tool('evoke_submit', { request_id: id, output: { concept: 'Done.' } })).toContain('No request');
     // Saying more starts again.
     s.handIn(await s.build('Carry on'), { concept: 'All done.' });
     expect((await s.ended()).last).toMatchObject({ said: 'Carry on', status: 'done', reply: 'All done.' });
@@ -186,7 +186,7 @@ describe('an agent that stops before finishing', () => {
     await s.hook('Stop');
     expect(await s.hook('Stop', { background_tasks: [{ type: 'subagent' }] })).toEqual({});
     expect((await s.look()).job).not.toBeNull();
-    await s.hook('Stop', { background_tasks: [{ type: 'MCP task' }] }); // only illuminate's own listening
+    await s.hook('Stop', { background_tasks: [{ type: 'MCP task' }] }); // only Evoke's own listening
     await s.ended();
   });
 
@@ -232,7 +232,7 @@ describe('Codex asks the person something', () => {
     const s = await codex();
     await s.openPage();
     await s.build();
-    const call = s.tool('illuminate_question', { questions });
+    const call = s.tool('evoke_question', { questions });
     const a = await asked(s);
     expect(a).toMatchObject({ what: 'ask you something', questions, handTo: 'Codex' });
     expect((await s.post('permission', { ask: a.id, answers: { 'Run it when?': '  At noon ' } })).status).toBe(200);
@@ -243,7 +243,7 @@ describe('Codex asks the person something', () => {
   it('in its chat when no page is open, and that isn\'t taken as having stopped', async () => {
     const s = await codex();
     const id = await s.build();
-    expect(await s.tool('illuminate_question', { questions })).toContain('ask them in this chat');
+    expect(await s.tool('evoke_question', { questions })).toContain('ask them in this chat');
     expect(await s.hook('Stop')).toEqual({});
     expect((await s.look()).job).not.toBeNull();
     // Their answer starts another turn, which the work now belongs to.
@@ -270,14 +270,14 @@ describe('the plugins\' hooks', () => {
   const read = (f: string) => JSON.parse(readFileSync(join(plugin, f), 'utf8'));
   const of = (hooks: Record<string, { matcher?: string; hooks: object[] }[]>, event: string) => hooks[event]!.flatMap((h) => h.hooks);
 
-  it('Claude Code: only a script runs after each step, and illuminate\'s own tools say which session this is', () => {
+  it('Claude Code: only a script runs after each step, and Evoke\'s own tools say which session this is', () => {
     const manifest = read('.claude-plugin/plugin.json');
     const { hooks } = read(manifest.hooks);
     const server = `plugin:${manifest.name}:${Object.keys(manifest.mcpServers)[0]}`;
     expect(Object.keys(hooks).sort()).toEqual(['Interrupt', 'Notification', 'PermissionRequest', 'PostToolBatch', 'PostToolUse', 'PostToolUseFailure', 'PreToolUse', 'Stop', 'StopFailure', 'SubagentStart', 'SubagentStop']);
-    expect(of(hooks, 'PermissionRequest')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'illuminate_hook_permission' })]);
-    expect(of(hooks, 'Notification')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'illuminate_hook_waiting' })]);
-    expect(hooks.PreToolUse[0]).toEqual({ matcher: 'mcp__plugin_illuminate_illuminate__.*', hooks: [expect.objectContaining({ type: 'mcp_tool', server, tool: SESSION_TOOL })] });
+    expect(of(hooks, 'PermissionRequest')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'evoke_hook_permission' })]);
+    expect(of(hooks, 'Notification')).toEqual([expect.objectContaining({ type: 'mcp_tool', server, tool: 'evoke_hook_waiting' })]);
+    expect(hooks.PreToolUse[0]).toEqual({ matcher: 'mcp__plugin_evoke_evoke__.*', hooks: [expect.objectContaining({ type: 'mcp_tool', server, tool: SESSION_TOOL })] });
     // What it is on (hosts/now.ts): told as it goes, in the background, since nothing it prints is read.
     expect(hooks.PreToolUse).toHaveLength(2);
     for (const event of ['PreToolUse', 'PostToolUse', 'PostToolUseFailure', 'SubagentStart', 'SubagentStop']) {
@@ -295,10 +295,10 @@ describe('the plugins\' hooks', () => {
     expect(hooks.PreToolUse[1]).toMatchObject({ matcher: 'request_user_input', hooks: [{ tool: OWN_QUESTION_TOOL }] });
   });
 
-  it('the script says nothing in a session that doesn\'t use illuminate, and cleans up after one that is gone', async () => {
+  it('the script says nothing in a session that doesn\'t use Evoke, and cleans up after one that is gone', async () => {
     const s = await claude();
     expect(await runHook(s.home, { hook_event_name: 'Stop', session_id: 'another' })).toBe('');
-    const dir = join(s.home, '.cache', 'illuminate', 'work');
+    const dir = join(s.home, '.cache', 'evoke', 'work');
     expect(readdirSync(dir)).toEqual(['s-1.json']);
     writeFileSync(join(dir, 'gone.json'), JSON.stringify({ port: 1, secret: 'x' }));
     expect(await runHook(s.home, { hook_event_name: 'Stop', session_id: 'gone' })).toBe('');
@@ -324,7 +324,7 @@ describe('what it is on, on the page', () => {
     const s = await claude();
     await s.build();
     // What it wrote before the work reached it isn't about the work.
-    await s.hook('PostToolUse', { tool_name: 'mcp__plugin_illuminate_illuminate__illuminate_next', tool_use_id: 'tu0', transcript_path: transcript(s.home, 'claude', 'Sure.') });
+    await s.hook('PostToolUse', { tool_name: 'mcp__plugin_evoke_evoke__evoke_next', tool_use_id: 'tu0', transcript_path: transcript(s.home, 'claude', 'Sure.') });
     expect(await now(s)).toEqual({ running: [] });
     const transcript_path = transcript(s.home, 'claude', 'Running the eval with the new prompt.');
     await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'tu1', transcript_path, tool_input: { command: 'npm run onboarding', description: 'Run the onboarding eval', run_in_background: true } });
@@ -351,7 +351,7 @@ describe('what it is on, on the page', () => {
   it('Codex: its commentary, and the command itself, since it gives no description', async () => {
     const s = await codex();
     await s.build();
-    await s.hook('PostToolUse', { tool_name: 'illuminate_next', tool_use_id: 'c0', transcript_path: transcript(s.home, 'codex', 'Done.') });
+    await s.hook('PostToolUse', { tool_name: 'evoke_next', tool_use_id: 'c0', transcript_path: transcript(s.home, 'codex', 'Done.') });
     const transcript_path = transcript(s.home, 'codex', 'I\'ll run the tests next.');
     await s.hook('PreToolUse', { tool_name: 'Bash', tool_use_id: 'c1', transcript_path, tool_input: { command: 'npm test' } });
     expect(await now(s)).toEqual({ words: 'I\'ll run the tests next.', running: [{ kind: 'command', what: 'npm test', code: true, since: expect.any(Number) }] });
@@ -359,7 +359,7 @@ describe('what it is on, on the page', () => {
     expect((await now(s))!.running).toEqual([]);
   });
 
-  it('leaves out lines about illuminate itself, and anything from before their latest message', async () => {
+  it('leaves out lines about Evoke itself, and anything from before their latest message', async () => {
     const s = await codex();
     await s.build();
     const file = join(s.home, 'lines.jsonl');
@@ -369,14 +369,14 @@ describe('what it is on, on the page', () => {
       return (await now(s))?.words;
     };
     const said = (text: string) => ({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } });
-    await s.hook('PostToolUse', { tool_name: 'illuminate_next', tool_use_id: 'w0' });
+    await s.hook('PostToolUse', { tool_name: 'evoke_next', tool_use_id: 'w0' });
     const call = (name: string, namespace?: string) => ({ type: 'response_item', payload: { type: 'function_call', name, ...(namespace ? { namespace } : {}) } });
     expect(await words(said('Adding the confirmation to the form.'), call('exec_command'))).toBe('Adding the confirmation to the form.');
-    expect(await words(said('I\'ll pick up the request from the page.'), call('illuminate_next', 'mcp__illuminate'))).toBeUndefined();
-    expect(await words(said('Earlier.'), { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Illuminate has a request' }] } })).toBeUndefined();
+    expect(await words(said('I\'ll pick up the request from the page.'), call('evoke_next', 'mcp__evoke'))).toBeUndefined();
+    expect(await words(said('Earlier.'), { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'Evoke has a request' }] } })).toBeUndefined();
     // Claude Code's shape: the text and the call in one entry, and tool results don't count as the person's.
     const claude = (...content: object[]) => ({ type: 'assistant', message: { content } });
-    expect(await words(claude({ type: 'text', text: 'Submitting it.' }, { type: 'tool_use', name: 'mcp__plugin_illuminate_illuminate__illuminate_submit' }))).toBeUndefined();
+    expect(await words(claude({ type: 'text', text: 'Submitting it.' }, { type: 'tool_use', name: 'mcp__plugin_evoke_evoke__evoke_submit' }))).toBeUndefined();
     expect(await words(claude({ type: 'text', text: 'Checking the form.' }, { type: 'tool_use', name: 'Read' }), { type: 'user', message: { content: [{ type: 'tool_result' }] } })).toBe('Checking the form.');
   });
 
@@ -389,6 +389,8 @@ describe('what it is on, on the page', () => {
     expect(t.step('s', step({ words: 'Reading the judge.' }), 'r1')).toBeNull(); // nothing new to tell
     expect(t.step('s', step({}), 'r2')).toEqual({ running: [] });
     expect(t.step('s', step({ words: 'The page is open: http://127.0.0.1:4317/ux/booking?t=abc' }), 'r2')).toBeNull(); // they are on it
-    expect(t.step('s', step({ event: 'PreToolUse', tool: 'mcp__plugin_illuminate_illuminate__illuminate_submit', toolId: 'x', what: 'submit' }), 'r2')).toBeNull();
+    expect(t.step('s', step({ event: 'PreToolUse', tool: 'mcp__plugin_evoke_evoke__evoke_submit', toolId: 'x', what: 'submit' }), 'r2')).toBeNull();
+    // Someone's own tool that only sounds like one of ours is work like any other.
+    expect(t.step('s', step({ tool: 'mcp__keys__revoke_key', toolId: 'y', what: 'Revoke the old key' }), 'r2')?.running).toMatchObject([{ what: 'Revoke the old key' }]);
   });
 });

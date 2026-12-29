@@ -7,7 +7,7 @@
 // `{}` hands the prompt to Codex, at once if any of that doesn't hold, and later if the person chooses to answer there,
 // the page closes, or nobody answers. After that the page can't see how it was answered, so it only says Codex asked.
 // The call being cancelled (Esc in Codex, or Codex's own time limit) takes the prompt off the page.
-// Questions work the same way, in two forms. QUESTION_TOOL (illuminate's own, offered to Codex, since its own question
+// Questions work the same way, in two forms. QUESTION_TOOL (Evoke's own, offered to Codex, since its own question
 // tool is off outside plan mode): the answer is the tool's result. Codex's own question, in plan mode: the plugin's hook
 // refuses it with the person's answer as the reason, which Codex reads, and its window never asks.
 // Hooks: https://learn.chatgpt.com/docs/hooks
@@ -52,9 +52,9 @@ export function describeCodexAsk(tool: string, input: unknown, cwd: unknown): Om
 }
 
 /** Codex's question tool on the page; not one of Codex's own. */
-export const QUESTION_TOOL = 'illuminate_question';
+export const QUESTION_TOOL = 'evoke_question';
 const IN_CHAT = text('The page isn\'t in front of the person right now, so ask them in this chat instead, and end your turn to wait for their answer. Then carry on with the request.');
-const NOT_YET = text('They haven\'t answered yet, and the question is still on the page. Call illuminate_question again with the same questions to keep waiting.');
+const NOT_YET = text('They haven\'t answered yet, and the question is still on the page. Call evoke_question again with the same questions to keep waiting.');
 const NO_ANSWER = text('They haven\'t answered. Go with what you think is best, and say in what you hand in what you decided and why.');
 
 type Open = {
@@ -176,7 +176,7 @@ export function createCodexPermissions(o: {
     },
     /** QUESTION_TOOL: Codex asks the person something on the page. */
     async ask(at: AtWork | null, args: Record<string, unknown>, extra: Extra): Promise<Text> {
-      if (!at) return text('You have no illuminate request in hand, so ask the person in this chat.', true);
+      if (!at) return text('You have no Evoke request in hand, so ask the person in this chat.', true);
       const asked = questionsOf(args);
       if (!asked) return text('Pass 1 to 6 `questions`, each with its own `question` and any `options` (`label`, `description`).', true);
       const key = `${at.id} ${JSON.stringify(asked)}`;
@@ -210,7 +210,7 @@ export function createCodexPermissions(o: {
     },
     /** Whether something is being asked about a request, so it is the person it waits for. */
     open: (request: string) => open.some((a) => a.at.id === request),
-    /** A request was finished with, or (no id) illuminate closed: nothing is asked for it any more. */
+    /** A request was finished with, or (no id) Evoke closed: nothing is asked for it any more. */
     clear(request?: string) {
       for (const a of open.filter((x) => !request || x.at.id === request)) drop(a, NO_DECISION);
       for (const [key, a] of questions) if (!request || a.at.id === request) questions.delete(key);

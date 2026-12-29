@@ -1,6 +1,6 @@
 // A head start on finding an app's screens: what a quick automatic scan already knows (ways in, routes, components,
 // folders), so the agent spends its reading on the screens and not on finding where they are.
-import { initTreeSitter, scanRepoFacts, type RepoScan } from '@illuminate/facts';
+import { initTreeSitter, scanRepoFacts, type RepoScan } from '@evoke/facts';
 
 const MAX_LINES = 40;
 /** Components are worth a longer list: they are the screens. In a bigger app a cut-off list would name the wrong ones. */

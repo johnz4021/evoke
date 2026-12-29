@@ -1,9 +1,9 @@
-// The little git illuminate needs: which commit a flow was made from, whether a file has uncommitted changes, and which
+// The little git Evoke needs: which commit a flow was made from, whether a file has uncommitted changes, and which
 // files were written while the agent worked.
 import { execFileSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { listRepoFiles } from '@illuminate/facts';
+import { listRepoFiles } from '@evoke/facts';
 
 const git = (root: string, args: string[]): string | null => {
   try {
@@ -32,7 +32,7 @@ export const changedSince = (root: string, commit: string): Set<string> | null =
 /**
  * Where the working tree stands: each file that differs from HEAD (changed, new or deleted) with its size and when it
  * was last written, so a later look can tell which files were written in between. Only file names and sizes: nothing
- * is read, and secret files, illuminate's own folder and what editors write on their own are left out. Null outside a git repo, or before its first
+ * is read, and secret files, Evoke's own folder and what editors write on their own are left out. Null outside a git repo, or before its first
  * commit.
  */
 export type TreeState = ReadonlyMap<string, string>;
@@ -68,7 +68,7 @@ export function folderState(root: string, skip: (file: string) => boolean): Tree
 function statesOf(root: string, files: Iterable<string>, skip: (file: string) => boolean): TreeState {
   const out = new Map<string, string>();
   for (const f of files) {
-    if (f.startsWith('.illuminate/') || isEditorWritten(f) || skip(f)) continue;
+    if (/^\.(evoke|illuminate)\//.test(f) || isEditorWritten(f) || skip(f)) continue;
     try {
       const st = fs.statSync(path.join(root, f));
       out.set(f, `${st.size}:${st.mtimeMs}`);

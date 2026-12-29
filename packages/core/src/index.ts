@@ -1,4 +1,4 @@
-// @illuminate/core: how a flow is saved, the checker that decides what of it the code backs, drawings of screens, and
+// @evoke/core: how a flow is saved, the checker that decides what of it the code backs, drawings of screens, and
 // reading the project without ever reading secrets.
 export { check, type CheckReport, type ClaimCheck, type EvidenceCheck } from './check';
 export { FRAMES, FrameKind, plainText, readDrawing, readLook, repoFont, sourcesOf, wordsNotIn, type DrawnText } from './drawing';

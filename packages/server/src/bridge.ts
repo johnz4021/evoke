@@ -7,7 +7,7 @@
 // Claude carries straight on within one turn), or, when none is waiting, announced so the channel can push a message
 // into the session.
 //
-// A request can go unheard: no `illuminate_listen` call is open (the session closed, or Claude stopped listening) and
+// A request can go unheard: no `evoke_listen` call is open (the session closed, or Claude stopped listening) and
 // the session wasn't started with channels, so the announcement is dropped and nothing tells us. In Codex, work started
 // on the page (rather than in its chat) is never heard on its own. So a request no one has picked up says so on the page
 // after `nudgeMs`, and gives up after `giveUpMs` rather than wait forever.
@@ -113,7 +113,7 @@ export function createBridge(o: {
       const h = host();
       const entry: Entry = {
         id: `r${++n}`,
-        label: req.label ?? 'Work for illuminate',
+        label: req.label ?? 'Work for Evoke',
         prompt: req.prompt,
         schema: req.schema,
         tools: req.tools ?? ['Read', 'Grep', 'Glob'],

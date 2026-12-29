@@ -14,7 +14,7 @@ import type { ScreenResult } from '../src/app-shots';
 import { createChannel } from '../src/channel';
 import type { RealScreensOptions } from '../src/real-screens';
 import { APP_PLAN_SCHEMA } from '../src/schemas';
-import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
+import { startServer, type EvokeServer, type ServerEvent } from '../src/server';
 import { careAgent, cleanup, copyCareApp, makeCareFlow, requestIn, waitFor } from './helpers';
 
 const IDS = ['patient', 'notes', 'leads'];
@@ -50,13 +50,13 @@ function claude(...plans: unknown[]): Agent & { asked: AgentRequest[] } {
   }, { asked });
 }
 
-let server: IlluminateServer | null = null;
+let server: EvokeServer | null = null;
 let ws: WebSocket | null = null;
 let events: ServerEvent[] = [];
 let runs = '';
-const before = process.env.ILLUMINATE_RUNS;
+const before = process.env.EVOKE_RUNS;
 beforeEach(() => {
-  runs = process.env.ILLUMINATE_RUNS = mkdtempSync(join(tmpdir(), 'illuminate-runs-'));
+  runs = process.env.EVOKE_RUNS = mkdtempSync(join(tmpdir(), 'evoke-runs-'));
 });
 afterEach(async () => {
   ws?.close();
@@ -64,12 +64,12 @@ afterEach(async () => {
   server = ws = null;
   events = [];
   rmSync(runs, { recursive: true, force: true });
-  if (before === undefined) delete process.env.ILLUMINATE_RUNS;
-  else process.env.ILLUMINATE_RUNS = before;
+  if (before === undefined) delete process.env.EVOKE_RUNS;
+  else process.env.EVOKE_RUNS = before;
   cleanup();
 });
 const call = async (method: string, path: string, body?: unknown) => {
-  const r = await fetch(`${server!.url}${path}`, { method, headers: { 'x-illuminate-token': server!.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const r = await fetch(`${server!.url}${path}`, { method, headers: { 'x-evoke-token': server!.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, body: (await r.json()) as any };
 };
 const get = async (id: string) => (await call('GET', `/api/maps/${id}`)).body;
@@ -127,7 +127,7 @@ describe('the app\'s own screens', () => {
     expect(pictured(await s.real())).toEqual(['patient']);
   });
 
-  it('stop the app when illuminate stops', async () => {
+  it('stop the app when Evoke stops', async () => {
     const log: string[] = [];
     const s = await open(claude({ screens: [screen('patient'), screen('notes')] }), tools(async (x) => {
       log.push(x.box);
@@ -152,12 +152,12 @@ describe('in an agent\'s session', () => {
     const use = async (name: string, args: Record<string, unknown> = {}) => ((await client.callTool({ name, arguments: args })) as { content: { text: string }[] }).content.map((c) => c.text).join('\n');
     try {
       await makeCareFlow(use);
-      const listening = use('illuminate_listen');
+      const listening = use('evoke_listen');
       const url = new URL(opened[0]!);
-      await fetch(`${url.origin}${url.pathname.replace('/ux/', '/api/maps/')}/pictures`, { method: 'POST', headers: { 'x-illuminate-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: '{"real":true}' });
+      await fetch(`${url.origin}${url.pathname.replace('/ux/', '/api/maps/')}/pictures`, { method: 'POST', headers: { 'x-evoke-token': url.searchParams.get('t')!, 'content-type': 'application/json' }, body: '{"real":true}' });
       const work = await listening;
       expect(work).toContain('sample data');
-      expect(await use('illuminate_submit', { request_id: requestIn(work), output: { screens: IDS.map((id) => screen(id)) } })).toContain('Its screens are there.');
+      expect(await use('evoke_submit', { request_id: requestIn(work), output: { screens: IDS.map((id) => screen(id)) } })).toContain('Its screens are there.');
     } finally {
       await client.close();
       await channel.close();

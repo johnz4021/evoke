@@ -3,12 +3,12 @@
 // nothing has to be installed or run. The screens share one stylesheet, the app's own look, written once. Each drawing
 // is checked by code (core/drawing.ts): only a drawing, and its words found in the files it was drawn from.
 //
-// Kept beside the flow (`.illuminate/drawings/<id>.json`), not in it: how a flow is saved stays as it is. Each remembers what
+// Kept beside the flow (`.evoke/drawings/<id>.json`), not in it: how a flow is saved stays as it is. Each remembers what
 // its files held, so a drawing whose code has changed since says so (`stale`).
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createRepoReader, FRAMES, readDrawing, readLook, repoFont, repoImage, sourcesOf, wordsNotIn, type CodeMap, type FrameKind, type MapNode } from '@illuminate/core';
+import { createRepoReader, FRAMES, readDrawing, readLook, repoFont, repoImage, sourcesOf, wordsNotIn, type CodeMap, type FrameKind, type MapNode } from '@evoke/core';
 import type { Agent, Progress } from './agent';
 import { drawAgainPrompt, drawScreensPrompt } from './drawing-prompts';
 import type { Status } from './maker';
@@ -143,7 +143,7 @@ export function createDrawings(o: {
   /** How often the files behind the drawings are looked at while a page is open (default 2 s). */
   every?: number;
 }) {
-  const file = (id: string) => path.join(o.root, '.illuminate', 'drawings', `${id}.json`);
+  const file = (id: string) => path.join(o.root, '.evoke', 'drawings', `${id}.json`);
   const sets = new Map<string, DrawingSet | null>();
   /** Every drawing that can be on show, by its name: what the page fetches. */
   const pages = new Map<string, Page>();

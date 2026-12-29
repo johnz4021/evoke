@@ -27,18 +27,18 @@ export const drawn = (prompt: string) => ({
   look: { frame: 'browser', css: '.p{padding:20px}' },
   screens: [...prompt.matchAll(/^- `([\w-]+)` "/gm)].map((m) => ({ screen: m[1]!, html: `<div class="p"><h1 data-sample>${m[1]}</h1><button data-sample>Add</button></div>`, files: ['src/ui/PatientPage.tsx'] })),
 });
-export const requestIn = (text: string) => /illuminate request (r\d+)/.exec(text)?.[1] ?? '';
+export const requestIn = (text: string) => /Evoke request (r\d+)/.exec(text)?.[1] ?? '';
 /** Makes the flow through an agent's tools, and draws its screens: nothing is waiting afterwards. What the last call said. */
 export async function makeCareFlow(tool: (name: string, args: Record<string, unknown>) => Promise<string>, args: Record<string, unknown> = {}): Promise<string> {
-  let said = await tool('illuminate_ux', { what: 'looking after a patient', ...args });
-  said = await tool('illuminate_submit', { request_id: requestIn(said), output: CARE_FLOW });
-  for (let id = requestIn(said); id; id = requestIn(said)) said = await tool('illuminate_submit', { request_id: id, output: drawn(said) });
+  let said = await tool('evoke_flow', { what: 'looking after a patient', ...args });
+  said = await tool('evoke_submit', { request_id: requestIn(said), output: CARE_FLOW });
+  for (let id = requestIn(said); id; id = requestIn(said)) said = await tool('evoke_submit', { request_id: id, output: drawn(said) });
   return said;
 }
 
 const dirs: string[] = [];
 export function copyCareApp(): string {
-  const dir = mkdtempSync(join(tmpdir(), 'illuminate-server-'));
+  const dir = mkdtempSync(join(tmpdir(), 'evoke-server-'));
   dirs.push(dir);
   cpSync(CARE_APP, dir, { recursive: true });
   return dir;

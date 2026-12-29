@@ -2,7 +2,7 @@
 // and big or binary files are skipped.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { matchesAny } from '@illuminate/facts';
+import { matchesAny } from '@evoke/facts';
 import { isSafeRelativePath } from './format';
 
 /** Never read, never searched, never sent anywhere. */

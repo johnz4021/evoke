@@ -1,6 +1,6 @@
 // What the agent is told in the conversation on a flow's page (ux.ts): answer what the person says there, and bring the
 // flow up to the code after a change. Finding the flow in the first place is in prompts.ts.
-import type { CheckReport, CodeMap } from '@illuminate/core';
+import type { CheckReport, CodeMap } from '@evoke/core';
 import type { Flow, NewScreen } from './flow';
 import { DRAWINGS_AFTER, drawingsSection, newScreensRules } from './drawing-prompts';
 import type { DrawingSet, Sketch } from './drawings';
@@ -28,14 +28,14 @@ const turnLines = (t: Turn): string[] => [
 ];
 
 /** What they see while the agent works, and what therefore isn't needed. */
-const WATCHING = 'They are looking at the app\'s own screens while you work: illuminate runs a private copy of the app with sample data and pictures each screen again as you save files. So don\'t start the app, take screenshots or run a browser, and don\'t commit.';
+const WATCHING = 'They are looking at the app\'s own screens while you work: Evoke runs a private copy of the app with sample data and pictures each screen again as you save files. So don\'t start the app, take screenshots or run a browser, and don\'t commit.';
 const DRAWN = 'They are looking at drawings of the screens, not at the app running. Don\'t start the app, take screenshots or run a browser, and don\'t commit.';
 
 /** What goes back: the reply, and what came of it. */
 const whatToReturn = (o: { edits: boolean; drawn: boolean; versions: boolean; /** Nothing has a look yet. */ look: boolean }): string[] => [
   '- `concept`: your reply, as Markdown in a narrow column beside the screens. They see the screens, not files, so say things in terms of what is on them. `[words](box:<a screen\'s id>)` links them to that screen, and `[words](box:<a screen\'s id> "<what is on it>")` to something on it: the words it has in the drawing, exactly, or a CSS selector into the drawing for what has none or is larger (an icon, a card). A link takes them there on the canvas and outlines it, and when your reply comes in the canvas moves to what it links.',
-  ...(o.versions ? ['- `versions`: screens, or the flow, as they could be, up to 6, each with a `name` of a few words. For a screen, `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white. For the flow, give `flow` instead: `arrows`, every way there is in it as it should be (`from` and `to` are screens\' ids; `label` only where it is new or should say something else; `branch`, the name of the way it is on, when that isn\'t the main one), and `screens`, only those the app doesn\'t have: an `id` it keeps once built, `name`, `about`, `branch`, and its drawing as above (`from` can be a screen\'s id here). A screen that is new in another version goes by its id.' + (o.look ? ' `look` is how its screens look (below).' : '') + ' illuminate compares it with the flow as it is and shows what is new, moved or gone, so don\'t say so yourself.'] : []),
-  ...(o.edits ? [] : ['- `edits` and `creates`: you can\'t edit files, so write a change to the code down here and illuminate makes it exactly so. In `edits`, `find` is text copied from the file that occurs exactly once in it and `replace` what goes in its place; `creates` are new files. Read each file before you change it.']),
+  ...(o.versions ? ['- `versions`: screens, or the flow, as they could be, up to 6, each with a `name` of a few words. For a screen, `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white. For the flow, give `flow` instead: `arrows`, every way there is in it as it should be (`from` and `to` are screens\' ids; `label` only where it is new or should say something else; `branch`, the name of the way it is on, when that isn\'t the main one), and `screens`, only those the app doesn\'t have: an `id` it keeps once built, `name`, `about`, `branch`, and its drawing as above (`from` can be a screen\'s id here). A screen that is new in another version goes by its id.' + (o.look ? ' `look` is how its screens look (below).' : '') + ' Evoke compares it with the flow as it is and shows what is new, moved or gone, so don\'t say so yourself.'] : []),
+  ...(o.edits ? [] : ['- `edits` and `creates`: you can\'t edit files, so write a change to the code down here and Evoke makes it exactly so. In `edits`, `find` is text copied from the file that occurs exactly once in it and `replace` what goes in its place; `creates` are new files. Read each file before you change it.']),
   '- `flow`: true when, after your change to the code, the app has a screen more or less, or people get from one to another differently; or, if you built a version of the flow, its name. The flow is then drawn again.',
   '- `another`: only when they want to work on a different part of the app, or on something of its own that it doesn\'t have. `what`, in their words, starts a flow for it on a page of its own; `id` is for one they have already. It shows under your reply as a link, and this page stays as it is.',
   ...(o.drawn ? DRAWINGS_AFTER.map((l) => `- ${l}`) : []),
@@ -66,7 +66,7 @@ export function chatPrompt(o: {
   const draws = !!o.set || empty;
   const look = empty && (!o.set || o.flows.some((v) => v.look));
   return [
-    'The person is on illuminate\'s design page for this app: its screens on a canvas, and beside them this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
+    'The person is on Evoke\'s design page for this app: its screens on a canvas, and beside them this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
     '',
     `They said: "${o.said}"`,
     ...(open ? [`- They have the screen "${open.name}" (\`${open.id}\`) open${o.address ? `, at ${o.address} in the app` : ''}.`] : o.about.version ? [] : empty && !o.flows.length ? ['- The canvas is empty.'] : ['- They are looking at the whole flow.']),
@@ -82,13 +82,13 @@ export function chatPrompt(o: {
     ...arrowsOf(o.flow),
     '',
     ...flowSection(o.flows),
-    ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : (o.about.picked ?? []).map((s) => s.id)), `The other screens' drawings are in \`.illuminate/drawings/${o.mapId}.json\`.`, ''] : []),
+    ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : (o.about.picked ?? []).map((s) => s.id)), `The other screens' drawings are in \`.evoke/drawings/${o.mapId}.json\`.`, ''] : []),
     ...(empty ? [...newScreensRules(look), ''] : []),
     ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, '```html', v.sketch.html, '```', ...(v.sketch.css ? ['```css', v.sketch.css, '```'] : []), '']),
     '## What you have here',
     o.edits ? o.undo ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read and to change, as in any conversation. What you change shows on the page.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
     ...(o.undo ? [] : ['- No Undo yet, though: this folder isn\'t a git repo with a commit. Say so before you change code here, and offer to set one up.']),
-    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own.${o.edits ? ' `illuminate_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
+    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
     `- ${o.drawn ? DRAWN : WATCHING}`,
     '',
     '## What to return',
@@ -99,7 +99,7 @@ export function chatPrompt(o: {
 }
 
 /** Versions that couldn't be shown, sent back once. */
-export const versionsAgainPrompt = (problems: readonly string[]): string => ['illuminate couldn\'t show some of the versions you drew:', ...problems.map((p) => `- ${p}`), '', 'Return your reply again (`concept`), with only those in `versions`, put right. Everything else you returned has arrived.'].join('\n');
+export const versionsAgainPrompt = (problems: readonly string[]): string => ['Evoke couldn\'t show some of the versions you drew:', ...problems.map((p) => `- ${p}`), '', 'Return your reply again (`concept`), with only those in `versions`, put right. Everything else you returned has arrived.'].join('\n');
 
 const screensOf = (map: CodeMap) => map.nodes.map((n) => `- \`${n.id}\` "${n.name}"${n.branch ? ` (on the way "${n.branch}")` : ''}: ${n.explain?.concept ?? ''} [${n.evidence.map((e) => `${e.file}:${e.line}`).join(', ')}]`);
 const arrowsOf = (flow: Flow) => {

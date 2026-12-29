@@ -10,8 +10,8 @@ export function App() {
   if (!token) {
     return (
       <main className="home">
-        <h1>Open illuminate from its link</h1>
-        <p className="muted lede">Use the link illuminate printed in your terminal (it ends in <code>?t=…</code>).</p>
+        <h1>Open Evoke from its link</h1>
+        <p className="muted lede">Use the link Evoke printed in your terminal (it ends in <code>?t=…</code>).</p>
       </main>
     );
   }
@@ -21,7 +21,7 @@ export function App() {
 function Pages() {
   const [stopped, setStopped] = useState(false);
   // Stopping closes the tab. Browsers only let a page close itself in some cases (a tab with one page of history), so
-  // when that's refused the tab says illuminate stopped instead.
+  // when that's refused the tab says Evoke stopped instead.
   const onStopped = useCallback(() => {
     window.close();
     setStopped(true);

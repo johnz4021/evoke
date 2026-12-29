@@ -1,7 +1,7 @@
 // What the agent is told to find an app's screens and how people get from one to the next, and to put right what the
 // checker couldn't confirm. What it is told in the conversation on a flow's page is in ux-prompts.ts, and for drawing
 // screens in drawing-prompts.ts.
-import type { CheckReport } from '@illuminate/core';
+import type { CheckReport } from '@evoke/core';
 
 /** What a screen and an arrow are, wherever the agent writes them: a new flow, and one brought up to the code. */
 export const FLOW_RULES = [
@@ -23,7 +23,7 @@ export const flowPrompt = (typed: string, headStart: string): string => [
   '- Include every screen on the way, up to about 10, and the few states that matter for the design. Leave out screens that aren\'t part of what they asked for.',
   ...FLOW_RULES,
   '- They may have asked for something the app doesn\'t have. If none of its screens are there yet, return `screens` and `arrows` empty: it is drawn as something new next. Don\'t put other screens in their place.',
-  '- illuminate shows the screens themselves; you are asked to draw them after this.',
+  '- Evoke shows the screens themselves; you are asked to draw them after this.',
   '',
   '## What to return',
   '- `title`: what this part of the app is called, in a few words, the way they would say it ("Signing up").',

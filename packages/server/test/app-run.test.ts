@@ -23,12 +23,12 @@ const write = (root: string, files: Record<string, string>) => {
   }
 };
 let app: RunningApp | null = null;
-const runs = process.env.ILLUMINATE_RUNS;
+const runs = process.env.EVOKE_RUNS;
 afterEach(() => {
   app?.stop();
   app = null;
-  if (runs === undefined) delete process.env.ILLUMINATE_RUNS;
-  else process.env.ILLUMINATE_RUNS = runs;
+  if (runs === undefined) delete process.env.EVOKE_RUNS;
+  else process.env.EVOKE_RUNS = runs;
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -50,7 +50,7 @@ http.createServer(async (req, res) => {
 }).listen(Number(at('-p')), at('-H'));
 `;
 function project(): string {
-  const root = temp('illuminate-app-');
+  const root = temp('evoke-app-');
   write(root, {
     'web/package.json': JSON.stringify({ dependencies: { next: '1.0.0' } }),
     'web/node_modules/next/dist/bin/next': NEXT,
@@ -60,7 +60,7 @@ function project(): string {
     'web/.git/HEAD': 'ref',
     'api/main.py': 'print(1)',
   });
-  process.env.ILLUMINATE_RUNS = temp('illuminate-runs-');
+  process.env.EVOKE_RUNS = temp('evoke-runs-');
   return root;
 }
 const start = async (root: string, replies: SampleReply[] = [], env: { name: string; value: string }[] = []) => {
@@ -103,7 +103,7 @@ describe('the private copy', () => {
 
   it('is kept from the network, what is already running here, and the project; sample data answers instead', async () => {
     const root = project();
-    process.env.ILLUMINATE_TEST_SECRET = 'mine';
+    process.env.EVOKE_TEST_SECRET = 'mine';
     const database = net.createServer((s) => s.destroy());
     await new Promise<void>((r) => database.listen(0, '127.0.0.1', r));
     const { port } = database.address() as net.AddressInfo;
@@ -117,15 +117,15 @@ describe('the private copy', () => {
       expect(env.API_URL).toBe('http://sample');
       expect(env.NODE_OPTIONS).not.toContain('--inspect');
       expect(env.PATH).not.toContain('/evil');
-      expect(env.ILLUMINATE_TEST_SECRET).toBeUndefined();
+      expect(env.EVOKE_TEST_SECRET).toBeUndefined();
     } finally {
-      delete process.env.ILLUMINATE_TEST_SECRET;
+      delete process.env.EVOKE_TEST_SECRET;
       database.close();
     }
   });
 
   it.runIf(process.platform === 'darwin')('can\'t write outside its copy on a Mac', async () => {
-    const home = fs.mkdtempSync(path.join(os.homedir(), '.illuminate-test-'));
+    const home = fs.mkdtempSync(path.join(os.homedir(), '.evoke-test-'));
     dirs.push(home);
     const { at, tries } = await start(project());
     expect(await tries('write', path.join(home, 'x'))).toMatch(/^refused/);
@@ -173,6 +173,6 @@ describe('asking once for each project', () => {
     rememberMayRun(root, false);
     expect(mayRun(root)).toBe(false);
     expect(fs.readdirSync(root).sort()).toEqual(['api', 'web']);
-    expect(mayRun(temp('illuminate-other-'))).toBeNull();
+    expect(mayRun(temp('evoke-other-'))).toBeNull();
   });
 });

@@ -2,7 +2,7 @@
 // could be, drawn by the agent or by the person on the canvas. Nobody says what a version changes: it is a flow, and
 // what is new, moved or gone in it is worked out here, against the flow as the code has it. It is kept as that
 // difference, so it still lies right over the flow when the code changes underneath it.
-import type { CodeMap } from '@illuminate/core';
+import type { CodeMap } from '@evoke/core';
 import type { Sketch } from './drawings';
 
 export type FlowScreen = {

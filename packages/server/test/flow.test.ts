@@ -138,7 +138,7 @@ describe('putting files back', () => {
   const read = (f: string) => readFileSync(join(root, f), 'utf8');
 
   it('restores edits, deletions, new files and work that wasn\'t committed, and never looks at secrets', () => {
-    root = mkdtempSync(join(tmpdir(), 'illuminate-back-'));
+    root = mkdtempSync(join(tmpdir(), 'evoke-back-'));
     git('init', '-q');
     for (const f of ['kept.js', 'edited.js', 'gone.js']) write(f, `${f} committed`);
     git('add', '-A');
@@ -161,7 +161,7 @@ describe('putting files back', () => {
   });
 
   it('knows what was written where there is no git yet, also when it is set up meanwhile, but keeps nothing to take back', () => {
-    root = mkdtempSync(join(tmpdir(), 'illuminate-back-'));
+    root = mkdtempSync(join(tmpdir(), 'evoke-back-'));
     write('notes.md', 'an idea');
     write('same.md', 'x');
     write('.env', 'KEY=1');

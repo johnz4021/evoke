@@ -1,5 +1,5 @@
 // Runs as Claude Code or Codex takes steps, and when a turn ends (finished, interrupted, or cut off by an error). In a
-// session that uses illuminate, it passes that to illuminate on this machine, and gives the agent what comes back:
+// session that uses Evoke, it passes that to Evoke on this machine, and gives the agent what comes back:
 // something the person said on the page meanwhile, or that they pressed Stop (hosts/steps.ts). It passes on which tools
 // ran, what a command or helper is for (in the agent's words, else the command), and the latest thing the agent wrote,
 // read from the end of its conversation file; nothing else. In any other session it does nothing.
@@ -18,8 +18,8 @@ function whatOf(name, input) {
 
 /**
  * The agent's latest words about its work, from the end of its conversation file (Claude Code: an `assistant` entry's
- * text; Codex: an assistant `message`). Not a line that leads straight into one of illuminate's own tools ("I'll pick up
- * the request from the page"): that is about illuminate, not the work. Nothing from before the person's latest message.
+ * text; Codex: an assistant `message`). Not a line that leads straight into one of Evoke's own tools ("I'll pick up
+ * the request from the page"): that is about Evoke, not the work. Nothing from before the person's latest message.
  * Neither agent promises the file's format, so anything unexpected just means no words.
  */
 function wordsOf(file) {
@@ -47,7 +47,7 @@ function wordsOf(file) {
       for (let j = parts.length - 1; j >= 0; j--) {
         const c = parts[j];
         if (c?.type === 'tool_use') next = String(c.name ?? '');
-        else if ((c?.type === 'text' || c?.type === 'output_text') && String(c.text ?? '').trim()) return /illuminate/.test(next) ? '' : String(c.text).trim().slice(0, 600);
+        else if ((c?.type === 'text' || c?.type === 'output_text') && String(c.text ?? '').trim()) return /(?:^|[_ ])evoke_/.test(next) ? '' : String(c.text).trim().slice(0, 600);
       }
     }
   } catch {
@@ -62,7 +62,7 @@ try {
   let input = '';
   for await (const chunk of process.stdin) input += chunk;
   const e = JSON.parse(input);
-  const file = join(homedir(), '.cache', 'illuminate', 'work', `${String(e.session_id ?? '').replace(/[^\w-]/g, '').slice(0, 80)}.json`);
+  const file = join(homedir(), '.cache', 'evoke', 'work', `${String(e.session_id ?? '').replace(/[^\w-]/g, '').slice(0, 80)}.json`);
   const { port, secret } = JSON.parse(readFileSync(file, 'utf8'));
   const body = JSON.stringify({
     event: e.hook_event_name,
@@ -84,7 +84,7 @@ try {
     words: e.agent_id ? '' : wordsOf(e.transcript_path),
   });
   await new Promise((resolve) => {
-    const req = request({ host: '127.0.0.1', port, method: 'POST', agent: false, timeout: 3000, headers: { 'x-illuminate-secret': secret, 'content-type': 'application/json' } }, (res) => {
+    const req = request({ host: '127.0.0.1', port, method: 'POST', agent: false, timeout: 3000, headers: { 'x-evoke-secret': secret, 'content-type': 'application/json' } }, (res) => {
       let out = '';
       res.setEncoding('utf8');
       res.on('data', (d) => { out += d; });
@@ -95,12 +95,12 @@ try {
     });
     req.on('timeout', () => req.destroy());
     req.on('error', (err) => {
-      // That illuminate is gone (its session was closed, or it crashed).
+      // That Evoke is gone (its session was closed, or it crashed).
       if (err.code === 'ECONNREFUSED') rmSync(file, { force: true });
       resolve();
     });
     req.end(body);
   });
 } catch {
-  // This session doesn't use illuminate: not our business.
+  // This session doesn't use Evoke: not our business.
 }

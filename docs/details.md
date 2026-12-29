@@ -1,4 +1,4 @@
-# illuminate-ux: the details
+# Evoke: the details
 
 The [README](../README.md) covers installing and using it. This page is the rest.
 
@@ -8,7 +8,7 @@ The [README](../README.md) covers installing and using it. This page is the rest
    get from one to the next, and the ways that branch off. A plain program checks each of them against the code.
    If the app doesn't have it yet, the flow starts empty and Claude draws a first version of it instead.
 2. **Drawing them.** Claude draws each screen from its code, a few at a time, as HTML with your app's colours, fonts, sizes and
-   words. The drawings are shown in a frame that can't run anything or load anything from the internet. illuminate looks up the
+   words. The drawings are shown in a frame that can't run anything or load anything from the internet. Evoke looks up the
    words on them in your code, and a drawing lists the ones it can't find.
 3. **Talking.** What you say goes to the Claude Code session that opened the page, with the screen you had open, what you
    clicked and which version you were looking at. Claude decides whether to answer, draw or change the code. No rules
@@ -26,14 +26,14 @@ the app and show its real screens instead. It asks first, and your `.env` files 
 - **Its questions, and Claude Code's permission prompts,** show on the page as well as in your terminal. The first answer
   counts.
 
-The page's server stops by itself a little after you close the last tab, or when you press Stop illuminate. Type
-`/illuminate:ux` again and everything is still there.
+The page's server stops by itself a little after you close the last tab, or when you press Stop Evoke. Type
+`/evoke` again and everything is still there.
 
 ## Without Claude Code
 
-`illume "signing up"` does the same from a terminal, with an `ANTHROPIC_API_KEY`. `illume` alone opens the start page,
-`illume list` prints your flows and `illume open <flow-id>` opens one. It isn't installed by the plugin: from a checkout,
-`npm run illume -- "signing up" --repo ../your-app`.
+`evoke "signing up"` does the same from a terminal, with an `ANTHROPIC_API_KEY`. `evoke` alone opens the start page,
+`evoke list` prints your flows and `evoke open <flow-id>` opens one. It isn't installed by the plugin: from a checkout,
+`npm run evoke -- "signing up" --repo ../your-app`.
 
 ## From a checkout
 
@@ -50,10 +50,10 @@ npm run typecheck
 
 | Package | What it does |
 | --- | --- |
-| `@illuminate/facts` | What the code says, read without a model: imports, components, routes. |
-| `@illuminate/core` | The format of a flow and its drawings, the checker, and reading the repo without ever reading secrets. |
-| `@illuminate/server` | The requests to Claude, the page's state, the local server, and the `illume` command. |
-| `@illuminate/viewer` | The page in the browser. |
+| `@evoke/facts` | What the code says, read without a model: imports, components, routes. |
+| `@evoke/core` | The format of a flow and its drawings, the checker, and reading the repo without ever reading secrets. |
+| `@evoke/server` | The requests to Claude, the page's state, the local server, and the `evoke` command. |
+| `@evoke/viewer` | The page in the browser. |
 
 ## Releases
 

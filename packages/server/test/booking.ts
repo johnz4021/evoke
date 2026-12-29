@@ -29,7 +29,7 @@ function installPackages(root: string) {
 
 /** A copy of the app, committed, so what changes can be undone. `run`: with its packages, so it can be run. */
 export function copyBooking(run = false): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'illuminate-booking-')));
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'evoke-booking-')));
   cpSync(FIXTURE, root, { recursive: true });
   writeFileSync(join(root, '.gitignore'), 'node_modules/\n');
   if (run) installPackages(root);

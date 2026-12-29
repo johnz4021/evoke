@@ -20,7 +20,7 @@ const read = (p) => JSON.parse(fs.readFileSync(path.join(root, p), 'utf8'));
 const deps = {};
 for (const ws of ['facts', 'core', 'server']) {
   for (const [name, version] of Object.entries(read(`packages/${ws}/package.json`).dependencies ?? {})) {
-    if (name.startsWith('@illuminate/') || name === 'tsx') continue;
+    if (name.startsWith('@evoke/') || name === 'tsx') continue;
     if (deps[name] && deps[name] !== version) throw new Error(`${name} is pinned to ${deps[name]} and ${version}`);
     deps[name] = version;
   }
@@ -50,9 +50,9 @@ const built = await build({
   external: [...SEPARATE, ...ABSENT].flatMap((d) => [d, `${d}/*`]),
   metafile: true,
   // Bundled ESM still meets packages that call require(); give it one.
-  banner: { js: "import { createRequire as __illuminateRequire } from 'node:module'; const require = __illuminateRequire(import.meta.url);" },
-  // The version the server reports, and compares with npm's latest to say when an update is out (updates.ts).
-  define: { __ILLUMINATE_VERSION__: JSON.stringify(version) },
+  banner: { js: "import { createRequire as __evokeRequire } from 'node:module'; const require = __evokeRequire(import.meta.url);" },
+  // The version the server reports.
+  define: { __EVOKE_VERSION__: JSON.stringify(version) },
   logLevel: 'info',
 });
 
@@ -86,7 +86,7 @@ fs.copyFileSync(path.join(root, 'README.md'), path.join(out, 'README.md'));
 fs.copyFileSync(path.join(root, 'LICENSE'), path.join(out, 'LICENSE'));
 
 const pkg = JSON.parse(fs.readFileSync(path.join(out, 'package.json'), 'utf8'));
-// The Agent SDK is only for the standalone CLI (`illume "<question>"`), and it brings a whole Claude Code binary (about
+// The Agent SDK is only for the standalone CLI (`evoke "<part of the app>"`), and it brings a whole Claude Code binary (about
 // 250 MB). The plugin and channel use the person's own Claude Code instead, and with it as a dependency their first
 // `npx` start downloaded so much that Claude Code gave up waiting ("Connection closed"). So it's an optional peer:
 // npm doesn't install it, and the CLI says how to when it's asked to call Claude (`loadSdk` in agent.ts).

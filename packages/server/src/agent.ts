@@ -1,8 +1,8 @@
-// The one place illuminate talks to a model: a read-only Claude Agent SDK session that returns structured output.
+// The one place Evoke talks to a model: a read-only Claude Agent SDK session that returns structured output.
 // Read, Grep and Glob only; secret files are refused and left out of searches. Tests swap in a fake `Agent`.
 import * as path from 'node:path';
 import type { HookCallback, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
-import { isSecretPath } from '@illuminate/core';
+import { isSecretPath } from '@evoke/core';
 
 /** Something the agent's own program needs the person's permission for before it can go on (hosts/permissions.ts). */
 export type Asking = {
@@ -78,7 +78,7 @@ export type AgentRequest = {
 export type AgentResponse = { output: unknown; sessionId: string | null; cost: number | null };
 export type Agent = (req: AgentRequest) => Promise<AgentResponse>;
 
-export const DEFAULT_MODEL = process.env.ILLUMINATE_MODEL ?? 'claude-opus-5-5';
+export const DEFAULT_MODEL = process.env.EVOKE_MODEL ?? 'claude-opus-5-5';
 const READ_ONLY = ['Read', 'Grep', 'Glob'];
 /** ripgrep glob that leaves secret files out of a search the model didn't scope itself. */
 const NOT_SECRETS = '!**/{.env,.env.*,*.pem,*.key,*.p12,id_rsa*,id_ed25519*,.npmrc,.netrc}';
@@ -129,8 +129,8 @@ async function loadSdk(): Promise<typeof import('@anthropic-ai/claude-agent-sdk'
     const missing = (e.code === 'ERR_MODULE_NOT_FOUND' || e.code === 'MODULE_NOT_FOUND') && String(e.message).includes(`'${AGENT_SDK}'`);
     if (!missing) throw err;
     throw new Error(
-      `illume needs ${AGENT_SDK} to ask Claude on its own. Install it next to illuminate ` +
-        `(npm i -g @johnz4021/illuminate ${AGENT_SDK}), or use illuminate from Claude Code with the plugin, which needs neither.`,
+      `Evoke needs ${AGENT_SDK} to ask Claude on its own. Install it next to Evoke ` +
+        `(npm i ${AGENT_SDK}), or use Evoke from Claude Code with the plugin, which needs neither.`,
     );
   }
 }

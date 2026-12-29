@@ -1,7 +1,7 @@
 // The checker: decides which screens and arrows of a flow the code actually backs. It reads the project and never writes.
 // One function, used everywhere a flow reaches a person: when it is made, after a change to the code, and whenever it is
 // opened. No model calls.
-import { squash } from '@illuminate/facts';
+import { squash } from '@evoke/facts';
 import type { CodeMap, Evidence } from './format';
 import { createRepoReader, type RepoReader } from './repo';
 import { checkScreen, type ScreenCheck } from './screens';

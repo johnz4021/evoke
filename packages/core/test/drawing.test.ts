@@ -45,7 +45,7 @@ describe('checking its words', () => {
 
 describe('fonts', () => {
   let root = '';
-  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'illuminate-font-')); mkdirSync(join(root, 'fonts')); });
+  beforeEach(() => { root = mkdtempSync(join(tmpdir(), 'evoke-font-')); mkdirSync(join(root, 'fonts')); });
   afterEach(() => rmSync(root, { recursive: true, force: true }));
   it('come from inside the repo, and only fonts', () => {
     writeFileSync(join(root, 'fonts/F.ttf'), 'f');

@@ -1,5 +1,5 @@
-// Which coding agent is doing illuminate's model work through the channel. Claude Code and Codex both start
-// `illume channel` as an MCP server; how each one works there lives in its own file under `hosts/`
+// Which coding agent is doing Evoke's model work through the channel. Claude Code and Codex both start
+// `evoke channel` as an MCP server; how each one works there lives in its own file under `hosts/`
 // (claude-code.ts, codex.ts), and this is the one place that tells them apart.
 // Codex's MCP client names itself "codex-mcp-client" in the initialize request (openai/codex, `codex-rs`).
 import { CLAUDE_CODE } from './hosts/claude-code';

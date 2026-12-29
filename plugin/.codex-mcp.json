@@ -1,10 +1,10 @@
 {
   "mcpServers": {
-    "illuminate": {
+    "evoke": {
       "command": "npx",
       "args": [
         "-y",
-        "https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz",
+        "https://github.com/johnz4021/illuminate-ux/releases/download/v0.2.0/evoke-0.2.0.tgz",
         "channel",
         "--via",
         "plugin"

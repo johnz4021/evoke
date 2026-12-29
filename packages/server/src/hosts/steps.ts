@@ -1,10 +1,10 @@
-// How illuminate follows an agent's session while it works, and speaks to it between steps. The plugin runs a small
+// How Evoke follows an agent's session while it works, and speaks to it between steps. The plugin runs a small
 // script (plugin/hooks/step.mjs) as the agent takes steps and when a turn ends, however it ends; the script passes that
 // to this listener and gives the agent whatever comes back.
 //
 // A script, not a hook that calls our MCP server: with the server not running, both Claude Code and Codex show an error
 // for such a hook after every step, in every project. The script finds the listener through a small file named after
-// the session, so in a session that never used illuminate it does nothing. Each agent's file says how the session's id is
+// the session, so in a session that never used Evoke it does nothing. Each agent's file says how the session's id is
 // learnt. Local only: 127.0.0.1, with a secret that is only in that file (readable by this user).
 // Hooks: https://code.claude.com/docs/en/hooks, https://learn.chatgpt.com/docs/hooks
 import * as crypto from 'node:crypto';
@@ -15,7 +15,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 
 /** Where the session files go. `plugin/hooks/step.mjs` uses the same folder and names. */
-export const WORK_DIR = path.join(os.homedir(), '.cache', 'illuminate', 'work');
+export const WORK_DIR = path.join(os.homedir(), '.cache', 'evoke', 'work');
 
 /** What the script passes on. */
 export type Step = {
@@ -68,7 +68,7 @@ export function createSteps(o: { onStep: (s: Step) => object; dir?: string }) {
         res.writeHead(status, { 'content-type': 'application/json', connection: 'close' });
         res.end(JSON.stringify(body));
       };
-      if (req.method !== 'POST' || req.headers['x-illuminate-secret'] !== secret) return done(403, {});
+      if (req.method !== 'POST' || req.headers['x-evoke-secret'] !== secret) return done(403, {});
       let body = '';
       req.setEncoding('utf8');
       req.on('data', (d: string) => {
@@ -95,7 +95,7 @@ export function createSteps(o: { onStep: (s: Step) => object; dir?: string }) {
   }));
 
   return {
-    /** A session uses this illuminate: its steps are passed on from now. */
+    /** A session uses this Evoke: its steps are passed on from now. */
     async know(id: unknown): Promise<void> {
       const session = word(id);
       if (!session || known.has(session)) return;

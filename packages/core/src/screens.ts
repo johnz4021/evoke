@@ -1,5 +1,5 @@
-// Pictures of the running app's screens: one is shown only if it is a picture illuminate took itself, saved under
-// `.illuminate/screens/` with a record of what was on it, and both still match. Also which of the project's own pictures
+// Pictures of the running app's screens: one is shown only if it is a picture Evoke took itself, saved under
+// `.evoke/screens/` with a record of what was on it, and both still match. Also which of the project's own pictures
 // may be shown (in drawings). No model calls, and nothing is written here: pictures are taken by the server.
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { isSafeRelativePath, type MapNode } from './format';
 import { isSecretPath } from './repo';
 
-export const SCREENS_DIR = '.illuminate/screens';
+export const SCREENS_DIR = '.evoke/screens';
 export const IMAGE_TYPES: Record<string, string> = {
   '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.avif': 'image/avif', '.svg': 'image/svg+xml',
 };
@@ -62,7 +62,7 @@ export function readCapture(root: string, id: string): { ok: true; capture: Capt
   } catch {
     return { ok: false, reason: `the image of capture ${id} is missing` };
   }
-  if (crypto.createHash('sha256').update(image).digest('hex') !== capture.sha256) return { ok: false, reason: `the image of capture ${id} isn't the one illuminate took` };
+  if (crypto.createHash('sha256').update(image).digest('hex') !== capture.sha256) return { ok: false, reason: `the image of capture ${id} isn't the one Evoke took` };
   return { ok: true, capture };
 }
 

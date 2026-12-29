@@ -1,8 +1,8 @@
-// The app's own screens on a flow. The agent writes sample data and how to reach each screen (app-plan.ts); illuminate
+// The app's own screens on a flow. The agent writes sample data and how to reach each screen (app-plan.ts); Evoke
 // runs a private copy of the app with it (app-run.ts) and pictures each screen (app-shots.ts). The agent never draws a
 // screen here, and a picture that isn't of the right screen isn't used. One round to fix what didn't work; what still
 // has no picture keeps its drawing (drawings.ts).
-import { check, parseMap, type CodeMap, type MapNode } from '@illuminate/core';
+import { check, parseMap, type CodeMap, type MapNode } from '@evoke/core';
 import type { Agent, Progress } from './agent';
 import { AppPlan } from './app-plan';
 import { appFiles, copyApp, findWebApp, lastLines, startApp, type AppFiles, type RunningApp, type WebApp } from './app-run';
@@ -15,7 +15,7 @@ import { saveCapture, type Shot } from './screens';
 /** The flow's screens that have no picture of the running app yet. */
 export const screenBoxes = (map: CodeMap): MapNode[] => map.nodes.filter((n) => n.kind === 'screen' && !n.screen);
 
-/** The app a flow's screens belong to, if illuminate can run it. */
+/** The app a flow's screens belong to, if Evoke can run it. */
 export const appOf = (root: string, map: CodeMap): ReturnType<typeof findWebApp> => {
   if (!findChrome()) return { ok: false, reason: 'there is no Chrome, Chromium, Edge or Brave on this machine' };
   return findWebApp(root, map.nodes.filter((n) => n.kind === 'screen').flatMap((n) => n.evidence.map((e) => e.file)));
@@ -29,7 +29,7 @@ const FRAMEWORK = { next: 'Next.js', vite: 'Vite' } as const;
 /** `base`: the sample data other screens of this flow already have, so new ones show the same people and things. */
 export function planPrompt(map: CodeMap, boxes: readonly MapNode[], app: WebApp, base?: AppPlan | null): string {
   return [
-    `illuminate will now picture the app's own screens for the flow you made ("${map.question}"). It runs a private copy of the app (${FRAMEWORK[app.kind]}, in ${app.dir || 'the repo\'s own folder'}) with no network, no database and no settings or keys, opens each screen in a browser, and takes its picture. You write the sample data the app gets in place of its servers, and how to reach each screen. You don't draw anything, and you can't edit or run anything.`,
+    `Evoke will now picture the app's own screens for the flow you made ("${map.question}"). It runs a private copy of the app (${FRAMEWORK[app.kind]}, in ${app.dir || 'the repo\'s own folder'}) with no network, no database and no settings or keys, opens each screen in a browser, and takes its picture. You write the sample data the app gets in place of its servers, and how to reach each screen. You don't draw anything, and you can't edit or run anything.`,
     '',
     '## The screens to picture',
     ...boxLines(boxes),
@@ -65,8 +65,8 @@ export function planPrompt(map: CodeMap, boxes: readonly MapNode[], app: WebApp,
 export function planRepairPrompt(results: readonly ScreenResult[], log: string, changed = false): string {
   return [
     changed
-      ? 'The app\'s code just changed, and illuminate can\'t reach these screens any more the way you said (a button may have new words, a page a new address, a request a new reply):'
-      : 'illuminate ran the app with your sample data. These screens aren\'t right yet:',
+      ? 'The app\'s code just changed, and Evoke can\'t reach these screens any more the way you said (a button may have new words, a page a new address, a request a new reply):'
+      : 'Evoke ran the app with your sample data. These screens aren\'t right yet:',
     ...results.map((r) => [
       `- \`${r.box}\`: ${r.problems.length ? r.problems.join('; ') : 'shown, but some of its data is missing'}.`,
       r.at ? `  It was at ${r.at}${r.text ? `, showing: "${r.text.slice(0, 350)}"` : ''}` : '',

@@ -15,7 +15,7 @@ import { createInterface } from 'node:readline';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = process.argv[2] || 'codex';
 await promisify(execFile)(cli, ['help', 'queue']);
-const home = await mkdtemp(path.join(os.tmpdir(), 'illuminate-queue-'));
+const home = await mkdtemp(path.join(os.tmpdir(), 'evoke-queue-'));
 const fixtures = path.join(root, 'packages/core/test/fixtures');
 const repo = path.join(home, 'care-app');
 let ticket;
@@ -53,8 +53,8 @@ try {
   await writeFile(path.join(home, 'config.toml'), [
     'model="gpt-5.4"', 'model_provider="fixture"', '[model_providers.fixture]',
     'name="fixture"', 'wire_api="responses"', 'base_url="http://127.0.0.1:' + model.address().port + '/v1"',
-    '[mcp_servers.illuminate]', 'command=' + JSON.stringify(process.execPath),
-    'args=' + JSON.stringify([path.join(root, 'packages/server/bin/illuminate.mjs'), 'channel']),
+    '[mcp_servers.evoke]', 'command=' + JSON.stringify(process.execPath),
+    'args=' + JSON.stringify([path.join(root, 'packages/server/bin/evoke.mjs'), 'channel']),
     'env={ CODEX_HOME=' + JSON.stringify(home) + ', PATH=' + JSON.stringify(path.isAbsolute(cli) ? path.dirname(cli) + path.delimiter + process.env.PATH : process.env.PATH) + ' }',
   ].join('\n'));
   server = spawn(cli, ['app-server', '--listen', 'stdio://'], {
@@ -84,40 +84,40 @@ try {
       send({ id, method, params });
     });
   }
-  await rpc('initialize', { clientInfo: { name: 'illuminate_test', version: '1' }, capabilities: { experimentalApi: true } });
+  await rpc('initialize', { clientInfo: { name: 'evoke_test', version: '1' }, capabilities: { experimentalApi: true } });
   send({ method: 'initialized' });
   const { thread } = await rpc('thread/start', { cwd: repo });
   await rpc('turn/start', { threadId: thread.id, input: [{ type: 'text', text: 'Initialize this session.' }] });
   await until(() => completed === 1, 'initial turn');
   async function tool(name, args) {
-    const result = await rpc('mcpServer/tool/call', { threadId: thread.id, server: 'illuminate', tool: name, arguments: args });
+    const result = await rpc('mcpServer/tool/call', { threadId: thread.id, server: 'evoke', tool: name, arguments: args });
     const text = result.content.map(item => item.text).join('\n');
     assert.ok(!result.isError, text);
     return text;
   }
-  const submit = (work, output) => tool('illuminate_submit', { request_id: work.match(/illuminate request (r\d+)/)[1], output });
-  const first = await tool('illuminate_ux', { repo, thread_id: thread.id, what: 'the patient page' });
+  const submit = (work, output) => tool('evoke_submit', { request_id: work.match(/Evoke request (r\d+)/)[1], output });
+  const first = await tool('evoke_flow', { repo, thread_id: thread.id, what: 'the patient page' });
   const page = new URL(first.match(/http:\/\/127[^\s]+/)[0]);
   const api = new URL('/api/maps/' + page.pathname.split('/').pop(), page);
-  const headers = { 'x-illuminate-token': page.searchParams.get('t'), 'content-type': 'application/json' };
+  const headers = { 'x-evoke-token': page.searchParams.get('t'), 'content-type': 'application/json' };
   const readFlow = async () => (await fetch(api, { headers })).json();
   let next = await submit(first, {
     title: 'Patient page', arrows: [],
     screens: [{ id: 'patient', name: 'Patient page', about: 'Who the patient is.', evidence: [{ file: 'src/ui/PatientPage.tsx', line: 10, text: '<h1>Patient</h1>' }] }],
   });
   next = await submit(next, { look: { frame: 'browser', css: '.p{padding:20px}' }, screens: [{ screen: 'patient', files: ['src/ui/PatientPage.tsx'], html: '<div class="p"><h1>Patient</h1></div>' }] });
-  assert.ok(!/illuminate request r/.test(next), next);
+  assert.ok(!/Evoke request r/.test(next), next);
   assert.equal((await readFlow()).agent.asks, 'page');
   const said = 'Why is this screen here?';
   assert.equal((await fetch(api + '/ux/message', {
     method: 'POST', headers, body: JSON.stringify({ said, box: 'patient' }),
   })).status, 202);
   await until(() => completed === 2 && ticket, 'queued turn');
-  const work = await tool('illuminate_next', { ticket });
+  const work = await tool('evoke_next', { ticket });
   assert.ok(work.includes(said));
   await submit(work, { concept: 'It is where staff start.' });
   assert.equal((await readFlow()).ux.edits.at(-1).reply, 'It is where staff start.');
-  assert.match(await tool('illuminate_next', { ticket }), /already been handled/);
+  assert.match(await tool('evoke_next', { ticket }), /already been handled/);
   console.log('Passed: what was said on the page reached its Codex thread, and the page has the reply.');
 } finally {
   lines?.close();

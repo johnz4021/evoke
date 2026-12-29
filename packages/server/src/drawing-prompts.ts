@@ -1,6 +1,6 @@
 // What the agent is told when it draws an app's screens from their code (drawings.ts): the same rules for any kind of
 // app. It writes HTML because that can be shown, changed and checked, whatever the app itself is written in.
-import { FRAMES, type CodeMap } from '@illuminate/core';
+import { FRAMES, type CodeMap } from '@evoke/core';
 import type { DrawingSet, Sketch } from './drawings';
 
 const size = (f: keyof typeof FRAMES) => `${FRAMES[f].width}×${FRAMES[f].height}`;
@@ -48,7 +48,7 @@ export function drawScreensPrompt(o: { map: CodeMap; ids: readonly string[]; /**
     'Return `screens` with `screen` (its id), `html`, `files`, and `light` where it is needed.',
   ].join('\n');
   return [
-    `The person works on the design of this app on illuminate's design page ("${o.map.question}"). Draw its screens for them, from the code. The app isn't run: your drawings are what they see, point at and change.`,
+    `The person works on the design of this app on Evoke's design page ("${o.map.question}"). Draw its screens for them, from the code. The app isn't run: your drawings are what they see, point at and change.`,
     '',
     ...DRAW_RULES,
     '',
@@ -64,7 +64,7 @@ export function drawScreensPrompt(o: { map: CodeMap; ids: readonly string[]; /**
 /** What wasn't right about drawings just returned. */
 export function drawAgainPrompt(problems: readonly string[], look: boolean): string {
   return [
-    'illuminate checked the drawings, and this isn\'t right:',
+    'Evoke checked the drawings, and this isn\'t right:',
     ...problems.slice(0, 40).map((p) => `- ${p}`),
     '',
     'Words that aren\'t in the files: copy them as the code has them; if the app fills them in, put `data-sample` on the smallest element that holds them; if they come from another file, add it to `files`.',
@@ -74,7 +74,7 @@ export function drawAgainPrompt(problems: readonly string[], look: boolean): str
 
 /** `drawings`, returned with a change that was built: what looks different now. */
 export const DRAWINGS_AFTER = [
-  '`drawings`: illuminate shows drawings of the screens, made from the code, not the running app. Return in `drawings.screens` each screen that looks different now from how it is drawn (`screen` is its id), and only those: usually `edits` (`find` is text that is in its drawing exactly once, `replace` what goes there; `all: true` to replace it everywhere), else a whole new `html`; `from`, a version\'s name, when you built it as that version shows it; and `files`, whole, if it is drawn from other files now. `drawings.look.add` is for CSS they need besides; it applies to every screen. Leave `drawings` out when nothing looks different from its drawing.',
+  '`drawings`: Evoke shows drawings of the screens, made from the code, not the running app. Return in `drawings.screens` each screen that looks different now from how it is drawn (`screen` is its id), and only those: usually `edits` (`find` is text that is in its drawing exactly once, `replace` what goes there; `all: true` to replace it everywhere), else a whole new `html`; `from`, a version\'s name, when you built it as that version shows it; and `files`, whole, if it is drawn from other files now. `drawings.look.add` is for CSS they need besides; it applies to every screen. Leave `drawings` out when nothing looks different from its drawing.',
 ];
 
 /** The screens and their drawings, for work in a session that may not have made them. */
@@ -89,7 +89,7 @@ export function drawingsSection(set: DrawingSet, names: ReadonlyMap<string, stri
 /** A planned screen that isn't in the app yet, drawn as if it were. */
 export function drawPlannedPrompt(o: { id: string; name: string; about: string; set: DrawingSet | null; beside: readonly { id: string; name: string }[]; /** Its drawing so far, when they said something else about it. */ now?: Sketch }): string {
   return [
-    `The person is adding a screen to this app's flow on illuminate's design page: "${o.name}".${o.about ? ` What they said about it: "${o.about}"` : ''} It isn't built. Draw it as it would look in the app, finished, so they can decide on it.`,
+    `The person is adding a screen to this app's flow on Evoke's design page: "${o.name}".${o.about ? ` What they said about it: "${o.about}"` : ''} It isn't built. Draw it as it would look in the app, finished, so they can decide on it.`,
     '',
     ...(o.set
       ? [...drawingsSection(o.set, new Map(o.beside.map((b) => [b.id, b.name])), o.beside.map((b) => b.id)), '', 'It goes next to the screens above. Use their classes, their parts and their tone, so it looks like it was always there. You have all you need here; read nothing.']

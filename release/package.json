@@ -1,6 +1,6 @@
 {
-  "name": "illuminate-ux",
-  "version": "0.1.0",
+  "name": "evoke",
+  "version": "0.2.0",
   "description": "Work on how your app looks and flows, on its own screens, with Claude Code beside you.",
   "license": "MIT",
   "type": "module",
@@ -16,7 +16,7 @@
     "design"
   ],
   "bin": {
-    "illume": "bin/illume.mjs"
+    "evoke": "bin/evoke.mjs"
   },
   "files": [
     "bin",

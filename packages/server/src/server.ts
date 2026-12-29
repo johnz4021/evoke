@@ -1,15 +1,15 @@
-// The local illuminate server: stores flows, has the agent find their screens and work on them (ux.ts), serves the
+// The local Evoke server: stores flows, has the agent find their screens and work on them (ux.ts), serves the
 // viewer, and streams progress over a WebSocket. Binds to 127.0.0.1 only. Every API call needs the random token from the
 // page URL, and requests whose Host or Origin isn't this server are refused (so other sites in the browser can't drive it).
-// With `autoStop` it stops itself once no illuminate tab is open and the agent isn't working, so it doesn't linger.
+// With `autoStop` it stops itself once no Evoke tab is open and the agent isn't working, so it doesn't linger.
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as http from 'node:http';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { QUESTION_MAX, capturePaths, check, readCapture, repoFont, repoImage, type CheckReport, type CodeMap } from '@illuminate/core';
-import { DEFAULT_IGNORE, listRepoFiles } from '@illuminate/facts';
+import { QUESTION_MAX, capturePaths, check, readCapture, repoFont, repoImage, type CheckReport, type CodeMap } from '@evoke/core';
+import { DEFAULT_IGNORE, listRepoFiles } from '@evoke/facts';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
 import { createDrawings } from './drawings';
@@ -26,7 +26,7 @@ import { createUx, SAID_MAX, UxError, type UxState } from './ux';
 export type JobKind = 'make' | 'ask';
 /**
  * Who does the model work, as the page shows it: `name` in "… is working", and where things are said to it. `page`: on
- * the page itself. `chat`: in the agent's chat, which then hands them to illuminate.
+ * the page itself. `chat`: in the agent's chat, which then hands them to Evoke.
  */
 export type PageAgent = {
   name: string;
@@ -67,12 +67,12 @@ export type ServerOptions = {
   model?: string;
   token?: string;
   viewerDir?: string;
-  /** The agent edits files itself (the channel: Claude Code, Codex); otherwise it writes a change down and illuminate makes it. */
+  /** The agent edits files itself (the channel: Claude Code, Codex); otherwise it writes a change down and Evoke makes it. */
   agentEdits?: boolean;
   /** How often to look for files written while the agent works (default 3 s). Tests use less. */
   recheckEvery?: number;
   /**
-   * Stop on its own when nobody is looking: no illuminate tab open and no job running, for `afterLastTabMs` (default 30 s,
+   * Stop on its own when nobody is looking: no Evoke tab open and no job running, for `afterLastTabMs` (default 30 s,
    * long enough for a reload) once a tab has connected, or `beforeFirstTabMs` (default 10 min) if none ever has.
    * Off unless set; the CLI turns it on.
    */
@@ -90,7 +90,7 @@ export type ServerOptions = {
   /** Who does the model work, for the page (default: Claude, on the page). */
   page?: PageAgent;
 };
-export type IlluminateServer = {
+export type EvokeServer = {
   url: string;
   port: number;
   token: string;
@@ -123,7 +123,7 @@ const MAX_BODY = 1_000_000;
 /** How long a tab counts as in view after it says so; the page says it every 5 s (viewer/src/api.ts). */
 const IN_VIEW_FOR_MS = 12_000;
 
-/** WebSocket close code that tells open tabs illuminate stopped on purpose, so they say so instead of reconnecting. */
+/** WebSocket close code that tells open tabs Evoke stopped on purpose, so they say so instead of reconnecting. */
 export const STOPPED_CLOSE_CODE = 4000;
 
 class HttpError extends Error {
@@ -132,7 +132,7 @@ class HttpError extends Error {
   }
 }
 
-export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
+export async function startServer(o: ServerOptions): Promise<EvokeServer> {
   const root = fs.realpathSync(o.root);
   const agent = o.agent ?? sdkAgent;
   const token = o.token ?? crypto.randomBytes(18).toString('base64url');
@@ -413,7 +413,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const parts = url.pathname.split('/').filter(Boolean).slice(1); // after "api"
     const m = req.method ?? 'GET';
     if (parts[0] === 'stop' && parts.length === 1 && m === 'POST') {
-      if (jobs.size || ux.busy()) throw new HttpError(409, `${page.name} is still working on a flow. Stop illuminate once it finishes, so the flow gets saved.`);
+      if (jobs.size || ux.busy()) throw new HttpError(409, `${page.name} is still working on a flow. Stop Evoke once it finishes, so the flow gets saved.`);
       res.on('finish', () => void stopSelf('requested'));
       return json(res, 200, { ok: true });
     }
@@ -535,7 +535,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const index = path.join(viewerDir, 'index.html');
     if (!fs.existsSync(index)) {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      return res.end('<!doctype html><meta charset="utf-8"><title>illuminate</title><p style="font:16px system-ui;margin:40px">The viewer isn\'t built yet. Run <code>npm run build</code> in the illuminate repo, then reload.</p>');
+      return res.end('<!doctype html><meta charset="utf-8"><title>Evoke</title><p style="font:16px system-ui;margin:40px">The viewer isn\'t built yet. Run <code>npm run build</code> in the Evoke repo, then reload.</p>');
     }
     const rel = decodeURIComponent(pathname).replace(/^\/+/, '');
     const file = path.resolve(viewerDir, rel);
@@ -558,7 +558,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
         if (url.pathname.startsWith('/api/')) {
           // Pictures and drawings are loaded by the browser itself, which can't send a header, so these read-only routes also take the token in the URL.
           const picture = req.method === 'GET' && /^\/api\/(screens|repo-asset|drawings)(\/|$)/.test(url.pathname) && tokenOk(url.searchParams.get('t'));
-          if (!picture && !tokenOk(req.headers['x-illuminate-token'])) throw new HttpError(401, 'Missing or wrong token. Open illuminate from the link it printed.');
+          if (!picture && !tokenOk(req.headers['x-evoke-token'])) throw new HttpError(401, 'Missing or wrong token. Open Evoke from the link it printed.');
           if (req.method !== 'GET' && !originOk(req)) throw new HttpError(403, 'Wrong origin.');
           return await api(req, res, url);
         }
@@ -584,7 +584,7 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
     const named = url.searchParams.get('m');
     const onMap = named && /^[a-z0-9-]{1,80}$/.test(named) ? named : null;
     wss.handleUpgrade(req, socket, head, (ws) => {
-      if (closing) return ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');
+      if (closing) return ws.close(STOPPED_CLOSE_CODE, 'Evoke stopped');
       clients.add(ws);
       if (onMap) {
         seen = { mapId: onMap, at: Date.now() };
@@ -635,18 +635,18 @@ export async function startServer(o: ServerOptions): Promise<IlluminateServer> {
   port = (server.address() as { port: number }).port;
   const url = `http://127.0.0.1:${port}`;
 
-  /** Tell open tabs illuminate stopped (they show that instead of reconnecting), then shut down. Safe to call twice. */
+  /** Tell open tabs Evoke stopped (they show that instead of reconnecting), then shut down. Safe to call twice. */
   const close = () =>
     (closing ??= (async () => {
       if (idleTimer) clearTimeout(idleTimer);
-      // The app being pictured stops with illuminate.
+      // The app being pictured stops with Evoke.
       pictures.stop();
       live.stop();
       drawings.stop();
       for (const t of uxTicks.values()) clearInterval(t);
       const goodbyes = [...clients].map((ws) => new Promise<void>((r) => {
         ws.once('close', () => r());
-        ws.close(STOPPED_CLOSE_CODE, 'illuminate stopped');
+        ws.close(STOPPED_CLOSE_CODE, 'Evoke stopped');
       }));
       await Promise.race([Promise.all(goodbyes), new Promise((r) => setTimeout(r, 500))]);
       for (const ws of clients) ws.terminate();

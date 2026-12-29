@@ -1,9 +1,9 @@
 // Pictures of the running app's screens: reading what is on a page in the browser (`readTab`), and keeping its picture
-// under `.illuminate/screens/` with a record of what was visible, which the checker reads.
+// under `.evoke/screens/` with a record of what was visible, which the checker reads.
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { capturePaths, type Capture, type CapturedElement } from '@illuminate/core';
+import { capturePaths, type Capture, type CapturedElement } from '@evoke/core';
 import type { Chrome } from './chrome';
 
 export const CAPTURE_WIDTH = 1280;

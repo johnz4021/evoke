@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Agent, AgentRequest } from '../src/agent';
 import { APP_PLAN_SCHEMA, DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_SCHEMA, FLOW_PATCH_SCHEMA } from '../src/schemas';
 import type { RealScreensOptions } from '../src/real-screens';
-import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
+import { startServer, type EvokeServer, type ServerEvent } from '../src/server';
 import { bookingAgent, copyBooking, removeBooking } from './booking';
 import { waitFor } from './helpers';
 
@@ -23,9 +23,9 @@ function shows(at: string, go: string): { tag: string; text: string }[] {
 const tools = (taken: string[]): Tools => ({
   find: () => ({ ok: true, app: { kind: 'vite', dir: '', copy: '', bin: 'x' } }),
   copy: async (root) => {
-    const at = mkdtempSync(join(tmpdir(), 'illuminate-copy-'));
+    const at = mkdtempSync(join(tmpdir(), 'evoke-copy-'));
     copies.push(at);
-    cpSync(root, at, { recursive: true, filter: (f) => !/\.git$|\.illuminate/.test(f) });
+    cpSync(root, at, { recursive: true, filter: (f) => !/\.git$|\.evoke/.test(f) });
     return at;
   },
   start: async () => ({ origin: 'http://127.0.0.1:9', log: () => '', stop: () => {} }),
@@ -42,16 +42,16 @@ const tools = (taken: string[]): Tools => ({
 });
 
 const copies: string[] = [];
-let server: IlluminateServer | null = null;
+let server: EvokeServer | null = null;
 let sockets: WebSocket[] = [];
 let events: ServerEvent[] = [];
 let root = '';
 let runs = '';
 let asked: AgentRequest[] = [];
 let taken: string[] = [];
-const before = process.env.ILLUMINATE_RUNS;
+const before = process.env.EVOKE_RUNS;
 beforeEach(() => {
-  runs = process.env.ILLUMINATE_RUNS = mkdtempSync(join(tmpdir(), 'illuminate-runs-'));
+  runs = process.env.EVOKE_RUNS = mkdtempSync(join(tmpdir(), 'evoke-runs-'));
   root = copyBooking();
   [events, asked, taken] = [[], [], []];
 });
@@ -62,12 +62,12 @@ afterEach(async () => {
   sockets = [];
   for (const d of [runs, ...copies.splice(0)]) rmSync(d, { recursive: true, force: true });
   removeBooking(root);
-  if (before === undefined) delete process.env.ILLUMINATE_RUNS;
-  else process.env.ILLUMINATE_RUNS = before;
+  if (before === undefined) delete process.env.EVOKE_RUNS;
+  else process.env.EVOKE_RUNS = before;
 });
 
 const call = async (method: string, path: string, body?: unknown) => {
-  const r = await fetch(`${server!.url}${path}`, { method, headers: { 'x-illuminate-token': server!.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  const r = await fetch(`${server!.url}${path}`, { method, headers: { 'x-evoke-token': server!.token, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   return { status: r.status, body: (await r.json()) as any };
 };
 const connect = async (query: string) => {
@@ -527,7 +527,7 @@ describe('screens drawn from the code', () => {
     expect(await shown(m, 'details')).toContain('Finish booking');
     for (const s of Object.values<any>(m.ux.drawings.screens)) expect(s).toMatchObject({ stale: false, notFound: [] });
     // Kept beside the flow, so opening it again draws nothing.
-    expect(existsSync(join(root, `.illuminate/drawings/${id}.json`))).toBe(true);
+    expect(existsSync(join(root, `.evoke/drawings/${id}.json`))).toBe(true);
   });
 
   it('are served so nothing in them can run, and only with the token', async () => {
@@ -695,7 +695,7 @@ describe('screens drawn from the code', () => {
     // Undone, the drawing goes with the screen.
     await ux(id, 'undo', { edit: m.ux.edits[1].id });
     await until(id, still);
-    expect(Object.keys(JSON.parse(code(`.illuminate/drawings/${id}.json`)).screens).sort()).toEqual(['booked', 'details', 'full', 'services', 'time']);
+    expect(Object.keys(JSON.parse(code(`.evoke/drawings/${id}.json`)).screens).sort()).toEqual(['booked', 'details', 'full', 'services', 'time']);
   });
 
   it('name words that aren\'t in the code, after asking once for them to be put right', async () => {
@@ -752,7 +752,7 @@ describe('a new flow', () => {
   });
 
   it('in an empty project comes in looks of its own, and the one that is built is the app\'s', async () => {
-    const at = mkdtempSync(join(tmpdir(), 'illuminate-new-'));
+    const at = mkdtempSync(join(tmpdir(), 'evoke-new-'));
     copies.push(at);
     writeFileSync(join(at, 'README.md'), '# An idea\n');
     const id = await start('An app to invite a friend to things', at);

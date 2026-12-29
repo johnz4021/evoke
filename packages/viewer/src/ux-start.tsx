@@ -18,9 +18,9 @@ export function Start({ onStopped }: { onStopped: () => void }) {
   const load = useCallback(() => {
     api.list().then((r) => { setRepo(r.repo); setFlows(flowsFrom(r)); setAgent((was) => updatedAgent(was, r.agent)); }, (e: Error) => setError(e.message));
   }, []);
-  // Stay connected while this page is open: it keeps illuminate running, and hears when it stops.
+  // Stay connected while this page is open: it keeps Evoke running, and hears when it stops.
   useEffect(() => connect((e) => { if (e.type === 'agent') setAgent(e.agent); else if (e.type === 'job' && e.job === 'make') load(); }, (on) => { if (on) load(); }, onStopped), [load, onStopped]);
-  useEffect(() => { document.title = 'New flow · illuminate'; }, []);
+  useEffect(() => { document.title = 'New flow · Evoke'; }, []);
 
   const start = () => {
     const what = text.trim();
@@ -31,7 +31,7 @@ export function Start({ onStopped }: { onStopped: () => void }) {
   return (
     <div className="app ux">
       <header className="topbar">
-        <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
+        <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />Evoke</a>
         <div className="topbar-flow"><strong className="ux-title">{repo}</strong></div>
         <StopButton busy={!!flows?.some((f) => f.making)} agentName={agent.name} onStopped={onStopped} onError={setError} />
       </header>

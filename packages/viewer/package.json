@@ -1,5 +1,5 @@
 {
-  "name": "@illuminate/viewer",
+  "name": "@evoke/viewer",
   "private": true,
   "type": "module",
   "scripts": {

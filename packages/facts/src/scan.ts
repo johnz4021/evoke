@@ -21,9 +21,9 @@ export type RepoScan = { files: string[]; fileFacts: Record<string, FileFacts>; 
 
 export const CODE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.mts'];
 
-/** Never scanned: illuminate's own output and common build output. */
+/** Never scanned: Evoke's own output and common build output. */
 export const DEFAULT_IGNORE = [
-  '.illuminate/**', '.codemap/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.next/**',
+  '.evoke/**', '.illuminate/**', '**/dist/**', '**/build/**', '**/coverage/**', '**/.next/**',
   // Installed packages, for repos that aren't in git (in git, ignored files are never listed).
   '**/venv/**', '**/.venv/**', '**/site-packages/**', '**/__pycache__/**',
 ];

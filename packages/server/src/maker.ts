@@ -2,7 +2,7 @@
 // them, the checker re-reads the code, and the agent gets up to `repairs` chances to put right what didn't check out. A
 // repair returns only the changes. The best attempt wins. A flow is saved in an older,
 // wider shape (core's format.ts); the agent never sees that.
-import { check, parseMap, patchMap, type CheckReport, type CodeMap, type ParseResult } from '@illuminate/core';
+import { check, parseMap, patchMap, type CheckReport, type CodeMap, type ParseResult } from '@evoke/core';
 import type { Agent, Progress } from './agent';
 import { headStart } from './hints';
 import { evidenceRepairPrompt, flowPrompt, patchRepairPrompt, shapeRepairPrompt } from './prompts';

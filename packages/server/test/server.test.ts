@@ -6,10 +6,10 @@ import WebSocket from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentRequest } from '../src/agent';
 import { FLOW_PATCH_SCHEMA, FLOW_SCHEMA } from '../src/schemas';
-import { startServer, type IlluminateServer, type ServerEvent } from '../src/server';
+import { startServer, type EvokeServer, type ServerEvent } from '../src/server';
 import { careAgent, CARE_FLOW, cleanup, copyCareApp, drawn, waitFor } from './helpers';
 
-let server: IlluminateServer;
+let server: EvokeServer;
 let root: string;
 let ws: WebSocket;
 const events: ServerEvent[] = [];
@@ -17,7 +17,7 @@ const asked: AgentRequest[] = [];
 const agent = careAgent({ asked });
 
 const api = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}, s = server) => {
-  const res = await fetch(`${s.url}${path}`, { method, headers: { 'x-illuminate-token': s.token, 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(`${s.url}${path}`, { method, headers: { 'x-evoke-token': s.token, 'content-type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as any };
 };
 const FLOW = '/api/maps/looking-after-patient';
@@ -35,7 +35,7 @@ afterAll(async () => {
   cleanup();
 });
 
-describe('the illuminate server', () => {
+describe('the Evoke server', () => {
   it('makes a flow of what they typed, shows it, then draws its screens', async () => {
     expect(await api('POST', '/api/maps', { question: 'looking after a patient' })).toEqual({ status: 202, body: { id: 'looking-after-patient' } });
     await waitFor(async () => (await api('GET', FLOW)).body.ux?.drawings.screens.leads?.v);
@@ -45,7 +45,7 @@ describe('the illuminate server', () => {
     const got = (await api('GET', FLOW)).body;
     expect(got.report.summary).toEqual({ claims: 5, confirmed: 5, unconfirmed: 0 });
     expect(got.map.nodes[0]).toMatchObject({ id: 'patient', kind: 'screen', explain: { concept: 'Staff see who the patient is.' } });
-    expect(existsSync(join(root, '.illuminate/maps/looking-after-patient.json'))).toBe(true);
+    expect(existsSync(join(root, '.evoke/flows/looking-after-patient.json'))).toBe(true);
     expect((await api('GET', '/api/maps')).body.maps).toMatchObject([{ id: 'looking-after-patient', title: 'Looking after a patient' }]);
   });
 
@@ -77,7 +77,7 @@ describe('the illuminate server', () => {
 
   it('keeps the conversation across a restart', async () => {
     expect((await api('POST', `${FLOW}/ux/message`, { said: 'Where do they start?' })).status).toBe(202);
-    const done = async (s: IlluminateServer) => { const m = (await api('GET', FLOW, undefined, {}, s)).body; return m.ux.edits[0]?.status === 'done' ? m : null; };
+    const done = async (s: EvokeServer) => { const m = (await api('GET', FLOW, undefined, {}, s)).body; return m.ux.edits[0]?.status === 'done' ? m : null; };
     await waitFor(() => done(server));
     const again = await startServer({ root, port: 0, agent, viewerDir: join(root, 'no-viewer') });
     try {
@@ -94,7 +94,7 @@ describe('the illuminate server', () => {
     expect((await fetch(`${server.url}/api/repo-asset?file=.env&t=${server.token}`)).status).toBe(404);
     expect((await api('POST', '/api/maps', { question: 'x' }, { origin: 'https://evil.example' })).status).toBe(403);
     const wrongHost = await new Promise<number>((resolve) => {
-      http.get({ host: '127.0.0.1', port: server.port, path: '/api/maps', headers: { host: 'evil.example', 'x-illuminate-token': server.token } }, (res) => resolve(res.statusCode ?? 0));
+      http.get({ host: '127.0.0.1', port: server.port, path: '/api/maps', headers: { host: 'evil.example', 'x-evoke-token': server.token } }, (res) => resolve(res.statusCode ?? 0));
     });
     expect(wrongHost).toBe(403);
     const refused = await new Promise<boolean>((resolve) => {

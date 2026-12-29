@@ -17,7 +17,7 @@ export const Evidence = z.object({
   text: z.string().min(1).max(400),
 });
 
-/** A picture of the running app that illuminate took itself: its id under `.illuminate/screens/`. */
+/** A picture of the running app that Evoke took itself: its id under `.evoke/screens/`. */
 export const Screen = z.object({ kind: z.literal('capture'), capture: Id });
 
 export const Area = z.object({ id: Id, label: z.string().min(1).max(40) });

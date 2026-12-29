@@ -1,4 +1,4 @@
-// Pictures of the running app: shown only when illuminate took them itself. And which of the project's own pictures a
+// Pictures of the running app: shown only when Evoke took them itself. And which of the project's own pictures a
 // drawing may use.
 import { createHash } from 'node:crypto';
 import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -31,12 +31,12 @@ describe('a picture of the running app', () => {
     expect(r.summary).toEqual({ claims: 5, confirmed: 5, unconfirmed: 0 });
   });
 
-  it('is left out when illuminate took none like it, its image was swapped, or its record isn\'t its own', () => {
+  it('is left out when Evoke took none like it, its image was swapped, or its record isn\'t its own', () => {
     const root = copyApp();
     expect(picture(root).screens.patient).toMatchObject({ status: 'unconfirmed', show: null, reasons: ['there is no capture scr-test1'] });
     save(root);
     writeFileSync(capturePaths(root, 'scr-test1').image, 'another picture');
-    expect(picture(root).screens.patient).toMatchObject({ show: null, reasons: [expect.stringContaining('isn\'t the one illuminate took')] });
+    expect(picture(root).screens.patient).toMatchObject({ show: null, reasons: [expect.stringContaining('isn\'t the one Evoke took')] });
     save(root);
     writeFileSync(capturePaths(root, 'scr-test1').record, JSON.stringify({ id: 'scr-other' }));
     expect(picture(root).screens.patient!.show).toBeNull();

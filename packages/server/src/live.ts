@@ -7,7 +7,7 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { readCapture, type Capture, type CodeMap } from '@illuminate/core';
+import { readCapture, type Capture, type CodeMap } from '@evoke/core';
 import type { Agent } from './agent';
 import { mayRun } from './app-consent';
 import { AppPlan } from './app-plan';
@@ -27,7 +27,7 @@ export type LiveState = {
   broken: Record<string, string>;
 };
 
-const planFile = (root: string, id: string) => path.join(root, '.illuminate', 'plans', `${id}.json`);
+const planFile = (root: string, id: string) => path.join(root, '.evoke', 'plans', `${id}.json`);
 const signature = (files: AppFiles) => crypto.createHash('sha256').update(JSON.stringify([...files].sort())).digest('hex');
 const squash = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
 

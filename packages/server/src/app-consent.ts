@@ -1,5 +1,5 @@
-// Whether illuminate may run a project's app to picture its screens: asked once for each project, on the page. Kept in
-// illuminate's own folder on this machine and not in the project, so a project can't come with the answer filled in.
+// Whether Evoke may run a project's app to picture its screens: asked once for each project, on the page. Kept in
+// Evoke's own folder on this machine and not in the project, so a project can't come with the answer filled in.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { runsDir } from './app-run';

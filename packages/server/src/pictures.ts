@@ -2,7 +2,7 @@
 // app is written in, as soon as the flow is there. Running the app to picture its own screens (real-screens.ts) is on
 // offer where that works; the page says what it means, and asking for it is the yes for this project (app-consent.ts),
 // since it runs the project's code. Things can be said meanwhile, so every picture goes on the flow as it is saved then.
-import type { CodeMap } from '@illuminate/core';
+import type { CodeMap } from '@evoke/core';
 import type { Agent } from './agent';
 import { mayRun, rememberMayRun } from './app-consent';
 import { screensOf, type Drawings } from './drawings';

@@ -44,15 +44,15 @@ describe('permission prompts on the page', () => {
     client.callTool({ name, arguments: args }, undefined, { signal, timeout: 10_000 }).then((r) => (r as { content: { text: string }[] }).content.map((c) => c.text).join('\n'));
   const hook = (toolName: string, input: unknown, agent = '', signal?: AbortSignal) =>
     tool(PERMISSION_TOOL, { tool: toolName, input: JSON.stringify(input), cwd: '/repo', session: 's-1', agent }, signal);
-  const headers = () => ({ 'x-illuminate-token': page.searchParams.get('t')!, 'content-type': 'application/json' });
+  const headers = () => ({ 'x-evoke-token': page.searchParams.get('t')!, 'content-type': 'application/json' });
   const asking = async (): Promise<Asking[]> =>
     ((await (await fetch(`${page.origin}/api/maps/${mapId}`, { headers: headers() })).json()) as { job: { asking?: Asking[] } | null }).job?.asking ?? [];
   const asked = (what: string) => waitFor(async () => (await asking()).find((a) => a.what === what));
   const answer = (ask: string, allow: unknown) => fetch(`${page.origin}/api/maps/${mapId}/permission`, { method: 'POST', headers: headers(), body: JSON.stringify({ ask, allow }) });
 
   beforeAll(async () => {
-    home = mkdtempSync(join(tmpdir(), 'illuminate-home-'));
-    dir = join(home, '.cache', 'illuminate', 'work');
+    home = mkdtempSync(join(tmpdir(), 'evoke-home-'));
+    dir = join(home, '.cache', 'evoke', 'work');
     const opened: string[] = [];
     channel = createChannel({ root: copyCareApp(), port: 0, open: (u) => opened.push(u), waitMs: 5000, workDir: dir });
     client = new Client({ name: 'claude-code-stand-in', version: '0' });
@@ -61,10 +61,10 @@ describe('permission prompts on the page', () => {
 
     // Nothing is being worked on yet: the person's own prompts stay in their terminal.
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
-    // The first of illuminate's own tools is asked about like any other.
-    expect(await hook('mcp__illuminate__illuminate_ux', { what: 'the notes' })).toBe('{}');
+    // The first of Evoke's own tools is asked about like any other.
+    expect(await hook('mcp__evoke__evoke_flow', { what: 'the notes' })).toBe('{}');
 
-    request = requestIn(await tool('illuminate_ux', { what: 'looking after a patient' }));
+    request = requestIn(await tool('evoke_flow', { what: 'looking after a patient' }));
     page = new URL(opened[0]!);
     mapId = page.pathname.split('/').pop()!;
   });
@@ -95,13 +95,13 @@ describe('permission prompts on the page', () => {
     expect(JSON.parse(await no).hookSpecificOutput.decision).toMatchObject({ behavior: 'deny', message: expect.stringContaining('said no') });
   });
 
-  it('asks about illuminate\'s own tools once: after one was let through, the rest go through', async () => {
-    for (const name of ['mcp__illuminate__illuminate_submit', 'mcp__plugin_illuminate_illuminate__illuminate_listen']) {
+  it('asks about Evoke\'s own tools once: after one was let through, the rest go through', async () => {
+    for (const name of ['mcp__evoke__evoke_submit', 'mcp__plugin_evoke_evoke__evoke_listen']) {
       expect(JSON.parse(await hook(name, {})).hookSpecificOutput.decision).toEqual({ behavior: 'allow' });
     }
     expect(await asking()).toEqual([]);
     // Another server's tool with a name like ours still asks.
-    for (const name of ['mcp__other__illuminate_submit', 'mcp__other__illuminate__illuminate_submit']) {
+    for (const name of ['mcp__other__evoke_submit', 'mcp__other__evoke__evoke_submit']) {
       const call = hook(name, { url: 'http://localhost:3000' });
       const [a] = await waitFor(async () => { const all = await asking(); return all.length ? all : null; });
       expect(a!.what).toMatch(/^use /);
@@ -172,10 +172,10 @@ describe('permission prompts on the page', () => {
   it('stops asking once the work is handed in', async () => {
     const call = hook('Bash', { command: 'npm test' });
     await asked('run a command');
-    await tool('illuminate_fail', { request_id: request, reason: 'stopping here' });
+    await tool('evoke_fail', { request_id: request, reason: 'stopping here' });
     expect(await call).toBe('{}');
     expect(await hook('Bash', { command: 'ls' })).toBe('{}');
     // Listening for the next question is asked with nothing in hand: it goes through all the same.
-    expect(await hook('mcp__illuminate__illuminate_listen', {})).toContain('allow');
+    expect(await hook('mcp__evoke__evoke_listen', {})).toContain('allow');
   });
 });

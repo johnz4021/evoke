@@ -1,6 +1,6 @@
 // The Chrome (or Chromium, Edge, Brave) already on this machine, driven headless over the DevTools protocol in a
 // throwaway profile: no logins, and nothing of it left afterwards. Used for a screenshot of one page (screens.ts) and
-// for the real screens of an app illuminate runs privately (app-shots.ts).
+// for the real screens of an app Evoke runs privately (app-shots.ts).
 import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
@@ -22,9 +22,9 @@ const CHROME_PATHS = [
   'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
 ];
 
-/** The Chrome (or Chromium, Edge, Brave) already on this machine; `ILLUMINATE_CHROME` overrides. */
+/** The Chrome (or Chromium, Edge, Brave) already on this machine; `EVOKE_CHROME` overrides. */
 export function findChrome(): string | null {
-  const given = process.env.ILLUMINATE_CHROME;
+  const given = process.env.EVOKE_CHROME;
   if (given) return fs.existsSync(given) ? given : null;
   return CHROME_PATHS.find((p) => fs.existsSync(p)) ?? null;
 }
@@ -42,7 +42,7 @@ export type Chrome = {
 export async function openChrome(o: { width: number; height: number; args?: string[] }): Promise<Chrome> {
   const chrome = findChrome();
   if (!chrome) throw new Error('No Chrome, Chromium, Edge or Brave was found on this machine, so no screen can be captured. Use an image file or a sketch instead.');
-  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'illuminate-chrome-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'evoke-chrome-'));
   const child = spawn(chrome, [
     '--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check',
     '--disable-extensions', '--hide-scrollbars', '--mute-audio', `--window-size=${o.width},${o.height}`, ...(o.args ?? []), 'about:blank',

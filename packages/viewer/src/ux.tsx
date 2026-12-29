@@ -82,7 +82,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     );
   }, [mapId]);
   useEffect(() => connect((e) => setP((was) => onEvent(was, e, mapId)), (on) => { if (on) load(); }, onStopped, mapId), [mapId, load, onStopped]);
-  useEffect(() => { document.title = p.question ? `${p.question} · design` : 'illuminate'; }, [p.question]);
+  useEffect(() => { document.title = p.question ? `${p.question} · Evoke` : 'Evoke'; }, [p.question]);
   // What went wrong goes away by itself.
   useEffect(() => {
     if (!error) return;
@@ -262,7 +262,7 @@ export function DesignPage({ mapId, onStopped }: { mapId: string; onStopped: () 
     <RealScreensContext.Provider value={real}>
     <div className="app ux">
       <header className="topbar">
-        <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />illuminate</a>
+        <a className="brand" href={pageUrl()}><i className="brand-mark" aria-hidden="true" />Evoke</a>
         <div className="topbar-flow">
           {screen || loose ? <><button className="linklike ux-crumb" onClick={() => setOpen(null)}>{p.question}</button><span className="muted">/</span><strong>{(screen ?? loose)!.name}</strong></> : <FlowMenu mapId={mapId} title={p.question} />}
           {fresh && !!flows.length && <span className="flow-status" title="These screens are only drawn. Go with a version to have it built.">Not built yet</span>}

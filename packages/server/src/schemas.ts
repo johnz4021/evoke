@@ -1,7 +1,7 @@
 // What the agent must return, as JSON Schema for structured output. Output is still validated with zod after it comes
 // back, and a flow with `parseMap` and the checker.
 import { z } from 'zod';
-import { Branch, Evidence, FrameKind } from '@illuminate/core';
+import { Branch, Evidence, FrameKind } from '@evoke/core';
 import { AppPlan } from './app-plan';
 
 /** Keywords some structured-output validators reject; zod enforces them after the fact anyway. */

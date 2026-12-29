@@ -1,9 +1,9 @@
-// The illuminate command.
-//   illume                      open the page: the flows there are, and where to start a new one
-//   illume "<what>"             work on a part of the app, or on something it doesn't have yet
-//   illume open [<flow-id>]     open a flow there is
-//   illume list                 list the flows
-//   illume channel              run inside Claude Code or Codex (an MCP server over stdio; they start it)
+// The Evoke command.
+//   evoke                      open the page: the flows there are, and where to start a new one
+//   evoke "<what>"             work on a part of the app, or on something it doesn't have yet
+//   evoke open [<flow-id>]     open a flow there is
+//   evoke list                 list the flows
+//   evoke channel              run inside Claude Code or Codex (an MCP server over stdio; they start it)
 // Options: --repo <dir> (default: current directory)  --port <n> (default 4317)  --no-open  --model <id>
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -38,13 +38,13 @@ function parseArgs(argv: string[]): Args {
   };
 }
 
-const HELP = `illume: work on how your app looks and flows, with Claude.
+const HELP = `evoke: work on how your app looks and flows, with Claude.
 
-  illume                       open the page: your flows, and where to start a new one
-  illume "<what>"              work on a part of the app ("signing up"), or something it doesn't have yet
-  illume open [<flow-id>]      open a flow you have
-  illume list                  list your flows
-  illume channel               run inside Claude Code or Codex (see the README)
+  evoke                       open the page: your flows, and where to start a new one
+  evoke "<what>"              work on a part of the app ("signing up"), or something it doesn't have yet
+  evoke open [<flow-id>]      open a flow you have
+  evoke list                  list your flows
+  evoke channel               run inside Claude Code or Codex (see the README)
 
 Options: --repo <dir>  --port <n>  --no-open  --model <id>
 Needs Claude: an Anthropic API key (ANTHROPIC_API_KEY). Inside Claude Code or Codex, it uses the session it runs in.`;
@@ -53,7 +53,7 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   // Started by an MCP client without `channel` (stdin is a pipe): say so where its logs show it, not on stdout.
   if (!process.stdin.isTTY && !process.argv.slice(2).length) {
-    console.error('illume was started with no command. To run it inside Claude Code or Codex, add `channel`.');
+    console.error('evoke was started with no command. To run it inside Claude Code or Codex, add `channel`.');
     process.exitCode = 1;
     return;
   }
@@ -66,7 +66,7 @@ async function main() {
 
   if (args.command === 'list') {
     const flows = createStore(args.repo).list();
-    if (!flows.length) return console.log('No flows yet. Try: illume "signing up"');
+    if (!flows.length) return console.log('No flows yet. Try: evoke "signing up"');
     for (const f of flows) console.log(`${f.id}  ${f.title ?? f.question}`);
     return;
   }
@@ -75,10 +75,10 @@ async function main() {
     root: args.repo,
     port: args.port,
     model: args.model,
-    // Stop once the last illuminate tab has been closed for a while (never while Claude is working), or from the page.
+    // Stop once the last Evoke tab has been closed for a while (never while Claude is working), or from the page.
     autoStop: {},
     onStop: (reason) => {
-      console.log(reason === 'requested' ? 'Stopped from the page.' : 'No illuminate tab is open, so illuminate stopped. Your flows are saved.');
+      console.log(reason === 'requested' ? 'Stopped from the page.' : 'No Evoke tab is open, so Evoke stopped. Your flows are saved.');
       process.exit(0);
     },
   });

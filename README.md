@@ -1,4 +1,4 @@
-# <img src="docs/images/logo.svg" alt="" width="34" align="center"> illuminate-ux
+# <img src="docs/images/logo.svg" alt="" width="34" align="center"> Evoke
 
 Work on how your app looks and flows, on its own screens, with Claude Code beside you.
 
@@ -24,14 +24,14 @@ through your own Claude Code session, and counts towards your plan like any Clau
 **1.** In a terminal, add the plugin:
 
 ```
-claude plugin install illuminate --marketplace johnz4021/illuminate-ux
+claude plugin install evoke --marketplace johnz4021/illuminate-ux
 ```
 
 **2.** Then download the part it runs. This takes up to a minute, once, and exits by itself. Don't skip it: Claude Code only
 waits 30 seconds for a plugin to start, which can be too short for a first download.
 
 ```
-npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.1.0/illuminate-ux-0.1.0.tgz channel </dev/null
+npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.2.0/evoke-0.2.0.tgz channel </dev/null
 ```
 
 **3.** Quit Claude Code if it's open, and start it in your app's folder:
@@ -44,25 +44,25 @@ claude
 **4.** Type:
 
 ```
-/illuminate:ux
+/evoke
 ```
 
-A page opens and asks what you want to work on. You can also say it straight away: `/illuminate:ux signing up`.
+A page opens and asks what you want to work on. You can also say it straight away: `/evoke signing up`.
 
-> **Already have the original [illuminate](https://github.com/johnz4021/illuminate)?** That is another project, and for now
-> both plugins have the same name, so remove it first: `claude plugin uninstall illuminate@illuminate`.
+> **Tried this when it was called illuminate-ux?** Remove that first: `claude plugin uninstall illuminate@illuminate-ux`. Evoke
+> brings your flows along the first time you open each project.
 
 Would you rather have Claude do it? Paste this into Claude Code:
 
 ```
-Install illuminate-ux for me by following https://raw.githubusercontent.com/johnz4021/illuminate-ux/main/INSTALL.md
+Install Evoke for me by following https://raw.githubusercontent.com/johnz4021/illuminate-ux/main/INSTALL.md
 ```
 
 Something not working? See [If it doesn't work](INSTALL.md#if-it-doesnt-work).
 
 ## Your first five minutes
 
-1. **Run `/illuminate:ux` with one part of your app**, the smaller the better. The page opens in your browser. Claude takes a
+1. **Run `/evoke` with one part of your app**, the smaller the better. The page opens in your browser. Claude takes a
    minute or two to find the screens, then draws them one after another. You can look around meanwhile.
 2. **Ask something vague**, like "this feels cold" or "is it clear what to do here?". Claude's reply links to what it means:
    the canvas goes there and outlines it.
@@ -79,9 +79,9 @@ Click a screen to open it, then anything on it: a button, a line of text, a pict
 "make this quieter" is enough. Claude decides what fits, as it would in your terminal: an answer, a drawing, or the
 change itself. You can add to what it's doing while it works.
 
-The purple links in a reply show you what it means. Here, *Finish booking* was clicked:
+The purple links in a reply show you what it means. Here, *Hand-Built Mugs* was clicked:
 
-![The canvas zoomed in on the details screen, with the Finish booking button outlined](docs/images/point.png)
+![The canvas zoomed in on the first screen, with one of its classes outlined](docs/images/point.png)
 
 ### Compare versions before anything is built
 
@@ -130,21 +130,21 @@ on its left and right.
 - **Which apps:** any whose code is on your machine. Tried on React Native (Expo), SwiftUI and web apps. Not tried yet: Flutter,
   Android and desktop apps.
 - **The screens are drawings, not screenshots.** They come close, but they show how the app looks and flows, not whether
-  it works. Names, dates and numbers on them can be made up. illuminate looks up the words in your code and says which
+  it works. Names, dates and numbers on them can be made up. Evoke looks up the words in your code and says which
   it couldn't find.
 - **It changes your code** when you ask for a change or press **Go with this one**. Undo needs a git repo with at least one commit, and works
-  until you stop illuminate.
+  until you stop Evoke.
 - **Privacy:** the page runs on your own machine and only your machine can open it. Claude Code reads your code as it always
-  does, and illuminate sends it nowhere else. Claude is told to leave secret files (`.env`, keys) alone.
-- **What it saves:** the flow and its drawings, in `.illuminate/` in your project. Add it to `.gitignore` if you don't want it
+  does, and Evoke sends it nowhere else. Claude is told to leave secret files (`.env`, keys) alone.
+- **What it saves:** the flow and its drawings, in `.evoke/` in your project. Add it to `.gitignore` if you don't want it
   in git.
 - **Claude Code only, for now.** Codex isn't supported here yet.
 
 ## Updating
 
 ```
-claude plugin marketplace update illuminate-ux
-claude plugin update illuminate@illuminate-ux
+claude plugin marketplace update evoke
+claude plugin update evoke@evoke
 ```
 
 Then do steps 2 and 3 of [Install](#install) again (the link in step 2 changes with each version).

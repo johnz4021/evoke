@@ -14,7 +14,7 @@
 // version of it was built. The flow itself always shows the app as it is now; what could be is a version of it.
 import * as crypto from 'node:crypto';
 import type { z } from 'zod';
-import { check, createRepoReader, FRAMES, parseMap, readCapture, type CodeMap, type FrameKind } from '@illuminate/core';
+import { check, createRepoReader, FRAMES, parseMap, readCapture, type CodeMap, type FrameKind } from '@evoke/core';
 import { drawPlannedPrompt } from './drawing-prompts';
 import { inLook, type AppLook, type Drawings, type DrawingSet, type DrawingsState, type Sketch } from './drawings';
 import { AgentStopped, type Agent, type Drew } from './agent';
@@ -70,7 +70,7 @@ export type UxEdit = {
   ms?: number;
   /** The screen's picture before, to compare with. */
   before?: string;
-  /** The same, where it is a drawing: its name (drawings.ts), known until illuminate stops. */
+  /** The same, where it is a drawing: its name (drawings.ts), known until Evoke stops. */
   drawnBefore?: string;
 };
 /** A turn as the page gets it: each version by the name its drawing is fetched by (null: it can't be shown any more). */
@@ -212,7 +212,7 @@ export function createUx(d: UxDeps) {
       edits: saved(stored).edits.map((e, _, all) => {
         const lost = (e.status === 'waiting' || e.status === 'working') && !mine.has(e.id);
         return {
-          ...e, ...(lost ? { status: 'failed' as const, reply: 'illuminate was closed before this was done.' } : {}), undoable: undoable(stored, e),
+          ...e, ...(lost ? { status: 'failed' as const, reply: 'Evoke was closed before this was done.' } : {}), undoable: undoable(stored, e),
           ...(e.another ? { another: { ...e.another, name: titles.get(e.another.id) ?? e.another.name } } : {}),
           versions: (e.versions ?? []).map((x) => ({ name: x.name, screen: x.screen, v: d.drawings.name(stored.meta.id, x.sketch, lookAt(stored, x.screen, e.flow)), built: isBuilt(x, all) })),
           // Drawn against a flow that has been changed since, the others say nothing true any more.
@@ -279,7 +279,7 @@ export function createUx(d: UxDeps) {
         problems = done.problems;
       } else problems = raw.error.issues.slice(0, 6).map((i) => `${i.path.join('.')}: ${i.message}`);
       if (attempt) throw new Error(`The change couldn't be made: ${problems.join('; ')}`);
-      res = await ask(['illuminate couldn\'t make that change:', ...problems.map((p) => `- ${p}`), '', 'Return it again, whole and corrected.'].join('\n'), res.sessionId);
+      res = await ask(['Evoke couldn\'t make that change:', ...problems.map((p) => `- ${p}`), '', 'Return it again, whole and corrected.'].join('\n'), res.sessionId);
     }
   }
 

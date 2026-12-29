@@ -1,4 +1,4 @@
-// Moving between the start page and flows without reloading the page, so the connection to illuminate (and what's on screen)
+// Moving between the start page and flows without reloading the page, so the connection to Evoke (and what's on screen)
 // carries over. Links inside the app are plain <a href>s; a click on one is turned into a navigation here.
 import { useEffect, useState } from 'react';
 

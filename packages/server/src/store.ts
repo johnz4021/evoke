@@ -1,9 +1,8 @@
-// Flows on disk, in the target project: `.illuminate/maps/<id>.json`. Each file is the flow as the code has it (a map made
-// of screens, core's format.ts) with the conversation on its page and the versions people made of it. Maps of the code
-// that the original illuminate saved in the same folder are left alone, and never listed or opened.
+// Flows on disk, in the target project: `.evoke/flows/<id>.json`. Each file is the flow as the code has it (screens and
+// arrows, in the shape of core's format.ts) with the conversation on its page and the versions people made of it.
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseMap, removeFromMap, slugify, type CodeMap } from '@illuminate/core';
+import { parseMap, removeFromMap, slugify, type CodeMap } from '@evoke/core';
 import type { FlowVersion, UxEdit } from './ux';
 
 export type MapMeta = {
@@ -17,7 +16,7 @@ export type MapMeta = {
   cost: number;
   /** What the flow is called, in a few words: its question can be a whole request. */
   title?: string;
-  /** It is a flow, not a map of the code from the original illuminate. */
+  /** It is a flow: files from the time this was part of illuminate can also be maps of code. */
   ux?: true;
 };
 /** The person's own versions of the flow, and what was said and done on its page. */
@@ -26,12 +25,51 @@ export type StoredMap = { meta: MapMeta; map: CodeMap; ux?: SavedUx };
 
 const ID = /^[a-z0-9-]{1,80}$/;
 
+/**
+ * Flows made while this was still called illuminate are in `.illuminate/`, which the original illuminate uses too. The first
+ * time a project is opened they are copied here, with their drawings and pictures. The old files stay where they are: they
+ * may be in git, and someone may still have the earlier version.
+ */
+function bringOver(root: string, dir: string): void {
+  const old = path.join(root, '.illuminate');
+  if (fs.existsSync(dir) || !fs.existsSync(path.join(old, 'maps'))) return;
+  const flows = fs.readdirSync(path.join(old, 'maps')).filter((f) => f.endsWith('.json')).flatMap((f) => {
+    try {
+      const text = fs.readFileSync(path.join(old, 'maps', f), 'utf8');
+      return (JSON.parse(text) as { meta?: MapMeta }).meta?.ux ? [{ f, text }] : [];
+    } catch {
+      return []; // not a file of ours
+    }
+  });
+  if (!flows.length) return;
+  const base = path.dirname(dir);
+  // Beside each flow: its drawings, and how to reach its screens in the running app.
+  for (const kind of ['drawings', 'plans']) {
+    for (const { f } of flows) {
+      const from = path.join(old, kind, f);
+      if (!fs.existsSync(from)) continue;
+      fs.mkdirSync(path.join(base, kind), { recursive: true });
+      fs.copyFileSync(from, path.join(base, kind, f));
+    }
+  }
+  const screens = path.join(old, 'screens');
+  for (const f of fs.existsSync(screens) ? fs.readdirSync(screens) : []) {
+    if (!flows.some(({ text }) => text.includes(f.replace(/\.[a-z]+$/, '')))) continue;
+    fs.mkdirSync(path.join(base, 'screens'), { recursive: true });
+    fs.copyFileSync(path.join(screens, f), path.join(base, 'screens', f));
+  }
+  // The flows last, all at once: their folder being there is what says this was done.
+  const tmp = `${dir}.tmp`;
+  fs.rmSync(tmp, { recursive: true, force: true });
+  fs.mkdirSync(tmp, { recursive: true });
+  for (const { f, text } of flows) fs.writeFileSync(path.join(tmp, f), text);
+  fs.renameSync(tmp, dir);
+}
+
 export function createStore(root: string) {
-  const base = path.join(root, '.illuminate');
-  const dir = path.join(base, 'maps');
-  // This tool used to be called codemap and kept its folder at `.codemap/`. Move it over once, so saved work carries on.
-  const legacy = path.join(root, '.codemap');
-  if (!fs.existsSync(base) && fs.existsSync(path.join(legacy, 'maps'))) fs.renameSync(legacy, base);
+  const base = path.join(root, '.evoke');
+  const dir = path.join(base, 'flows');
+  bringOver(root, dir);
 
   const ensure = () => {
     fs.mkdirSync(dir, { recursive: true });

@@ -1,11 +1,11 @@
-// Talking to the local illuminate server. The token comes from the link illuminate printed (`?t=…`) and goes on every call.
+// Talking to the local Evoke server. The token comes from the link Evoke printed (`?t=…`) and goes on every call.
 import type { Asking, CheckReport, CodeMap, Failure, MapMeta, Now, PageAgent, Pictures, Said, ServerEvent, UxState } from './types';
 
 function readToken(): string {
   const fromUrl = new URLSearchParams(location.search).get('t');
   try {
-    if (fromUrl) sessionStorage.setItem('illuminate-token', fromUrl);
-    return fromUrl ?? sessionStorage.getItem('illuminate-token') ?? '';
+    if (fromUrl) sessionStorage.setItem('evoke-token', fromUrl);
+    return fromUrl ?? sessionStorage.getItem('evoke-token') ?? '';
   } catch {
     return fromUrl ?? '';
   }
@@ -30,7 +30,7 @@ export class ApiError extends Error {
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method,
-    headers: { 'x-illuminate-token': token, 'content-type': 'application/json' },
+    headers: { 'x-evoke-token': token, 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (await res.json().catch(() => ({}))) as { error?: string; problems?: string[] };
@@ -92,7 +92,7 @@ export const api = {
   stopWork: (id: string) => call<{ ok: true }>('POST', `${at(id)}/stop`),
   /** Do again what ended before it was done, or what the agent went quiet on. */
   again: (id: string) => call<{ ok: true }>('POST', `${at(id)}/again`),
-  /** Stop the local illuminate server. Refused while the agent is working. */
+  /** Stop the local Evoke server. Refused while the agent is working. */
   stop: () => call<{ ok: true }>('POST', '/api/stop'),
 };
 
@@ -100,7 +100,7 @@ export const api = {
 const STOPPED_CLOSE_CODE = 4000;
 
 /**
- * Live events from the server. Reconnects after a drop, except when illuminate stopped on purpose (`onStopped`). An open
+ * Live events from the server. Reconnects after a drop, except when Evoke stopped on purpose (`onStopped`). An open
  * connection is also what tells the server a tab is still open, and (with `mapId`) which flow it shows. Returns a
  * function that stops listening.
  */
