@@ -1,4 +1,4 @@
-# <img src="docs/images/logo.svg" alt="" width="34" align="center"> Evoke
+# <img src="docs/images/logo.svg" alt="" width="38" align="absmiddle"> Evoke
 
 Work on how your app looks and flows, on its own screens, with Claude Code beside you.
 
