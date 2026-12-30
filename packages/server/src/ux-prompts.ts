@@ -86,7 +86,7 @@ export function chatPrompt(o: {
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
     '## The app\'s screens',
-    ...(empty ? [`This page is about something the app doesn't have yet ("${o.map.question}"), or there is no app here yet, so there are none. What you draw as a version of the flow is what they see. They think best with something in front of them, so something to look at early on does more than a list of questions.${o.edits && !o.flows.length ? ' Their canvas stays empty until you first call `evoke_draw`, and they are waiting in front of it. Once you have an idea, put it there as cards, which take seconds to write (screens with only `about`, and a `look` with only its `frame`); then work out how it looks and draw. The cards settle nothing: change, merge or drop screens as the idea grows.' : ''}`] : screensOf(o.map)),
+    ...(empty ? [`This page is about something the app doesn't have yet ("${o.map.question}"), or there is no app here yet, so there are none. What you draw as a version of the flow is what they see. Whether to talk or to draw is yours to judge, as in any conversation: an idea that is still open may need talking through before there is anything to draw.${o.edits && !o.flows.length ? ' When you do draw, start with cards, which take seconds to write (screens with only `about`, and a `look` with only its `frame`), since their canvas stays empty until you first call `evoke_draw`; then work out how it looks and draw. The cards settle nothing: change, merge or drop screens as the idea grows.' : ''}`] : screensOf(o.map)),
     ...arrowsOf(o.flow),
     '',
     ...flowSection(o.flows),
