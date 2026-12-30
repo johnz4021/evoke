@@ -518,6 +518,26 @@ describe('screens drawn from the code', () => {
   };
   const shown = async (m: any, box: string) => (await page(m.ux.drawings.screens[box].v)).html;
 
+  it('that can\'t be shown are put right by corrections alone, though the page never had them', async () => {
+    const scripted = bookingAgent(root, { asked });
+    let again = '';
+    const id = await drawn(async (req) => {
+      if (req.schema === DRAWINGS_SCHEMA && req.prompt.startsWith('Evoke checked')) {
+        again = req.prompt;
+        const ids = [...new Set([...req.prompt.matchAll(/^- ([\w-]+): /gm)].map((m) => m[1]!))];
+        return { output: { screens: ids.map((screen) => ({ screen, edits: [{ find: ' href="/services"', replace: '', all: true }] })) }, sessionId: 's', cost: 0 };
+      }
+      const r = await scripted(req);
+      return req.schema === DRAWINGS_SCHEMA ? { ...r, output: JSON.parse(JSON.stringify(r.output).replaceAll('<a>', '<a href=\\"/services\\">')) } : r;
+    });
+    expect(again).toContain('isn\'t allowed');
+    const set = JSON.parse(readFileSync(join(root, '.evoke/drawings', `${id}.json`), 'utf8')) as { screens: Record<string, { html: string; files: string[] }> };
+    expect(Object.keys(set.screens).sort()).toEqual(['booked', 'details', 'full', 'services', 'time']);
+    expect(set.screens.services!.html).toContain('<a>Book</a>');
+    // What the first try said it was drawn from still holds.
+    expect(set.screens.services!.files).toContain('src/app.css');
+  });
+
   it('works for an app that can\'t be run here, a few screens at a time', async () => {
     const id = await drawn();
     const m = await get(id);

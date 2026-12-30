@@ -72,12 +72,14 @@ export function drawingPage(p: Page, token: string): string {
   return `<!doctype html><html><head><meta charset="utf-8"><title>A drawing</title><style>${RESET}\nbody{width:${width}px;min-height:${height}px}</style><style>${withAssets(p.css, token)}</style></head><body>${withAssets(p.html, token, '&amp;')}${systemBars(p.frame, p.light)}</body></html>`;
 }
 
-export type Taken = { set: DrawingSet | null; /** What was drawn. */ done: string[]; problems: string[] };
+/** A drawing that edits can be made to. */
+type Start = Pick<Sketch, 'html'> & { light?: boolean; files?: readonly string[] };
+export type Taken = { set: DrawingSet | null; /** What was drawn. */ done: string[]; problems: string[]; /** What was sent but can't be shown as it is, for corrections to start from. */ refused: Record<string, Start> };
 /**
  * What the agent returned, put on a set of drawings: each screen that can be shown, and what is wrong with the others.
  * `from`: the files a screen comes from besides those the agent names. `starts`: drawings its edits start from.
  */
-export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawings, o: { allowed: ReadonlySet<string>; from: (id: string) => readonly string[]; starts?: Readonly<Record<string, Sketch>> }): Taken {
+export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawings, o: { allowed: ReadonlySet<string>; from: (id: string) => readonly string[]; starts?: Readonly<Record<string, Start>> }): Taken {
   const repo = createRepoReader(root);
   const problems: string[] = [];
   const assets = (files: readonly string[]) => files.flatMap((f) => {
@@ -94,7 +96,12 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
     for (const p of [...wrong, ...assets(read.files)]) problems.push(`look: ${p}`);
     if (!wrong.length) set = { version: 1, frame: raw.look.frame ?? was?.frame ?? 'browser', css, screens: was?.screens ?? {} };
   }
-  if (!set) return { set: null, done: [], problems: problems.length ? problems : ['look: it is missing; the first drawings need the frame and the stylesheet'] };
+  const refused: Record<string, Start> = {};
+  if (!set) {
+    // Without a look nothing is shown, but what was drawn is kept for when it is put right.
+    for (const s of raw.screens) if (s.html && o.allowed.has(s.screen)) refused[s.screen] = { html: s.html, light: s.light, files: s.files };
+    return { set: null, done: [], refused, problems: problems.length ? problems : ['look: it is missing; the first drawings need the frame and the stylesheet'] };
+  }
   const done: string[] = [];
   const screens = { ...set.screens };
   for (const s of raw.screens) {
@@ -114,11 +121,14 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
     if (html !== undefined) {
       const read = readDrawing(html);
       wrong.push(...read.problems, ...assets(read.files));
-      if (!wrong.length) {
-        const named = [...new Set([...(s.files ?? screens[s.screen]?.files ?? []), ...o.from(s.screen)])];
+      const light = s.light ?? (s.html ? false : o.starts?.[s.screen]?.light ?? screens[s.screen]?.light);
+      const files = s.files ?? o.starts?.[s.screen]?.files;
+      if (wrong.length) refused[s.screen] = { html, light, files };
+      else {
+        const named = [...new Set([...(files ?? screens[s.screen]?.files ?? []), ...o.from(s.screen)])];
         const sources = sourcesOf(named, repo);
         screens[s.screen] = {
-          html, ...(s.light ?? (s.html ? false : o.starts?.[s.screen]?.light ?? screens[s.screen]?.light) ? { light: true as const } : {}),
+          html, ...(light ? { light: true as const } : {}),
           files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(read.texts, [...sources.values()]),
         };
         done.push(s.screen);
@@ -126,7 +136,7 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
     }
     for (const p of wrong) problems.push(`${s.screen}: ${p}`);
   }
-  return { set: { ...set, screens }, done, problems };
+  return { set: { ...set, screens }, done, problems, refused };
 }
 const printOf = (sources: ReadonlyMap<string, string>) => sha(JSON.stringify([...sources].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, t]) => [f, sha(t)]))).slice(0, 24);
 
@@ -227,15 +237,18 @@ export function createDrawings(o: {
     let cost = 0;
     const who = o.agentName();
     const wrong = new Map<string, string[]>();
+    /** Drawings sent back: what the agent corrects is its own last one, not what is on the page. */
+    let refused: Record<string, Start> = {};
     const ask = async (prompt: string, of: readonly string[]) => {
       const res = await o.agent({ prompt, label: 'Drawing the app\'s screens from its code', schema: DRAWINGS_SCHEMA, cwd: o.root, resume: session, model: o.model, onProgress: how.onProgress, signal: how.signal });
       session = res.sessionId;
       cost += res.cost ?? 0;
       const raw = RawDrawings.safeParse(res.output);
       const got: Taken = raw.success
-        ? takeDrawings(o.root, get(mapId), raw.data, { allowed: new Set(of), from: fromBox(mapId) })
-        : { set: get(mapId), done: [], problems: raw.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || 'the whole reply'}: ${i.message}`) };
+        ? takeDrawings(o.root, get(mapId), raw.data, { allowed: new Set(of), from: fromBox(mapId), starts: refused })
+        : { set: get(mapId), done: [], refused: {}, problems: raw.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || 'the whole reply'}: ${i.message}`) };
       if (got.set && got.set !== get(mapId)) put(mapId, got.set);
+      refused = Object.fromEntries(Object.entries({ ...refused, ...got.refused }).filter(([id]) => !got.done.includes(id)));
       if (got.done.length) how.onDrawn(got.done);
       for (const id of got.done) {
         wrong.delete(id);
