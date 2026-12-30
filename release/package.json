@@ -1,14 +1,14 @@
 {
   "name": "evoke",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Work on how your app looks and flows, on its own screens, with Claude Code beside you.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/johnz4021/illuminate-ux.git"
+    "url": "git+https://github.com/johnz4021/evoke.git"
   },
-  "homepage": "https://github.com/johnz4021/illuminate-ux#readme",
+  "homepage": "https://github.com/johnz4021/evoke#readme",
   "keywords": [
     "claude-code",
     "mcp",

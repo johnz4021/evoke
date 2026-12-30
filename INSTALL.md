@@ -24,14 +24,14 @@ There is no account and no API key: it works through your own Claude Code sessio
 3. **Install:**
 
    ```
-   claude plugin install evoke --marketplace johnz4021/illuminate-ux
+   claude plugin install evoke --marketplace johnz4021/evoke
    ```
 
 4. **Download the part it runs.** It takes up to a minute, once, and exits by itself. Claude Code only waits 30 seconds for a
    plugin to start, which can be too short for a first download, so do it now:
 
    ```
-   npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.2.0/evoke-0.2.0.tgz channel </dev/null
+   npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.0/evoke-0.3.0.tgz channel </dev/null
    ```
 
 5. **Check it:** `claude plugin list` shows `evoke@evoke`, enabled.
@@ -70,8 +70,8 @@ What it saved is in a `.evoke/` folder in each project you used it in; delete th
   prints an error about a file in an `_npx` folder, an earlier download was cut off: delete the `_npx/<id>` folder the
   error names and run it again.
 - **"Git clone timed out" while installing:** run the install again with more time:
-  `CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000 claude plugin install evoke --marketplace johnz4021/illuminate-ux`
+  `CLAUDE_CODE_PLUGIN_GIT_TIMEOUT_MS=300000 claude plugin install evoke --marketplace johnz4021/evoke`
 - **The page says Claude Code isn't listening:** the session that opened the page has to stay open. In it, say "listen to
   Evoke".
 - **You closed the page:** type `/evoke` again. Your flows are listed, with their drawings.
-- **Anything else:** [open an issue](https://github.com/johnz4021/illuminate-ux/issues) with what you saw.
+- **Anything else:** [open an issue](https://github.com/johnz4021/evoke/issues) with what you saw.

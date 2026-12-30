@@ -12,7 +12,7 @@ Nothing there yet? Say what you have in mind and it starts from an empty canvas.
 
 *A small demo app (a pottery studio's bookings). Every screen here was drawn by Claude from the app's code.*
 
-It's for people who build with agents and care how the result feels to use. It is early: [tell me](https://github.com/johnz4021/illuminate-ux/issues)
+It's for people who build with agents and care how the result feels to use. It is early: [tell me](https://github.com/johnz4021/evoke/issues)
 what gets in your way.
 
 ## Install
@@ -24,14 +24,14 @@ through your own Claude Code session, and counts towards your plan like any Clau
 **1.** In a terminal, add the plugin:
 
 ```
-claude plugin install evoke --marketplace johnz4021/illuminate-ux
+claude plugin install evoke --marketplace johnz4021/evoke
 ```
 
 **2.** Then download the part it runs. This takes up to a minute, once, and exits by itself. Don't skip it: Claude Code only
 waits 30 seconds for a plugin to start, which can be too short for a first download.
 
 ```
-npx -y https://github.com/johnz4021/illuminate-ux/releases/download/v0.2.0/evoke-0.2.0.tgz channel </dev/null
+npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.0/evoke-0.3.0.tgz channel </dev/null
 ```
 
 **3.** Quit Claude Code if it's open, and start it in your app's folder:
@@ -55,7 +55,7 @@ A page opens and asks what you want to work on. You can also say it straight awa
 Would you rather have Claude do it? Paste this into Claude Code:
 
 ```
-Install Evoke for me by following https://raw.githubusercontent.com/johnz4021/illuminate-ux/main/INSTALL.md
+Install Evoke for me by following https://raw.githubusercontent.com/johnz4021/evoke/main/INSTALL.md
 ```
 
 Something not working? See [If it doesn't work](INSTALL.md#if-it-doesnt-work).

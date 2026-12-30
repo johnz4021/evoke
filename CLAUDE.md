@@ -5,7 +5,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Evoke
 
 Working on how an app looks and flows, on its own screens, with Claude Code beside them. Read `README.md`, then "How the
-pieces fit" below. It is a product of its own (public, still at github.com/johnz4021/illuminate-ux: the repo hasn't been renamed) and only about flows. It began in the
+pieces fit" below. It is a product of its own (public, at github.com/johnz4021/evoke) and only about flows. It began in the
 code of illuminate (github.com/johnz4021/illuminate, checked maps of how code works), which is a separate project: nothing here
 draws, lists or mentions maps of code, and don't bring that back. Private notes (named in `.gitignore`) stay out of git.
 

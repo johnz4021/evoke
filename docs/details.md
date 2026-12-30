@@ -38,8 +38,8 @@ The page's server stops by itself a little after you close the last tab, or when
 ## From a checkout
 
 ```
-git clone https://github.com/johnz4021/illuminate-ux
-cd illuminate-ux
+git clone https://github.com/johnz4021/evoke
+cd evoke
 npm install
 npm run preview        # the page on a sample app, with a scripted Claude: costs nothing
 PREVIEW_EMPTY=1 npm run preview   # the same in an empty project
@@ -58,5 +58,5 @@ npm run typecheck
 ## Releases
 
 It isn't on npm. The plugin comes from this repo, and the server it starts is a file on the repo's
-[releases](https://github.com/johnz4021/illuminate-ux/releases), which `npx` downloads the first time (about 1.5 MB, plus a code
+[releases](https://github.com/johnz4021/evoke/releases), which `npx` downloads the first time (about 1.5 MB, plus a code
 parser for your platform).

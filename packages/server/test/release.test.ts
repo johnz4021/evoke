@@ -8,7 +8,7 @@ describe('a release', () => {
     const json = (p: string) => JSON.parse(text(p));
     const { version } = json('release/package.json');
     // Not on npm: the plugin comes from the repo, its server from that repo's release (CLAUDE.md, Publishing).
-    const url = `https://github.com/johnz4021/illuminate-ux/releases/download/v${version}/evoke-${version}.tgz`;
+    const url = `https://github.com/johnz4021/evoke/releases/download/v${version}/evoke-${version}.tgz`;
     const claude = json('plugin/.claude-plugin/plugin.json');
     const codex = json('plugin/.codex-plugin/plugin.json');
     const codexMcp = json('plugin/.codex-mcp.json');
