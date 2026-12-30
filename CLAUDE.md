@@ -141,6 +141,8 @@ npm run dev -w @evoke/viewer   # Vite on :5317, proxies /api and /ws to a server
     left no time for the look. Now it says what the canvas can hold (one screen, the few that carry the idea with the rest
     as cards, or all of it; versions that differ in the idea and not only the look), and, only where there is no look to
     go by, what a designer would attend to. How far to go first, and how many ideas, is the agent's judgement.
+    It is told that the canvas stays empty until it draws, and that cards take seconds: left out, people looked at nothing
+    for over two minutes (85 s of thinking, then several screens written in one go).
   - *Seeing what it drew* (`look.ts`; the tool `evoke_look`, `look` on `AgentRequest`, `see` in `ux.ts`): pictures of any
     drawing, a version's or the app's own, of the very page the person sees, with the Chrome on the machine (none: it is
     told so and goes on). What it writes is markup it never saw, so overlaps and cut-off words went unnoticed. A tool, not

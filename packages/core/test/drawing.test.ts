@@ -29,7 +29,8 @@ describe('reading a drawing', () => {
 
   it('holds a stylesheet to the same', () => {
     expect(readLook('@font-face{font-family:F;src:url("repo:fonts/F.ttf")} .a{color:red}')).toEqual({ files: ['fonts/F.ttf'], problems: [] });
-    for (const bad of ['@import "x.css";', '.a{background:url(https://example.com/a)}', '.a{}</style><script>1</script>']) expect(readLook(bad).problems, bad).not.toEqual([]);
+    expect(readLook(`.a{--bed:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><path d='M4 4h8' transform='rotate(3)'/></svg>")}`).problems).toEqual([]);
+    for (const bad of ['@import "x.css";', '.a{background:url(https://example.com/a)}', '.a{}</style><script>1</script>', '.a{}</STYLE ><img>']) expect(readLook(bad).problems, bad).not.toEqual([]);
   });
 });
 

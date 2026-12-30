@@ -830,6 +830,8 @@ describe('a new flow', () => {
     const between: any[] = [];
     const agent: Agent = async (req) => {
       prompts.push(req.prompt);
+      // Its idea first, as a card: only what it is drawn in has to be known by then.
+      if (prompts.length === 1) expect(req.draw!([{ name: 'Table', flow: { look: { frame: 'phone' }, screens: [{ id: 'table', name: 'The table', about: 'Everything there is to bring' }] } }]).problems).toEqual([]);
       if (prompts.length === 3) between.push(...(await get(id)).ux.edits[1].flows);
       return { output: replies[prompts.length - 1], sessionId: 's', cost: 0 };
     };
@@ -838,8 +840,10 @@ describe('a new flow', () => {
     let m = await until(id, answered);
     expect(m.ux.edits[0].flows[0].flow.screens.map((s: any) => s.id)).toEqual(['table']);
     expect(prompts[0]).toContain('## How it should look');
+    expect(prompts[0]).toContain('stays empty until');
     await ux(id, 'message', { flow: 'Table', said: 'Draw the rest' });
     m = await until(id, (x) => still(x) && x.ux.edits.length === 2);
+    expect(prompts[1]).not.toContain('stays empty until');
     expect(prompts[2]).toContain('`claim`: <video> isn\'t allowed');
     expect(prompts[2]).not.toContain('`done`');
     expect(Object.keys(between[0].sketches)).toEqual(['table', 'done']);

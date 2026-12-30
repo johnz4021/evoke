@@ -118,7 +118,8 @@ export function readLook(css: string): { files: string[]; problems: string[] } {
   const problems = new Set<string>();
   const files = new Set<string>();
   if (css.length > MAX_LOOK) problems.add(`it is ${css.length} characters long; keep it under ${MAX_LOOK}`);
-  if (/<\/?[a-z!]/i.test(css)) problems.add('it holds HTML; only CSS goes there');
+  // It stands in a <style>, which only this ends; other tags are the text of a picture (`data:image/svg+xml,<svg …`).
+  if (/<\/style/i.test(css)) problems.add('`</style` isn\'t allowed: only CSS goes there');
   readStyle(css, problems, files);
   return { files: [...files], problems: [...problems] };
 }
