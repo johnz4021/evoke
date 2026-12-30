@@ -47,6 +47,8 @@ export type AtWork = {
   said(): string[];
   /** Puts what it drew on the page, for a request that shows drawings; returns what came of it. */
   draw?: (versions: unknown) => Drew;
+  /** Pictures of what it drew, for the same requests. */
+  look?: AgentRequest['look'];
   /** It stopped without handing this in; `why` is a sentence for the person. */
   stopped(why: string): void;
 };
@@ -132,6 +134,7 @@ export function createBridge(o: {
         now: (now) => req.onProgress?.({ kind: 'now', text: '', now }),
         said: () => req.said?.() ?? [],
         draw: req.draw,
+        look: req.look,
         stopped: (why) => entry.reject(new AgentStopped(why)),
         timers: [],
         resolve: (r) => {

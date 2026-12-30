@@ -18,7 +18,7 @@ import { openBrowser } from './browser';
 import { hostIdOf, type AgentHost, type HostId } from './host';
 import { CLAUDE_CODE_INSTRUCTIONS, CLAUDE_CODE_TOOLS, createClaudeCode } from './hosts/claude-code';
 import { CODEX_INSTRUCTIONS, CODEX_TOOLS, createCodex, type QueueClient } from './hosts/codex';
-import { text, type ChannelKit, type Extra, type HostAdapter, type Text, type ToolDef } from './hosts/common';
+import { text, type ChannelKit, type Extra, type HostAdapter, type Shown, type Text, type ToolDef } from './hosts/common';
 import type { RealScreensOptions } from './real-screens';
 import { startServer, type EvokeServer, type ServerEvent } from './server';
 
@@ -261,7 +261,7 @@ export function createChannel(o: ChannelOptions) {
 
   mcp.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: host().tools.map((t) => ({ ...t })) as never }));
 
-  mcp.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<Text> => {
+  mcp.setRequestHandler(CallToolRequestSchema, async (req, extra): Promise<Text | Shown> => {
     const args = (req.params.arguments ?? {}) as Record<string, unknown>;
     const h = host();
     try {
@@ -321,8 +321,18 @@ export function createChannel(o: ChannelOptions) {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
           if (!at?.draw) return text(at ? 'This request has no canvas to draw on. Return what it asks for.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
           const { problems, shown } = at.draw(args.versions);
-          if (problems.length) return text(`Not shown yet. Put these right and draw them again:\n${problems.map((p) => `- ${p}`).join('\n')}`, true);
+          if (problems.length) return text([shown.length ? 'What could be shown is on the canvas. Put these right and draw them again, under the same name (what is there already stays):' : 'Not shown yet. Put these right and draw them again:', ...problems.map((p) => `- ${p}`), ...shown].join('\n'), true);
           return text(['It is on the canvas. Carry on with the request.', ...shown].join('\n'));
+        }
+        case 'evoke_look': {
+          const at = bridge.inHand().find((e) => e.id === args.request_id);
+          if (!at?.look) return text(at ? 'This request has no canvas with drawings to look at.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
+          const got = await at.look({ version: args.version, screens: args.screens });
+          if ('problem' in got) return text(got.problem, true);
+          return { content: [
+            ...got.pictures.flatMap((p) => [{ type: 'text' as const, text: p.name }, { type: 'image' as const, data: p.png, mimeType: 'image/png' }]),
+            ...(got.left.length ? [{ type: 'text' as const, text: `Not pictured, ${got.pictures.length} at a time is the most: ${got.left.join(', ')}.` }] : []),
+          ] };
         }
         default:
           return text(`Unknown tool: ${req.params.name}`, true);

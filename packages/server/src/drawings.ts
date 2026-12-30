@@ -50,6 +50,7 @@ const RESET = `*,*::before,*::after{box-sizing:border-box}
 *{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;text-decoration:none;list-style:none;border-collapse:collapse;outline:0}
 html{overflow:hidden;-webkit-font-smoothing:antialiased}
 button,input,textarea,select{appearance:none;-webkit-appearance:none;border-radius:0;min-width:0}
+button{text-align:center}
 ::placeholder{color:inherit;opacity:1}
 svg{display:block;flex:none;overflow:visible}img{display:block;max-width:100%}title{display:none}
 body{position:relative;display:flex;flex-direction:column;font:400 16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:#111;background:#fff}

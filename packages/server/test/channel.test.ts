@@ -10,6 +10,7 @@ import { createChannel, partsOf } from '../src/channel';
 import { CODEX, CODEX_CLIENT } from '../src/host';
 import { FLOW_SCHEMA } from '../src/schemas';
 import { bookingFlow, copyBooking, removeBooking } from './booking';
+import { findChrome } from '../src/chrome';
 import { CARE_FLOW, cleanup, copyCareApp, drawn, requestIn, waitFor } from './helpers';
 
 describe('the bridge', () => {
@@ -138,7 +139,7 @@ describe('the channel', () => {
     expect(client.getServerCapabilities()?.experimental).toHaveProperty('claude/channel');
     expect(client.getInstructions()).toContain('evoke_submit');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_listen', 'evoke_draw']);
+    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_listen', 'evoke_draw', 'evoke_look']);
   });
 
   let pageUrl = '';
@@ -311,7 +312,7 @@ describe('the channel in Codex', () => {
     expect(client.getInstructions()).toContain('In Codex');
     expect(client.getInstructions()).toContain('evoke_say');
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_say', 'evoke_more', 'evoke_question', 'evoke_draw']);
+    expect(tools.map((t) => t.name)).toEqual(['evoke_flow', 'evoke_next', 'evoke_submit', 'evoke_fail', 'evoke_say', 'evoke_more', 'evoke_question', 'evoke_draw', 'evoke_look']);
     for (const t of tools) expect(t.annotations).toMatchObject({ destructiveHint: false, openWorldHint: false });
     expect(tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name)).toEqual(['evoke_next', 'evoke_more']);
     // Every call returns well inside Codex's tool timeout.
@@ -507,6 +508,16 @@ describe('a flow from the chat', () => {
       const draw = (versions: unknown) => call('evoke_draw', { request_id: requestIn(work), versions });
       expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: 'nope', replace: 'x' }] }])).toContain('not in the drawing');
       expect(await draw([{ name: 'Bigger', screen: 'details', edits: [{ find: '<button data-sample>', replace: '<button data-sample style="font-size:30px">' }] }])).toContain('on the canvas');
+      // What it drew, as a picture (with no browser on the machine, it is told so and goes on without).
+      const see = async (args: object) => ((await client.callTool({ name: 'evoke_look', arguments: { request_id: requestIn(work), ...args } })) as { content: { type: string; text?: string; data?: string }[] }).content;
+      expect((await see({ version: 'Smaller' }))[0]!.text).toContain('Versions there are: "Bigger"');
+      const seen = await see({ version: 'Bigger' });
+      if (findChrome()) {
+        expect(seen.map((c) => c.type)).toEqual(['text', 'image']);
+        const png = Buffer.from(seen[1]!.data!, 'base64');
+        expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([1280, 800]);
+        expect((await see({ screens: ['details'] })).map((c) => c.type)).toEqual(['text', 'image']);
+      } else expect(seen[0]!.text).toContain('no Chrome');
       const page = await (await fetch(`${url.origin}/api/maps/${url.pathname.split('/')[2]}`, { headers: { 'x-evoke-token': url.searchParams.get('t')! } })).json() as { ux: { edits: { status: string; versions: { name: string; v: string }[] }[] } };
       expect(page.ux.edits[0]).toMatchObject({ status: 'working', versions: [{ name: 'Bigger' }] });
       const done = call('evoke_submit', { request_id: requestIn(work), output: { concept: 'It is bigger.' } });

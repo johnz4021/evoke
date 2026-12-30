@@ -31,7 +31,7 @@ const turnLines = (t: Turn): string[] => [
 
 /** What they see while the agent works, and what therefore isn't needed. */
 const WATCHING = 'They are looking at the app\'s own screens while you work: Evoke runs a private copy of the app with sample data and pictures each screen again as you save files. So don\'t start the app, take screenshots or run a browser, and don\'t commit.';
-const DRAWN = 'They are looking at drawings of the screens, not at the app running. Don\'t start the app, take screenshots or run a browser, and don\'t commit.';
+const DRAWN = 'They are looking at drawings of the screens, not at the app running. Don\'t start the app, take screenshots of it or run a browser, and don\'t commit.';
 
 /** Pictures they attached: what they are for is in what they said. */
 const attachedRule = (draws: boolean, edits: boolean) => `- The pictures they attached, kept in the project. One can be something to go by (another app, a sketch on paper, a mood) or something to put on a screen (their logo, a photo); what they said tells you which.${draws ? ' A drawing shows one with `src="repo:<its path>"`.' : ''} The app doesn't read \`.evoke/\`: ${edits ? 'when you build a screen that has one on it, copy it to where the app keeps its pictures and use that copy.' : 'you can\'t copy a picture into it from here, so when you build a screen that has one on it, say where to put it.'}`;
@@ -86,7 +86,7 @@ export function chatPrompt(o: {
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
     '## The app\'s screens',
-    ...(empty ? [`This page is about something the app doesn't have yet ("${o.map.question}"), or there is no app here yet, so there are none. What you draw as a version of the flow is what they see. They think best with something in front of them, so a first version early on, for them to push against, does more than a list of questions. To have it there soon, draw the flow with only \`about\` on its screens, then again under the same \`name\` with their drawings, a few at a time: a screen you leave out \`html\` for keeps the one it has.`] : screensOf(o.map)),
+    ...(empty ? [`This page is about something the app doesn't have yet ("${o.map.question}"), or there is no app here yet, so there are none. What you draw as a version of the flow is what they see. They think best with something in front of them, so something to look at early on does more than a list of questions.`] : screensOf(o.map)),
     ...arrowsOf(o.flow),
     '',
     ...flowSection(o.flows),
@@ -96,7 +96,7 @@ export function chatPrompt(o: {
     '## What you have here',
     o.edits ? o.undo ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read and to change, as in any conversation. What you change shows on the page.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
     ...(o.undo ? [] : ['- No Undo yet, though: this folder isn\'t a git repo with a commit. Say so before you change code here, and offer to set one up.']),
-    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply.' : ''} Drawing changes nothing in the code.`] : []),
+    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own. A version of the flow can be as far along as helps: a single screen, the few that carry the idea with the rest as cards that only have their \`about\`, or all of it. Drawn again under the same \`name\`, it goes on from what is there: a screen you leave out \`html\` for keeps its drawing. Versions can be different ideas of how the thing works, not only of how it looks.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply. `evoke_look` shows you a drawing as they see it, any you made or the app\'s own: what you wrote is markup, and what overlaps, is cut off or falls flat only shows in the picture.' : ''} Drawing changes nothing in the code.`] : []),
     ...(o.images ? [attachedRule(draws, o.edits)] : []),
     `- ${o.drawn ? DRAWN : WATCHING}`,
     '',

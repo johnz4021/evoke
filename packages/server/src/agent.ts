@@ -3,6 +3,7 @@
 import * as path from 'node:path';
 import type { HookCallback, PreToolUseHookInput } from '@anthropic-ai/claude-agent-sdk';
 import { isSecretPath } from '@evoke/core';
+import type { Looked } from './look';
 
 /** Something the agent's own program needs the person's permission for before it can go on (hosts/permissions.ts). */
 export type Asking = {
@@ -73,6 +74,8 @@ export type AgentRequest = {
   said?: () => string[];
   /** The agent can put drawings on the page while it works on this (the design page): takes them, and returns what is wrong with them, and what else there is to say about those now on show. */
   draw?: (versions: unknown) => Drew;
+  /** The agent can see its drawings as they come out: takes which (`version`, `screens`), and returns pictures of them. */
+  look?: (what: unknown) => Promise<Looked>;
   signal?: AbortSignal;
 };
 export type AgentResponse = { output: unknown; sessionId: string | null; cost: number | null };

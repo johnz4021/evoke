@@ -74,6 +74,20 @@ export const SHARED_TOOLS: ToolDef[] = [
       required: ['request_id', 'versions'],
     },
   },
+  {
+    name: 'evoke_look',
+    description: 'For a request from the page: see drawings as the person sees them, as pictures. Those of a version you drew (with evoke_draw), or without `version` the app\'s screens as they are drawn now.',
+    annotations: local('Look at drawings'),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        request_id: { type: 'string', description: 'The request you are working on.' },
+        version: { type: 'string', description: 'The name of a version of the flow or of a screen.' },
+        screens: { type: 'array', items: { type: 'string' }, description: 'Only these, by id; all of them when left out.' },
+      },
+      required: ['request_id'],
+    },
+  },
 ];
 
 /** The shared tools as a host shows them (`adjust`), with its own tools after `evoke_fail`. */
@@ -111,6 +125,8 @@ export type Extra = {
   sendNotification: (n: ServerNotification) => Promise<void>;
 };
 export type Text = { content: { type: 'text'; text: string }[]; isError?: boolean };
+/** The same, with pictures among it. */
+export type Shown = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
 export const text = (t: string, isError = false): Text => ({ content: [{ type: 'text', text: t }], ...(isError ? { isError } : {}) });
 
 /** Characters that don't show, or that reorder text, written out: what is approved must be what is read. */

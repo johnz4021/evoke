@@ -18,6 +18,7 @@ import { check, createRepoReader, FRAMES, parseMap, readCapture, type CodeMap, t
 import { drawPlannedPrompt } from './drawing-prompts';
 import { inLook, type AppLook, type Drawings, type DrawingSet, type DrawingsState, type Sketch } from './drawings';
 import { AgentStopped, type Agent, type Drew } from './agent';
+import type { Looked, ToSee } from './look';
 import { applyFix, proposeFix } from './fixes';
 import { changeLines, changeOf, edited, flowOf, isNothing, NO_CHANGE, placeIn, shownIn, withChange, type Flow, type FlowChange, type FlowEdit, type NewScreen, type Place } from './flow';
 import type { Live, LiveState } from './live';
@@ -25,7 +26,7 @@ import { attachedTo, type Attached } from './images';
 import { applyPatch } from './maker';
 import { patchRepairPrompt } from './prompts';
 import { reanchor } from './reanchor';
-import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawVersions, type RawVersion } from './schemas';
+import { DESIGN_FIX_SCHEMA, DESIGN_REPORT_SCHEMA, DRAWINGS_SCHEMA, FLOW_PATCH_SCHEMA, RawDesignFix, RawDesignReport, RawDrawings, RawLook, RawVersions, type RawVersion } from './schemas';
 import type { StoredMap } from './store';
 import { heldThen, rememberTree, takeBack, writtenSince, type Stood, type Written } from './takeback';
 import { chatPrompt, redrawPrompt, saidAbout, versionsAgainPrompt, type About, type Picked, type PointedAt, type Turn } from './ux-prompts';
@@ -129,6 +130,8 @@ export type UxDeps = {
   /** Draws or pictures the screens that have nothing to show (new ones). */
   picture: (mapId: string, session: string | null, /** Drawn before, but not as they are now. */ again: readonly string[]) => boolean;
   errorText: (err: unknown, signal: AbortSignal) => string;
+  /** Pictures of drawings, as they come out on the page. */
+  see: (which: readonly ToSee[]) => Promise<Looked>;
   /** The design pages of this project, and starting one more; returns its id. */
   flows: () => { id: string; title: string }[];
   start: (what: string, images?: readonly Attached[]) => string;
@@ -259,9 +262,9 @@ export function createUx(d: UxDeps) {
   type Job = ReturnType<UxDeps['begin']>;
   type Made = { reply: string; session: string | null; drawings?: RawDrawings; versions: RawVersion[]; /** The flow is another one now; or the version of it that was built. */ flow: boolean | string; another?: RawReply['another']; title?: string };
   /** Asks the agent, and makes what it changed where it can only write that down. Returns what it said, and drew. */
-  async function make(mapId: string, prompt: string, label: string, session: string | null, job: Job, draw?: (raw: unknown) => Drew): Promise<Made> {
+  async function make(mapId: string, prompt: string, label: string, session: string | null, job: Job, draw?: (raw: unknown) => Drew, look?: (what: unknown) => Promise<Looked>): Promise<Made> {
     const ask = async (text: string, resume: string | null) => {
-      const r = await d.agent({ prompt: text, label, schema: d.edits ? DESIGN_REPORT_SCHEMA : DESIGN_FIX_SCHEMA, cwd: d.root, resume, model: d.model, edits: d.edits, draw, onProgress: job.onProgress, said: job.said, signal: job.signal });
+      const r = await d.agent({ prompt: text, label, schema: d.edits ? DESIGN_REPORT_SCHEMA : DESIGN_FIX_SCHEMA, cwd: d.root, resume, model: d.model, edits: d.edits, draw, look, onProgress: job.onProgress, said: job.said, signal: job.signal });
       spend(mapId, r.cost, r.sessionId);
       return r;
     };
@@ -293,7 +296,7 @@ export function createUx(d: UxDeps) {
     return all.find((v) => v.name === name && v.screen === screen) ?? all.find((v) => v.name === name);
   };
   /** A version of the flow as the agent wrote it: what it changes, or what is wrong with it. */
-  function flowDrawn(stored: StoredMap, name: string, raw: NonNullable<RawVersion['flow']>, drew: readonly FlowVersion[], on: string | undefined): Omit<FlowVersion, 'name'> | string[] {
+  function flowDrawn(stored: StoredMap, name: string, raw: NonNullable<RawVersion['flow']>, drew: readonly FlowVersion[], on: string | undefined): (Omit<FlowVersion, 'name'> & { /** Screens that are in it, but whose drawing can't be shown. */ undrawn: string[] }) | string[] {
     const mapId = stored.meta.id;
     const flow = flowOf(stored.map);
     const problems: string[] = [];
@@ -309,16 +312,21 @@ export function createUx(d: UxDeps) {
       else look = got;
     }
     if (!look) return problems;
+    if (!raw.arrows.length && (stored.map.nodes.length || !raw.screens.length)) problems.push('`arrows` is missing: every way there is in it');
     const own = set && look.css === set.css && look.frame === set.frame ? undefined : look;
     const known: NewScreen[] = [];
+    // One that can't be shown doesn't take the rest of the version with it: it is there, without its drawing.
+    const undrawn: string[] = [];
     for (const s of raw.screens) {
       if (stored.map.nodes.some((n) => n.id === s.id)) { problems.push(`\`${s.id}\` is a screen the app has: \`screens\` is for new ones, which need an id of their own`); continue; }
       const had = newScreen(stored, s.id, name)?.screen;
-      const start: Sketch | undefined = s.from ? versionNamed(mapId, s.from, s.id)?.sketch ?? d.drawings.get(mapId)?.screens[s.from] : had?.drawing;
-      if (s.from && !start) problems.push(`\`${s.id}\`: there is no version or screen called "${s.from}" to start from`);
-      const got = s.html || s.edits ? d.drawings.version(mapId, { name: s.name, html: s.html, edits: s.edits, css: s.css, light: s.light }, start, own) : start;
-      if (Array.isArray(got)) problems.push(...got.map((p) => `\`${s.id}\`: ${p}`));
-      else known.push({ id: s.id, name: s.name, about: s.about || had?.about || '', branch: s.branch ?? null, ...(got ? { drawing: { html: got.html, ...(got.light ? { light: true as const } : {}), ...(got.css ? { css: got.css } : {}) } } : {}) });
+      const start: Sketch | undefined = s.from ? versionNamed(mapId, s.from, s.id)?.sketch ?? d.drawings.get(mapId)?.screens[s.from] ?? known.find((k) => k.id === s.from)?.drawing ?? newScreen(stored, s.from, name)?.screen.drawing : had?.drawing;
+      const lost = !!s.from && !start;
+      if (lost) undrawn.push(`\`${s.id}\`: there is no version or screen called "${s.from}" to start from`);
+      const made = s.html || (s.edits && !lost) ? d.drawings.version(mapId, { name: s.name, html: s.html, edits: s.edits, css: s.css, light: s.light }, start, own) : start;
+      if (Array.isArray(made)) undrawn.push(...made.map((p) => `\`${s.id}\`: ${p}`));
+      const got = Array.isArray(made) || lost && !made ? had?.drawing : made;
+      known.push({ id: s.id, name: s.name, about: s.about || had?.about || '', branch: s.branch ?? null, ...(got ? { drawing: { html: got.html, ...(got.light ? { light: true as const } : {}), ...(got.css ? { css: got.css } : {}) } } : {}) });
     }
     // One that is new in another version is named by its id only.
     const ends = [...new Set(raw.arrows.flatMap((a) => [a.from, a.to]))];
@@ -333,7 +341,7 @@ export function createUx(d: UxDeps) {
     const joined = (id: string) => flow.arrows.some((a) => a.from === id || a.to === id);
     const screens = [...flow.screens.filter((s) => ends.includes(s.id) || !joined(s.id)), ...known];
     const to = changeOf(flow, { screens, arrows: raw.arrows }, known);
-    return isNothing(flow, to) ? ['it is the flow as it is: nothing in it differs'] : { change: to, ...(own ? { look: own } : {}) };
+    return isNothing(flow, to) ? ['it is the flow as it is: nothing in it differs'] : { undrawn, change: to, ...(own ? { look: own } : {}) };
   }
 
   /** Puts what the agent drew on the page: versions of screens, and of the flow. Says what is wrong with those that can't be shown. */
@@ -351,7 +359,11 @@ export function createUx(d: UxDeps) {
         if (saved(stored).yours.some((v) => v.name === r.name)) { wrong('that is the name of a version they made; give yours another'); continue; }
         const got = flowDrawn(stored, r.name, r.flow, flows, edit?.flow);
         if (Array.isArray(got)) got.forEach(wrong);
-        else flows.push({ name: r.name, ...got });
+        else {
+          const { undrawn, ...v } = got;
+          undrawn.forEach(wrong);
+          flows.push({ name: r.name, ...v });
+        }
         continue;
       }
       if (screen && !planned(screen) && !stored.map.nodes.some((n) => n.id === screen)) {
@@ -382,6 +394,33 @@ export function createUx(d: UxDeps) {
     const now = flowOf(stored.map);
     return { problems, shown: flows.map((v) => `Compared with the flow as it is, "${v.name}" says: ${changeLines(now, v.change).join('; ') || 'the same screens in the same order'}.`) };
   }
+  /** Pictures of drawings the agent asks to see: those of a version, or the app's own. */
+  async function see(mapId: string, raw: unknown): Promise<Looked> {
+    const what = RawLook.safeParse(raw);
+    if (!what.success) return { problem: what.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') };
+    const { version, screens } = what.data;
+    const stored = need(mapId);
+    const names = new Map(stored.map.nodes.map((n) => [n.id, n.name]));
+    const all = saved(stored).edits.flatMap((e) => (e.versions ?? []).map((v) => ({ ...v, flow: e.flow }))).reverse();
+    const found: ToSee[] = [];
+    const add = (name: string, s: Sketch | undefined, look: AppLook | undefined) => {
+      const v = s && d.drawings.name(mapId, s, look);
+      if (v) found.push({ name, v, frame: (look ?? d.drawings.keep(mapId)!).frame });
+    };
+    const wants = (id: string | null) => !screens?.length || (!!id && screens.includes(id));
+    const flow = flowNamed(stored, version);
+    if (flow) for (const s of flow.change.add) { if (wants(s.id)) add(`"${s.name}" (\`${s.id}\`)`, s.drawing, ownLook(stored, flow)); }
+    else if (version) {
+      const mine = all.filter((v, i) => v.name === version && all.findIndex((x) => x.name === v.name && x.screen === v.screen) === i);
+      for (const v of mine) if (wants(v.screen)) add(`"${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}`, v.sketch, lookAt(stored, v.screen, v.flow));
+    }
+    // Without a version, the app as it is drawn; and the app's own screens in a version of its flow, when they are asked for.
+    if (!version || (flow && screens?.length)) for (const [id, s] of Object.entries(d.drawings.keep(mapId)?.screens ?? {})) if (wants(id)) add(`"${names.get(id) ?? id}" (\`${id}\`)`, s, undefined);
+    if (found.length) return d.see(found);
+    const there = [...new Set([...flowsIn(stored), ...all].map((v) => `"${v.name}"`))];
+    return { problem: `There is no drawing to look at ${version ? `in "${version}"` : 'yet'}${screens?.length ? ` of ${screens.join(', ')}` : ''}.${there.length ? ` Versions there are: ${there.join(', ')}.` : ' Draw with evoke_draw first.'}` };
+  }
+
   /** What the code was just made to look like: the versions the agent says it built, or the only one it drew of a screen whose code it changed. */
   function builtAs(mapId: string, edit: UxEdit, raw: RawDrawings | undefined, written: readonly Written[], had: DrawingSet | null): Record<string, Sketch> {
     const out: Record<string, Sketch> = {};
@@ -532,7 +571,7 @@ export function createUx(d: UxDeps) {
         const read = RawVersions.safeParse(raw);
         return read.success ? drawVersions(mapId, edit.id, read.data) : { problems: read.error.issues.slice(0, 6).map((i) => `${i.path.join('.') || 'versions'}: ${i.message}`), shown: [] };
       };
-      const made = await make(mapId, messagePrompt(mapId, edit, had, !!then?.commit), label, session, job, draws ? draw : undefined);
+      const made = await make(mapId, messagePrompt(mapId, edit, had, !!then?.commit), label, session, job, draws ? draw : undefined, draws ? (what) => see(mapId, what) : undefined);
       session = made.session;
       let reply = made.reply;
       const untitled = need(mapId);

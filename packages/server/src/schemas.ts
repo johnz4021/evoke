@@ -88,7 +88,7 @@ const Drawing = {
 const RawFlow = z.object({
   /** How its screens look, where the app has no look of its own yet. Without one it looks like the version on show. */
   look: Look.optional(),
-  arrows: z.array(z.object({ from: z.string().min(1), to: z.string().min(1), label: z.string().max(80).optional(), branch: z.string().max(60).optional() })).min(1),
+  arrows: z.array(z.object({ from: z.string().min(1), to: z.string().min(1), label: z.string().max(80).optional(), branch: z.string().max(60).optional() })).default([]),
   screens: z.array(z.object({ id: ID, name: z.string().min(1).max(60), about: z.string().max(1000).default(''), branch: z.string().max(60).optional(), ...Drawing })).default([]),
 });
 /** A screen, or the flow, as it could be, drawn to be looked at: nothing of it is in the code. */
@@ -101,6 +101,8 @@ export const RawVersion = z.object({
   ...Drawing,
 });
 export type RawVersion = z.output<typeof RawVersion>;
+/** Which drawings the agent wants to see (`evoke_look`). */
+export const RawLook = z.object({ version: z.string().optional(), screens: z.array(z.string()).optional() });
 export const RawVersions = z.array(RawVersion).min(1).max(6);
 /** What a message on the design page comes back with: the reply, and whatever was drawn or changed for it. */
 const DesignReply = z.object({

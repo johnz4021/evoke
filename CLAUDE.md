@@ -134,8 +134,17 @@ npm run dev -w @evoke/viewer   # Vite on :5317, proxies /api and /ws to a server
     from their bytes. The agent gets the path and opens it; a drawing shows one with `repo:` like any picture in the project.
     Whether one is to go by or to put on a screen is in their words, and the agent's to tell: no code asks. The app gets its
     own copy when a screen with one is built. The chat and the box on the canvas share what is attached.
-  - *No limit on how many screens* a flow or a version has: the agent draws as many as it takes, the outline first and then
-    a few drawings at a time.
+  - *No limit on how many screens* a flow or a version has: the agent draws as many as it takes, and as
+    few as one (an empty project's version of the flow can be a single screen, with no arrows).
+  - *From nothing* (`empty` in `chatPrompt`, `DESIGN` in `drawing-prompts.ts`): no mode and no steps of its own. The prompt
+    used to say to outline the whole flow and then draw all of it, which settled the structure before there was an idea and
+    left no time for the look. Now it says what the canvas can hold (one screen, the few that carry the idea with the rest
+    as cards, or all of it; versions that differ in the idea and not only the look), and, only where there is no look to
+    go by, what a designer would attend to. How far to go first, and how many ideas, is the agent's judgement.
+  - *Seeing what it drew* (`look.ts`; the tool `evoke_look`, `look` on `AgentRequest`, `see` in `ux.ts`): pictures of any
+    drawing, a version's or the app's own, of the very page the person sees, with the Chrome on the machine (none: it is
+    told so and goes on). What it writes is markup it never saw, so overlaps and cut-off words went unnoticed. A tool, not
+    a step: nothing makes it look, and nothing checks looks.
   - *Versions*: the one way to draw what isn't built (`RawVersion`; `drawVersions`, `builtAs`). They come with the reply, or
     in the middle of the work through the tool `evoke_draw` (`draw` on `AgentRequest`), which is how a change is seen
     before its code is written: the agent's choice now (it was always drawn first, then built, as two requests). They
@@ -151,7 +160,8 @@ npm run dev -w @evoke/viewer   # Vite on :5317, proxies /api and /ws to a server
     read (`READABLE`); not if they moved the canvas since sending (`moved`). With a screen open nothing but its named
     parts are outlined. Only the agent's own links decide where to look.
   - *Versions of the flow* (`flow.ts`; `flow` on `RawVersion`): the agent sends the flow as it should be (its arrows, and any
-    new screens drawn), with the same tool as any version, and code compares it with the flow as it is and marks what is
+    new screens drawn), with the same tool as any version. A new screen can start `from` another new one in it, and
+    one whose drawing can't be shown is there without it, not the whole version thrown away. Code compares it with the flow as it is and marks what is
     new, moved or gone (`changeOf`, `shownIn`). What code worked out is told back to the agent (`Drew.shown`). It is stored
     as the difference (`FlowChange`), laid over the current flow each time, so it still fits when the code changes under
     it. The person's own changes (`FlowEdit`: drag a screen, × to take out a screen or an arrow, ↩ to put back,

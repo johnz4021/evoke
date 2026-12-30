@@ -13,6 +13,7 @@ import { DEFAULT_IGNORE, listRepoFiles } from '@evoke/facts';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
 import { createDrawings } from './drawings';
+import { pictureDrawings } from './look';
 import { headCommit, writtenBetween } from './git';
 import { createLive } from './live';
 import { emptyFlow, makeFlow, type FlowMade, type Status } from './maker';
@@ -273,6 +274,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       return true;
     },
     errorText: (err, signal) => endedBy(err, signal),
+    see: (which) => pictureDrawings(which, (v) => `http://127.0.0.1:${port}/api/drawings/${v}?t=${encodeURIComponent(token)}`),
     flows: () => flows(),
     start: (what, images) => startFlow(what, { images }),
   });

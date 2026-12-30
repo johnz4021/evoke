@@ -8,7 +8,7 @@ const size = (f: keyof typeof FRAMES) => `${FRAMES[f].width}×${FRAMES[f].height
 /** How a drawing is written, wherever it comes from. */
 const LOOK_RULE = '`frame` is what people use the app in: `phone` ' + `(${size('phone')}), \`tablet\` (${size('tablet')}), \`browser\` (a web app: ${size('browser')}), \`window\` (a desktop app: ${size('window')}) or \`terminal\` (${size('terminal')})` + '. `css` is the stylesheet they share: the app\'s colours and type as variables and classes, its fonts, and a class for each component that comes back (its button, its card, its field). Keep it tight; no comments.';
 const HTML_RULES = [
-  '- `html` for each screen: the inside of the page, one outer element that fills it, using those classes, with `style="…"` for what only happens there. A reset takes away every browser default (headings, buttons and fields have no look of their own), so give everything its size, weight, padding and border. Lay out with flex and grid. No `vh`, no scripts, no animation, no comments.',
+  '- `html` for each screen: the inside of the page, one outer element that fills it, using those classes, with `style="…"` for what only happens there. A reset takes away every browser default (headings, buttons and fields have no look of their own), so give everything its size, weight, padding and border; only a button\'s words are centred, as they always are. Lay out with flex and grid. No `vh`, no scripts, no animation, no comments.',
   '- The outer element is as tall as the screen. When the real one scrolls, let it be taller, with a bar that stays at the bottom at the very end.',
   `- On a phone or tablet the system's status bar (${FRAMES.phone.top}px on a phone, ${FRAMES.tablet.top}px on a tablet) and home indicator (${FRAMES.phone.bottom}px and ${FRAMES.tablet.bottom}px) are drawn for you, over your background: leave that room, as the app does. \`light\`: true when they need to be white. Draw everything else the platform gives the app (a navigation bar, a tab bar, switches, a sheet) the way that platform draws it. In a browser or a window, draw only the page, not the browser.`,
   '- Say what things are with the tag: `button`, `a`, `input` (with `placeholder` or `value`; its `color` is its placeholder\'s too), `textarea`, `label`, `img`, `h1` to `h3`, `p`. People click these to change them.',
@@ -27,10 +27,19 @@ const DRAW_RULES = [
   STATE_RULE,
 ];
 
+/** Said where there is no look to go by: how it looks is the agent's to design then. */
+const DESIGN = [
+  '## How it should look',
+  'Where there is no app here to take the look from, you are its designer, and how it looks is the first thing they judge. What they said or attached about it comes first. For the rest, start from the product\'s own world: who uses it, where and in what mood, and the things, places and print around it. Find an idea for the look that could only be this product\'s; if it is close to what you would draw for any app of its kind, look further. Carry it through: faces with character and real contrast in size (macOS and iOS come with far more than the system font), a few colours that each have a job, one memorable thing that comes back across the screens, and everything around it quiet. Make the parts first, as classes in the look, and build the screens from them.',
+  'On each screen, know the one thing it is for and give that the room; let what is on it decide the layout, since not everything is a stack of cards. Where a picture, a shape or a position says something better than words, show it that way, and draw pictures and icons as finished artwork, not as placeholders. Some looks come out whatever the subject, so use them only if this one asks for them: cream with a serif and terracotta, near-black with one neon colour, everything in the same rounded card with a soft shadow, small capitals above every heading, purple gradients.',
+  '',
+];
+
 /** Drawing screens that aren't in the code, where nothing was drawn before on this page. `look`: there is none to go by. */
 export const newScreensRules = (look: boolean): string[] => [
+  ...(look ? DESIGN : []),
   '## How to draw a new screen',
-  ...(look ? [`- \`look\`, on a version of the flow: ${LOOK_RULE} If there is an app here already, it is the app's own look: read its theme and a few screens for it, and work out the numbers. If there isn't, it is yours to design for what this is and who uses it; versions can each have their own. Leave it out to keep the look on show; \`look.add\` is for CSS it needs besides.`] : []),
+  ...(look ? [`- \`look\`, on a version of the flow: ${LOOK_RULE} If there is an app here already, it is the app's own look: read its theme and a few screens for it, and work out the numbers. If there isn't, it is yours to design (above); versions can each have their own. Leave it out to keep the look on show; \`look.add\` is for CSS it needs besides.`] : []),
   ...HTML_RULES,
   '- Words are the ones that would really be there. For what the app would fill in (a name, a price, a date), write something real-looking, the same people and things on every screen, with `data-sample` on the smallest element that holds it.',
   STATE_RULE,

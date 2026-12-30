@@ -812,6 +812,44 @@ describe('a new flow', () => {
     expect(await html(m.ux.edits[0].flows[0].sketches.s0)).toContain('<h1>s0</h1>');
   });
 
+  it('starts as small as one screen, and keeps the drawings that are right when another isn\'t', async () => {
+    const at = mkdtempSync(join(tmpdir(), 'evoke-new-'));
+    copies.push(at);
+    const look = { frame: 'phone', css: '.p{padding:60px 20px}' };
+    const page = (t: string) => `<div class="p"><h1>${t}</h1></div>`;
+    const replies: unknown[] = [
+      { concept: 'One idea.', versions: [{ name: 'Table', flow: { look, screens: [{ id: 'table', name: 'The table', html: page('Table') }] } }] },
+      { concept: 'All of it.', versions: [{ name: 'Table', flow: { arrows: [{ from: 'table', to: 'claim', label: 'claims' }, { from: 'claim', to: 'done', label: 'done' }], screens: [
+        { id: 'table', name: 'The table' }, { id: 'claim', name: 'Claim', about: 'Say what you bring', html: '<div class="p"><video></video></div>' },
+        // Starts from another new screen of the same version.
+        { id: 'done', name: 'Done', from: 'table', edits: [{ find: 'Table', replace: 'Thanks' }] },
+      ] } }] },
+      { concept: 'All of it, put right.', versions: [{ name: 'Table', flow: { arrows: [{ from: 'table', to: 'claim', label: 'claims' }, { from: 'claim', to: 'done', label: 'done' }], screens: [{ id: 'table', name: 'The table' }, { id: 'claim', name: 'Claim', html: page('Claim') }, { id: 'done', name: 'Done' }] } }] },
+    ];
+    const prompts: string[] = [];
+    const between: any[] = [];
+    const agent: Agent = async (req) => {
+      prompts.push(req.prompt);
+      if (prompts.length === 3) between.push(...(await get(id)).ux.edits[1].flows);
+      return { output: replies[prompts.length - 1], sessionId: 's', cost: 0 };
+    };
+    server = await startServer({ root: at, agent, agentEdits: true });
+    const id: string = await start('A potluck app', at);
+    let m = await until(id, answered);
+    expect(m.ux.edits[0].flows[0].flow.screens.map((s: any) => s.id)).toEqual(['table']);
+    expect(prompts[0]).toContain('## How it should look');
+    await ux(id, 'message', { flow: 'Table', said: 'Draw the rest' });
+    m = await until(id, (x) => still(x) && x.ux.edits.length === 2);
+    expect(prompts[2]).toContain('`claim`: <video> isn\'t allowed');
+    expect(prompts[2]).not.toContain('`done`');
+    expect(Object.keys(between[0].sketches)).toEqual(['table', 'done']);
+    const v = m.ux.edits[1].flows[0];
+    expect(Object.keys(v.sketches)).toEqual(['table', 'claim', 'done']);
+    expect(await html(v.sketches.table)).toContain('<h1>Table</h1>');
+    expect(await html(v.sketches.done)).toContain('<h1>Thanks</h1>');
+    expect(m.ux.edits[1].reply).toBe('All of it.');
+  });
+
   it('is started from another one\'s conversation, and both are in the list', async () => {
     const id = await start('booking a class');
     await until(id, still);

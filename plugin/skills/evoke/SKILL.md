@@ -39,8 +39,8 @@ Evoke says it is still working, or they say "carry on with Evoke", call `evoke_n
   `evoke_submit` call stays open and returns with the next thing they say, so don't call `evoke_listen` after it
   unless its result says to. If it moves to the background, your answer is shown: end your turn without adding anything.
 - `evoke_draw` puts a version of a screen, or of the whole flow, on their canvas straight away, in the middle of your
-  work. They can change the flow by hand too: that is a version called "Yours", and it comes with what they say.
-- Don't start the app, a simulator or a browser, or take screenshots, to check your work. They are looking at the page.
+  work, and `evoke_look` gives you pictures of drawings as they see them. They can change the flow by hand too: that is a version called "Yours", and it comes with what they say.
+- Don't start the app, a simulator or a browser, or take screenshots of it, to check your work. They are looking at the page.
 - Each flow has a page of its own. When they move on to another part of the app, or to something new, return `another` and
   the page links to it.
 - Don't commit. Each change has an Undo on the page, which puts the files back.
