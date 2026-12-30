@@ -31,7 +31,7 @@ There is no account and no API key: it works through your own Claude Code sessio
    plugin to start, which can be too short for a first download, so do it now:
 
    ```
-   npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.0/evoke-0.3.0.tgz channel </dev/null
+   npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.1/evoke-0.3.1.tgz channel </dev/null
    ```
 
 5. **Check it:** `claude plugin list` shows `evoke@evoke`, enabled.

@@ -1,6 +1,6 @@
 {
   "name": "evoke",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Work on how your app looks and flows, on its own screens, with Claude Code beside you.",
   "license": "MIT",
   "type": "module",

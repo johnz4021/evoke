@@ -31,7 +31,7 @@ claude plugin install evoke --marketplace johnz4021/evoke
 waits 30 seconds for a plugin to start, which can be too short for a first download.
 
 ```
-npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.0/evoke-0.3.0.tgz channel </dev/null
+npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.1/evoke-0.3.1.tgz channel </dev/null
 ```
 
 **3.** Quit Claude Code if it's open, and start it in your app's folder:

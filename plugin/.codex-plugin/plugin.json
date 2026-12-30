@@ -1,6 +1,6 @@
 {
   "name": "evoke",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Work on how your app looks and flows, with Codex beside you. It draws your app’s own screens from the code, in your browser; talk about them, point at things, compare versions, and watch the code and the screens change.",
   "author": {
     "name": "johnz4021"

@@ -74,7 +74,7 @@ In Claude Code, Evoke's server didn't start. It runs on Node (20.19 or later, st
    run the update yourself: it replaces the program this session is running in.
 5. If both are new enough, the first start most likely took too long: Claude Code starts Evoke with `npx`, which
    downloads it the first time, and gives up after 30 seconds. Download it and see whether it starts by running
-   `npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.0/evoke-0.3.0.tgz channel </dev/null` (it starts and exits straight away; allow it a few
+   `npx -y https://github.com/johnz4021/evoke/releases/download/v0.3.1/evoke-0.3.1.tgz channel </dev/null` (it starts and exits straight away; allow it a few
    minutes). If that exits without an error, tell them to run `/mcp`, choose plugin:evoke:evoke and
    Reconnect, then ask their question again. When Claude Code gives up on a slow first start it stops `npx` partway,
    which can leave a half-downloaded copy that `npx` then reuses. So if the error comes from a file inside an `_npx`
