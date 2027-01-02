@@ -8,16 +8,19 @@
 import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { createRepoReader, FRAMES, readDrawing, readLook, repoFont, repoImage, sourcesOf, wordsNotIn, type CodeMap, type FrameKind, type MapNode } from '@evoke/core';
+import { createRepoReader, FRAMES, FrameKind, FrameSize, readDrawing, readLook, readScript, repoFont, repoImage, sourcesOf, wordsNotIn, type CodeMap, type MapNode } from '@evoke/core';
 import type { Agent, Progress } from './agent';
 import { drawAgainPrompt, drawScreensPrompt } from './drawing-prompts';
+import { drawingPage, sizeOf, tallnessUnknown, type Own, type Page, type Size } from './frame-page';
+export { drawingPage, sizeOf, tallnessUnknown, type Size };
 import type { Status } from './maker';
 import { DRAWINGS_SCHEMA, RawDrawings, type RawVersion } from './schemas';
 import type { StoredMap } from './store';
 
 /** A drawing on its own: `css` is what it needs beside the shared stylesheet; `light`: the system's bars over it are light. */
-export type Sketch = { html: string; css?: string; light?: true };
-type Drawn = { html: string; light?: true; /** The files it was drawn from, and what they held then. */ files: string[]; print: string; /** Words in none of them. */ notFound: string[] };
+export type Sketch = { html: string; css?: string; light?: true } & Own;
+const ownOf = (s: Own): Own => ({ ...(s.script ? { script: s.script } : {}), ...(s.frame ? { frame: s.frame } : {}), ...(s.size ? { size: s.size } : {}) });
+type Drawn = Own & { html: string; light?: true; /** The files it was drawn from, and what they held then. */ files: string[]; print: string; /** Words in none of them. */ notFound: string[] };
 /** What screens share: what people use the app in, and its stylesheet. */
 export type AppLook = { frame: FrameKind; css: string };
 export type DrawingSet = AppLook & { version: 1; screens: Record<string, Drawn> };
@@ -29,7 +32,7 @@ export type DrawingsState = {
   width: number;
   height: number;
   /** `v` names the drawing as it is now: another one, another name. */
-  screens: Record<string, { v: string; stale: boolean; notFound: string[]; files: string[] }>;
+  screens: Record<string, { v: string; stale: boolean; notFound: string[]; files: string[]; /** Where it isn't that of the others. */ size?: Size }>;
 };
 
 /** Screens asked for at a time: the first few soon, then the rest, each shown as it comes. */
@@ -39,41 +42,11 @@ const THEN = 4;
 const MOST_PAGES = 3000;
 const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
-/** Where a repo file is served, as it can stand inside a `url()` or an attribute. */
-const assetUrl = (file: string, token: string) => `/api/repo-asset?file=${encodeURIComponent(file).replace(/[()'*!]/g, (c) => `%${c.charCodeAt(0).toString(16)}`)}&t=${encodeURIComponent(token)}`;
-const withAssets = (s: string, token: string, between = '&') => s
-  .replace(/url\(\s*(["']?)repo:(.*?)\1\s*\)/gi, (_, _q: string, f: string) => `url(${assetUrl(f.trim(), token).replace('&', between)})`)
-  .replace(/\bsrc\s*=\s*(["'])repo:(.*?)\1/gi, (_, _q: string, f: string) => `src="${assetUrl(f, token).replace('&', '&amp;')}"`);
-
-/** Nothing has a look of its own but what the drawing gives it: apps other than web pages have no browser defaults. */
-const RESET = `*,*::before,*::after{box-sizing:border-box}
-*{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;letter-spacing:inherit;text-align:inherit;text-decoration:none;list-style:none;border-collapse:collapse;outline:0}
-html{overflow:hidden;-webkit-font-smoothing:antialiased}
-button,input,textarea,select{appearance:none;-webkit-appearance:none;border-radius:0;min-width:0}
-button{text-align:center}
-::placeholder{color:inherit;opacity:1}
-svg{display:block;flex:none;overflow:visible}img{display:block;max-width:100%}title{display:none}
-body{position:relative;display:flex;flex-direction:column;font:400 16px/1.4 -apple-system,system-ui,"Segoe UI",Roboto,sans-serif;color:#111;background:#fff}
-body>:first-child{flex:1 0 auto}
-.ill-bar{position:absolute!important;left:0;right:0;pointer-events:none}`;
-function systemBars(frame: FrameKind, light: boolean): string {
-  const ink = light ? '#fff' : '#111';
-  if (frame !== 'phone' && frame !== 'tablet') return '';
-  const pad = frame === 'phone' ? '18px 28px 0 44px' : '6px 18px 0';
-  const size = frame === 'phone' ? 17 : 13;
-  return `<div class="ill-bar" aria-hidden="true" style="top:0;display:flex;justify-content:space-between;align-items:center;padding:${pad};color:${ink};font:600 ${size}px/22px -apple-system,system-ui,sans-serif"><span>9:41</span><svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x=".5" y=".5" width="22" height="12" rx="3.6" stroke="${ink}" opacity=".4"/><rect x="2" y="2" width="19" height="9" rx="2.3" fill="${ink}"/><path d="M24.4 4.3v4.4c.9-.4 1.5-1.2 1.5-2.2s-.6-1.8-1.5-2.2z" fill="${ink}" opacity=".5"/></svg></div>`
-    + `<div class="ill-bar" aria-hidden="true" style="bottom:8px;left:32%;right:32%;height:5px;border-radius:3px;background:${ink}"></div>`;
-}
-
-type Page = { frame: FrameKind; css: string; html: string; light: boolean };
-/** A drawing as a document of its own. The page shows it in a frame where nothing can run (server.ts sends the rules). */
-export function drawingPage(p: Page, token: string): string {
-  const { width, height } = FRAMES[p.frame];
-  return `<!doctype html><html><head><meta charset="utf-8"><title>A drawing</title><style>${RESET}\nbody{width:${width}px;min-height:${height}px}</style><style>${withAssets(p.css, token)}</style></head><body>${withAssets(p.html, token, '&amp;')}${systemBars(p.frame, p.light)}</body></html>`;
-}
+/** A drawing with a script goes by a name nobody could guess, which is all it takes to fetch it: it must not hold Evoke's own key. */
+export const LIVE = 'live-';
 
 /** A drawing that edits can be made to. */
-type Start = Pick<Sketch, 'html'> & { light?: boolean; files?: readonly string[] };
+type Start = Pick<Sketch, 'html'> & Own & { light?: boolean; files?: readonly string[] };
 export type Taken = { set: DrawingSet | null; /** What was drawn. */ done: string[]; problems: string[]; /** What was sent but can't be shown as it is, for corrections to start from. */ refused: Record<string, Start> };
 /**
  * What the agent returned, put on a set of drawings: each screen that can be shown, and what is wrong with the others.
@@ -99,7 +72,7 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
   const refused: Record<string, Start> = {};
   if (!set) {
     // Without a look nothing is shown, but what was drawn is kept for when it is put right.
-    for (const s of raw.screens) if (s.html && o.allowed.has(s.screen)) refused[s.screen] = { html: s.html, light: s.light, files: s.files };
+    for (const s of raw.screens) if (s.html && o.allowed.has(s.screen)) refused[s.screen] = { html: s.html, light: s.light, files: s.files, ...ownOf(s) };
     return { set: null, done: [], refused, problems: problems.length ? problems : ['look: it is missing; the first drawings need the frame and the stylesheet'] };
   }
   const done: string[] = [];
@@ -109,26 +82,32 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
       problems.push(`${s.screen}: there is no such screen to draw`);
       continue;
     }
-    const base = o.starts?.[s.screen]?.html ?? screens[s.screen]?.html;
-    let html = s.html ?? base;
+    const start: Start | undefined = o.starts?.[s.screen] ?? screens[s.screen];
+    let html = s.html ?? start?.html;
+    // Drawn whole again, it is what it says now; otherwise it goes on from what it was.
+    const own: Own = { ...(s.html ? {} : ownOf(start ?? {})), ...ownOf(s) };
     const wrong: string[] = [];
     if (html === undefined) wrong.push('`html` is missing');
     else if (!s.html) for (const e of s.edits ?? []) {
-      const times: number = html!.split(e.find).length - 1;
+      const [inHtml, inScript]: number[] = [html!.split(e.find).length - 1, (own.script ?? '').split(e.find).length - 1];
+      const times: number = inHtml! + inScript!;
       if (!times || (times > 1 && !e.all)) wrong.push(`"${e.find.slice(0, 60)}" is ${times ? `there ${times} times: give more of what is around it, or \`all: true\` for all of them` : 'not in the drawing'}`);
-      else html = html!.split(e.find).join(e.replace);
+      else {
+        html = html!.split(e.find).join(e.replace);
+        if (own.script) own.script = own.script.split(e.find).join(e.replace);
+      }
     }
     if (html !== undefined) {
       const read = readDrawing(html);
-      wrong.push(...read.problems, ...assets(read.files));
+      wrong.push(...read.problems, ...readScript(own.script ?? ''), ...assets(read.files));
       const light = s.light ?? (s.html ? false : o.starts?.[s.screen]?.light ?? screens[s.screen]?.light);
       const files = s.files ?? o.starts?.[s.screen]?.files;
-      if (wrong.length) refused[s.screen] = { html, light, files };
+      if (wrong.length) refused[s.screen] = { html, light, files, ...ownOf(own) };
       else {
         const named = [...new Set([...(files ?? screens[s.screen]?.files ?? []), ...o.from(s.screen)])];
         const sources = sourcesOf(named, repo);
         screens[s.screen] = {
-          html, ...(light ? { light: true as const } : {}),
+          html, ...(light ? { light: true as const } : {}), ...ownOf(own),
           files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(read.texts, [...sources.values()]),
         };
         done.push(s.screen);
@@ -138,6 +117,10 @@ export function takeDrawings(root: string, was: DrawingSet | null, raw: RawDrawi
   }
   return { set: { ...set, screens }, done, problems, refused };
 }
+/** Read back from a file anyone could have changed, as strictly as it was written. */
+const canShow = (s: Sketch): boolean => !readDrawing(s.html).problems.length
+  && (s.script === undefined || (typeof s.script === 'string' && !readScript(s.script).length))
+  && (s.frame === undefined || FrameKind.safeParse(s.frame).success) && (s.size === undefined || FrameSize.safeParse(s.size).success);
 const printOf = (sources: ReadonlyMap<string, string>) => sha(JSON.stringify([...sources].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, t]) => [f, sha(t)]))).slice(0, 24);
 
 /** The boxes that stand for a screen of the app as it is. */
@@ -153,9 +136,14 @@ export function createDrawings(o: {
   tell: (mapId: string) => void;
   /** How often the files behind the drawings are looked at while a page is open (default 2 s). */
   every?: number;
+  /** What a drawing with a script talks to the page through; null when the page isn't built. */
+  runtime?: () => string | null;
 }) {
   const file = (id: string) => path.join(o.root, '.evoke', 'drawings', `${id}.json`);
   const sets = new Map<string, DrawingSet | null>();
+  /** What names of drawings with a script, and their files, are made from: known to nobody else, and to nothing in them. */
+  const secret = crypto.randomBytes(24);
+  const sealed = (what: string) => crypto.createHmac('sha256', secret).update(what).digest('hex').slice(0, 32);
   /** Every drawing that can be on show, by its name: what the page fetches. */
   const pages = new Map<string, Page>();
 
@@ -167,7 +155,7 @@ export function createDrawings(o: {
       const saved = JSON.parse(fs.readFileSync(file(mapId), 'utf8')) as Partial<DrawingSet>;
       if (saved.version === 1 && saved.frame && saved.frame in FRAMES && typeof saved.css === 'string' && saved.screens) {
         // Read back as strictly as it was written: the file is in the repo, where anyone could have changed it.
-        const good = Object.entries(saved.screens).filter(([, s]) => typeof s?.html === 'string' && Array.isArray(s.files) && !readDrawing(s.html).problems.length);
+        const good = Object.entries(saved.screens).filter(([, s]) => typeof s?.html === 'string' && Array.isArray(s.files) && canShow(s));
         if (!readLook(saved.css).problems.length) set = { version: 1, frame: saved.frame, css: saved.css, screens: Object.fromEntries(good.map(([id, s]) => [id, { ...s, files: s.files.map(String), notFound: (s.notFound ?? []).map(String), print: String(s.print) }])) };
       }
     } catch { /* none yet */ }
@@ -181,8 +169,9 @@ export function createDrawings(o: {
     fs.writeFileSync(file(mapId), `${JSON.stringify(set, null, 2)}\n`);
   };
   const named = (set: Pick<DrawingSet, 'frame' | 'css'>, s: Sketch): string => {
-    const p: Page = { frame: set.frame, css: [set.css, s.css].filter(Boolean).join('\n'), html: s.html, light: !!s.light };
-    const v = sha(JSON.stringify(p)).slice(0, 20);
+    const p: Page = { ...sizeOf(set, s), least: tallnessUnknown(s) ? 0 : sizeOf(set, s).height, css: [set.css, s.css].filter(Boolean).join('\n'), html: s.html, light: !!s.light, ...(s.script ? { script: s.script } : {}) };
+    const print = sha(JSON.stringify(p)).slice(0, 20);
+    const v = s.script ? `${LIVE}${print}${sealed(print)}` : print;
     pages.delete(v);
     pages.set(v, p);
     if (pages.size > MOST_PAGES) pages.delete(pages.keys().next().value!);
@@ -225,7 +214,7 @@ export function createDrawings(o: {
       frame: set.frame, width, height,
       screens: Object.fromEntries(screensOf(map).flatMap((n) => {
         const s = set.screens[n.id];
-        return s && !pictured(n) ? [[n.id, { v: named(set, s), stale: old.has(n.id), notFound: s.notFound, files: s.files }]] : [];
+        return s && !pictured(n) ? [[n.id, { v: named(set, s), stale: old.has(n.id), notFound: s.notFound, files: s.files, ...(s.frame || s.size ? { size: sizeOf(set, s) } : {}) }]] : [];
       })),
     };
   }
@@ -305,15 +294,15 @@ export function createDrawings(o: {
     undrawn: (map: CodeMap, mapId: string) => screensOf(map).filter((n) => !pictured(n) && !get(mapId)?.screens[n.id]).map((n) => n.id),
 
     /** A version of a screen (or of one the app doesn't have), to be looked at; or what is wrong with it. `start`: the version its edits are to. */
-    version(mapId: string, raw: Pick<RawVersion, 'html' | 'edits' | 'css' | 'light'> & { name?: string; screen?: string }, start?: Sketch, look?: AppLook): Sketch | string[] {
+    version(mapId: string, raw: Pick<RawVersion, 'html' | 'edits' | 'css' | 'light' | 'script' | 'frame' | 'size'> & { name?: string; screen?: string }, start?: Sketch, look?: AppLook): Sketch | string[] {
       const set = inLook(look, get(mapId));
       if (!set) return ['the screens aren\'t drawn yet, so there is no look to draw it in'];
       const id = raw.screen ?? 'new-screen';
-      const got = takeDrawings(o.root, set, { look: raw.css ? { add: raw.css } : undefined, screens: [{ screen: id, html: raw.html, edits: raw.edits, light: raw.light }] }, { allowed: new Set([id]), from: fromBox(mapId), ...(start ? { starts: { [id]: start } } : {}) });
+      const got = takeDrawings(o.root, set, { look: raw.css ? { add: raw.css } : undefined, screens: [{ screen: id, html: raw.html, edits: raw.edits, light: raw.light, script: raw.script, frame: raw.frame, size: raw.size }] }, { allowed: new Set([id]), from: fromBox(mapId), ...(start ? { starts: { [id]: start } } : {}) });
       const s = got.done.includes(id) ? got.set!.screens[id]! : null;
       if (!s || got.problems.length) return got.problems.map((p) => (p.startsWith(`${id}: `) ? p.slice(id.length + 2) : p));
       const css = [start?.css, raw.css].filter(Boolean).join('\n');
-      return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(css ? { css } : {}) };
+      return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(css ? { css } : {}), ...ownOf(s) };
     },
     /** A look as the agent wrote it, whole or added to `base`; or what is wrong with it. */
     look(raw: { frame?: FrameKind; css?: string; add?: string }, base: AppLook | null): AppLook | string[] {
@@ -332,7 +321,7 @@ export function createDrawings(o: {
       const s = got.done.includes(screen) ? got.set!.screens[screen]! : null;
       if (!s) return null;
       if (!was) put(mapId, { ...got.set!, screens: {} });
-      return { html: s.html, ...(s.light ? { light: true as const } : {}), ...(was && raw.look?.add ? { css: raw.look.add } : {}) };
+      return { html: s.html, ...(s.light ? { light: true as const } : {}), ...ownOf(s), ...(was && raw.look?.add ? { css: raw.look.add } : {}) };
     },
     /**
      * After the code was changed: what was built from a drawing (`built`: a version, a planned screen) is how its screen
@@ -348,12 +337,13 @@ export function createDrawings(o: {
       const there = new Set(screensOf(map).map((n) => n.id));
       const built = Object.entries(how.built).filter(([id]) => there.has(id));
       const next: DrawingSet = { ...set, css: [set.css, ...new Set(built.flatMap(([, s]) => (s.css && !set.css.includes(s.css) ? [s.css] : [])))].join('\n'), screens: Object.fromEntries(Object.entries(set.screens).filter(([id]) => there.has(id))) };
-      const again = (id: string, html: string, light: true | undefined, named: readonly string[]) => {
+      const again = (id: string, s: Sketch, named: readonly string[]) => {
+        const { html, light } = s;
         const sources = sourcesOf([...new Set([...named, ...from(id)])], createRepoReader(o.root));
-        next.screens[id] = { html, ...(light ? { light } : {}), files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(readDrawing(html).texts, [...sources.values()]) };
+        next.screens[id] = { html, ...(light ? { light } : {}), ...ownOf(s), files: [...sources.keys()], print: printOf(sources), notFound: wordsNotIn(readDrawing(html).texts, [...sources.values()]) };
       };
-      for (const id of how.fresh) if (next.screens[id]) again(id, next.screens[id]!.html, next.screens[id]!.light, next.screens[id]!.files);
-      for (const [id, s] of built) again(id, s.html, s.light, next.screens[id]?.files ?? []);
+      for (const id of how.fresh) if (next.screens[id]) again(id, next.screens[id]!, next.screens[id]!.files);
+      for (const [id, s] of built) again(id, s, next.screens[id]?.files ?? []);
       const said = how.raw ? takeDrawings(o.root, next, how.raw, { allowed: there, from }) : null;
       put(mapId, said?.set ?? next);
       // "As that version", and there is no such version: nothing says how it looks.
@@ -369,9 +359,15 @@ export function createDrawings(o: {
     /** The name of a drawing that isn't one of the flow's screens (a planned one), to fetch it by. */
     name(mapId: string, s: Sketch, look?: AppLook): string | null {
       const set = inLook(look, get(mapId));
-      return set && !readDrawing(s.html).problems.length ? named(set, s) : null;
+      return set && canShow(s) ? named(set, s) : null;
     },
-    page: (v: string, token: string): string | null => { const p = pages.get(v); return p ? drawingPage(p, token) : null; },
+    page(v: string, token: string): string | null {
+      const p = pages.get(v);
+      if (!p) return null;
+      return p.script === undefined ? drawingPage(p, () => `t=${encodeURIComponent(token)}`) : drawingPage(p, (f) => `k=${sealed(`file ${f}`)}`, o.runtime?.() ?? undefined);
+    },
+    /** Whether this lets a drawing with a script have that file. */
+    opens: (file: string, key: string): boolean => key === sealed(`file ${file}`),
 
     open(mapId: string) {
       const at = open.get(mapId) ?? { pages: 0, stale: stale(mapId).join() };

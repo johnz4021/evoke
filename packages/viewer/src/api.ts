@@ -1,4 +1,5 @@
 // Talking to the local Evoke server. The token comes from the link Evoke printed (`?t=…`) and goes on every call.
+import { isLive } from './frame-talk';
 import type { Asking, Attached, CheckReport, CodeMap, Failure, MapMeta, Now, PageAgent, Pictures, Said, ServerEvent, UxState } from './types';
 
 function readToken(): string {
@@ -19,7 +20,11 @@ export const pageUrl = (mapId?: string) => `/${mapId ? `ux/${encodeURIComponent(
 export const screenUrl = (capture: string) => `/api/screens/${encodeURIComponent(capture)}.png?t=${encodeURIComponent(token)}`;
 
 /** Where a drawing of a screen is served, for a frame (drawn.tsx). */
-export const drawingUrl = (v: string) => `/api/drawings/${encodeURIComponent(v)}?t=${encodeURIComponent(token)}`;
+/** One with a script goes by a name that is its key: what runs in it can read its own address, so that never holds the token. */
+export const drawingUrl = (v: string) => `/api/drawings/${encodeURIComponent(v)}${isLive(v) ? '' : `?t=${encodeURIComponent(token)}`}`;
+
+/** What a frame loads for a drawing. (The page made as an artifact has no server: there it is the document itself.) */
+export const drawingSource = (v: string): { src: string } | { srcDoc: string } => ({ src: drawingUrl(v) });
 
 /** Where a picture they attached is served, like any picture in the project. */
 export const imageUrl = (file: string) => `/api/repo-asset?file=${encodeURIComponent(file)}&t=${encodeURIComponent(token)}`;
@@ -84,8 +89,8 @@ export const api = {
   /** Keeps a picture in the project, to say something with. */
   image: (picture: Blob) => call<{ file: string }>('POST', '/api/images', picture),
   /** Do something on a flow's page; what comes of it arrives as a `ux` event. */
-  ux: (id: string, what: 'message' | 'take' | 'undo' | 'drop' | 'flow' | 'describe' | 'discard' | 'focus', body: Record<string, unknown> = {}) =>
-    call<{ ok: true }>('POST', `${at(id)}/ux/${what}`, body),
+  ux: (id: string, what: 'message' | 'take' | 'undo' | 'drop' | 'flow' | 'set' | 'describe' | 'discard' | 'focus', body: Record<string, unknown> = {}) =>
+    call<{ ok: true; /** The version of the flow it is in now. */ name?: string | null }>('POST', `${at(id)}/ux/${what}`, body),
   parts: (capture: string) => call<ScreenParts>('GET', `/api/screens/${encodeURIComponent(capture)}.json`),
   /** The running app's own screens (`real`), or drawings from the code. Or put the note away. */
   pictures: (id: string, choice: { real: boolean } | { dismiss: true }) => call<{ ok: true }>('POST', `${at(id)}/pictures`, choice),

@@ -1,28 +1,16 @@
 // What the agent is told in the conversation on a flow's page (ux.ts): answer what the person says there, and bring the
 // flow up to the code after a change. Finding the flow in the first place is in prompts.ts.
-import type { CheckReport, CodeMap } from '@evoke/core';
+import type { CheckReport, CodeMap, Values } from '@evoke/core';
 import type { Flow, NewScreen } from './flow';
-import { DRAWINGS_AFTER, drawingsSection, newScreensRules } from './drawing-prompts';
+import { DRAWINGS_AFTER, drawingsSection, FRAME_RULES, newScreensRules, sketchLines } from './drawing-prompts';
+import { aboutText, pointedAt, saidAbout, saidWith, type About, type Picked, type PointedAt } from './about';
+import type { Board } from './board';
 import type { DrawingSet, Sketch } from './drawings';
 import { imageList, type Attached } from './images';
 import { written } from './maker';
 import { FLOW_RULES, PATCH_RULE, unconfirmedLines } from './prompts';
 
-export type PointedAt = { tag: string; text: string };
-/** "the button “Book now”" */
-export const pointedAt = (on: PointedAt): string => {
-  const what: Record<string, string> = { a: 'link', button: 'button', input: 'field', textarea: 'field', select: 'field', img: 'picture', part: 'part of the screen that says', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', label: 'label' };
-  return `the ${what[on.tag] ?? 'text'} “${on.text}”`;
-};
-
-export type Picked = { id: string; name: string };
-/** What a message on the page was about. */
-export type About = { screen?: string; on?: PointedAt; /** The version of a screen that was on show. */ version?: string; /** The version of the flow that was. */ flow?: string; /** The place in the flow they said it at, in words. */ place?: string; /** The screens they had picked. */ picked?: readonly Picked[]; /** The pictures that came with it. */ images?: readonly Attached[] };
-const aboutText = (a: About): string => [a.version ? `your version "${a.version}"${a.screen ? ` of "${a.screen}"` : ''}` : a.screen ? `"${a.screen}"` : '', a.flow ? `${a.screen || a.version ? 'in ' : ''}the version of the flow "${a.flow}"` : '', a.place ? `the place ${a.place}` : '', a.picked ? a.picked.map((s) => `"${s.name}"`).join(' and ') : '', a.on ? pointedAt(a.on) : ''].filter(Boolean).join(', ');
-/** Something said while the agent is at work, with what it was about. */
-export const saidAbout = (said: string, a: About): string => `${aboutText(a) ? `About ${aboutText(a)}: ` : ''}${saidWith(said, a)}`;
-const saidWith = (said: string, a: About): string => (a.images?.length ? `${said} (They attached ${imageList(a.images)}: open ${a.images.length === 1 ? 'it' : 'them'} to see.)` : said);
-
+export { pointedAt, saidAbout, type About, type Picked, type PointedAt };
 export type Turn = About & { said: string; reply: string; changed: boolean; undone: boolean; versions: { name: string; screen?: string; flow?: boolean }[] };
 const turnLines = (t: Turn): string[] => [
   `- They${aboutText(t) ? `, about ${aboutText(t)}` : ''}: "${saidWith(t.said, t)}"`,
@@ -39,7 +27,7 @@ const attachedRule = (draws: boolean, edits: boolean) => `- The pictures they at
 /** What goes back: the reply, and what came of it. */
 const whatToReturn = (o: { edits: boolean; drawn: boolean; versions: boolean; /** Nothing has a look yet. */ look: boolean }): string[] => [
   '- `concept`: your reply, as Markdown in a narrow column beside the screens. They see the screens, not files, so say things in terms of what is on them. `[words](box:<a screen\'s id>)` links them to that screen, and `[words](box:<a screen\'s id> "<what is on it>")` to something on it: the words it has in the drawing, exactly, or a CSS selector into the drawing for what has none or is larger (an icon, a card). A link takes them there on the canvas and outlines it, and when your reply comes in the canvas moves to what it links.' + (o.versions ? ' When you draw, keep your reply short: the drawing is most of your answer, and they look at it first. Say only what it can\'t show and they need to know or decide, and link the few places worth looking at, in the order to look at them.' : ''),
-  ...(o.versions ? ['- `versions`: screens, or the flow, as they could be, up to 6, each with a `name` of a few words. For a screen, `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white. For the flow, give `flow` instead: `arrows`, every way there is in it as it should be (`from` and `to` are screens\' ids; `label` only where it is new or should say something else; `branch`, the name of the way it is on, when that isn\'t the main one), and `screens`, only those the app doesn\'t have: an `id` it keeps once built, `name`, `about`, `branch`, and its drawing as above (`from` can be a screen\'s id here). A screen that is new in another version goes by its id.' + (o.look ? ' `look` is how its screens look (below).' : '') + ' Evoke compares it with the flow as it is and shows what is new, moved or gone, so don\'t say so yourself.'] : []),
+  ...(o.versions ? ['- `versions`: screens, or the flow, as they could be, up to 6, each with a `name` of a few words. For a screen, `screen` is the id of the screen it is a version of; leave it out for a screen the app doesn\'t have. Give `edits` to its drawing (`find` is text that is in it exactly once, `replace` what goes there; `all: true` to replace it everywhere), or a whole new `html`; `from`, another version\'s name, starts from that one instead; `css` is for what it needs besides the shared stylesheet; `light` when the phone\'s status bar has to be white; `script`, `frame` and `size` are for what isn\'t a still screen (What a frame can be). For the flow, give `flow` instead: `arrows`, every way there is in it as it should be (`from` and `to` are screens\' ids; `label` only where it is new or should say something else; `branch`, the name of the way it is on, when that isn\'t the main one), and `screens`, only those the app doesn\'t have: an `id` it keeps once built, `name`, `about`, `branch`, and its drawing as above (`from` can be a screen\'s id here); `values` and `at` where they help. A screen that is new in another version goes by its id.' + (o.look ? ' `look` is how its screens look (below).' : '') + ' Evoke compares it with the flow as it is and shows what is new, moved or gone, so don\'t say so yourself.'] : []),
   ...(o.edits ? [] : ['- `edits` and `creates`: you can\'t edit files, so write a change to the code down here and Evoke makes it exactly so. In `edits`, `find` is text copied from the file that occurs exactly once in it and `replace` what goes in its place; `creates` are new files. Read each file before you change it.']),
   '- `flow`: true when, after your change to the code, the app has a screen more or less, or people get from one to another differently; or, if you built a version of the flow, its name. The flow is then drawn again.',
   '- `another`: only when they want to work on a different part of the app, or on something of its own that it doesn\'t have. `what`, in their words, starts a flow for it on a page of its own; `id` is for one they have already. It shows under your reply as a link, and this page stays as it is.',
@@ -52,7 +40,9 @@ export function chatPrompt(o: {
   /** The screen that is open, and where it is in the running app. */
   screen: { id: string; name: string } | null; address: string | null;
   /** Versions of the flow, theirs and yours: what each changes, in words, and the whole of it. */
-  flows: readonly { name: string; theirs: boolean; onShow: boolean; /** It has a look of its own. */ look?: boolean; lines: readonly string[]; to: Flow; add: readonly NewScreen[] }[];
+  flows: readonly { name: string; theirs: boolean; onShow: boolean; /** It has a look of its own. */ look?: boolean; lines: readonly string[]; board?: Board; to: Flow; add: readonly NewScreen[] }[];
+  /** What the frames of the flow as it is share, and where they stand. */
+  board?: Board;
   earlier: readonly Turn[]; edits: boolean;
   /** The drawings there are, and whether those are what they see (or the running app). */
   set: DrawingSet | null; drawn: boolean; mapId: string;
@@ -73,7 +63,7 @@ export function chatPrompt(o: {
   const draws = !!o.set || empty;
   const look = empty && (!o.set || o.flows.some((v) => v.look));
   return [
-    'The person is on Evoke\'s design page for this app: its screens on a canvas, and beside them this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
+    'The person is on a page of Evoke\'s: a canvas with what they are working on, the screens of their app or anything else that can be looked at, and beside it this conversation with you. Reply the way you would in their terminal: same voice, same judgement.',
     '',
     `They said: "${o.said}"`,
     ...(o.about.images?.length ? [`- They attached ${imageList(o.about.images)}. Open ${o.about.images.length === 1 ? 'it' : 'each'} before you answer.`] : []),
@@ -82,21 +72,25 @@ export function chatPrompt(o: {
     ...o.flows.filter((v) => v.onShow).map((v) => `- On show is ${v.theirs ? 'their own' : 'your'} version of the flow, "${v.name}".`),
     ...(o.about.place ? [`- They said it at a place on the canvas: ${o.about.place}.`] : []),
     ...(o.about.picked ? [`- They picked ${o.about.picked.length === 1 ? 'a screen' : `${o.about.picked.length} screens`} on the canvas: ${o.about.picked.map((s) => `"${s.name}" (\`${s.id}\`)`).join(', ')}.`] : []),
+    ...(o.about.set ? [`- In it they set: ${JSON.stringify(o.about.set)}.`] : []),
+    ...(o.about.told?.length ? ['- What the frames they operated told since they last said something:', ...o.about.told.map((t) => `  - ${t}`)] : []),
     ...(o.about.on ? [`- They clicked ${pointedAt(o.about.on)}.`] : []),
     '',
     ...(o.earlier.length ? ['## The conversation so far on this page (oldest first)', ...o.earlier.flatMap(turnLines), ''] : []),
     '## The app\'s screens',
-    ...(empty ? [`This page is about something the app doesn't have yet ("${o.map.question}"), or there is no app here yet, so there are none. What you draw as a version of the flow is what they see. Whether to talk or to draw is yours to judge, as in any conversation: an idea that is still open may need talking through before there is anything to draw.${o.edits && !o.flows.length ? ' When you do draw, start with cards, which take seconds to write (screens with only `about`, and a `look` with only its `frame`), since their canvas stays empty until you first call `evoke_draw`; then work out how it looks and draw. The cards settle nothing: change, merge or drop screens as the idea grows.' : ''}`] : screensOf(o.map)),
+    ...(empty ? [`There are none: this page ("${o.map.question}") is about something the app doesn't have yet, or that isn't screens, or there is no app here. What you draw as a version of the flow is what they see. Whether to talk or to draw is yours to judge, as in any conversation: an idea that is still open may need talking through before there is anything to draw.${o.edits && !o.flows.length ? ' When you do draw, start with cards, which take seconds to write (screens with only `about`, and a `look` with only its `frame`), since their canvas stays empty until you first call `evoke_draw`; then work it out and draw. The cards settle nothing: change, merge or drop screens as the idea grows.' : ''}`] : screensOf(o.map)),
     ...arrowsOf(o.flow),
     '',
+    ...(o.board?.values ? ['What its frames share now (`values`):', '```json', JSON.stringify(o.board.values), '```', ''] : []),
     ...flowSection(o.flows),
     ...(o.set ? [...drawingsSection(o.set, new Map(o.map.nodes.map((n) => [n.id, n.name])), open ? [open.id] : (o.about.picked ?? []).map((s) => s.id)), `The other screens' drawings are in \`.evoke/drawings/${o.mapId}.json\`.`, ''] : []),
     ...(empty ? [...newScreensRules(look), ''] : []),
-    ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, '```html', v.sketch.html, '```', ...(v.sketch.css ? ['```css', v.sketch.css, '```'] : []), '']),
+    ...(draws ? [...FRAME_RULES, ''] : []),
+    ...o.versions.flatMap((v) => [`Your version "${v.name}"${v.screen ? ` of \`${v.screen}\`` : ''}:`, ...sketchLines(v.sketch), '']),
     '## What you have here',
     o.edits ? o.undo ? '- The code, to read and to change, as in any conversation. What you change shows on the page with an Undo.' : '- The code, to read and to change, as in any conversation. What you change shows on the page.' : '- The code, to read, and to change through what you return. What is changed shows on the page with an Undo.',
     ...(o.undo ? [] : ['- No Undo yet, though: this folder isn\'t a git repo with a commit. Say so before you change code here, and offer to set one up.']),
-    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own. A version of the flow can be as far along as helps: a single screen, the few that carry the idea with the rest as cards that only have their \`about\`, or all of it. Drawn again under the same \`name\`, it goes on from what is there: a screen you leave out \`html\` for keeps its drawing. Versions can be different ideas of how the thing works, not only of how it looks.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply. `evoke_look` shows you a drawing as they see it, any you made or the app\'s own: what you wrote is markup, and what overlaps, is cut off or falls flat only shows in the picture.' : ''} Drawing changes nothing in the code.`] : []),
+    ...(draws ? [`- The canvas, to draw on. A version of a screen takes the screen's place there under its name, one of the flow the flow's, and with several they flip between them and pick. They change the flow there themselves too, which makes a version of their own. A version of the flow can be as far along as helps: a single screen, the few that carry the idea with the rest as cards that only have their \`about\`, or all of it. Drawn again under the same \`name\`, it goes on from what is there: a screen you leave out \`html\` for keeps its drawing. Versions can be different ideas of how the thing works, not only of how it looks.${o.edits ? ' `evoke_draw` shows one straight away, while you go on (they see it before its code is written, or while you ask them something); in what you return, it comes with your reply. `evoke_look` shows you a drawing as they see it, any you made or the app\'s own: what you wrote is markup, and what overlaps, is cut off or falls flat only shows in the picture. It can also operate one first (`do`), as they would, which is how you find out whether what you made works.' : ''} Drawing changes nothing in the code.`] : []),
     ...(o.images ? [attachedRule(draws, o.edits)] : []),
     `- ${o.drawn ? DRAWN : WATCHING}`,
     '',
@@ -124,15 +118,17 @@ function flowSection(flows: Parameters<typeof chatPrompt>[0]['flows']): string[]
     ...flows.flatMap((v) => [
       `"${v.name}", which ${v.theirs ? 'they made on the canvas' : 'you drew'}${v.onShow ? ', on show now' : ''}:`,
       ...v.lines.map((l) => `- ${l}`),
+      ...(v.board?.values ? ['What its frames share now (`values`; on your part of it, leave `values` out to keep them):', '```json', JSON.stringify(v.board.values), '```'] : []),
+      ...(v.board?.at ? [`Where they stand (\`at\`): ${JSON.stringify(v.board.at)}`] : []),
       'All of it:',
       ...arrowsOf(v.to),
       ...v.add.flatMap((s) => [
         `The new screen "${s.name}" (id \`${s.id}\`): ${s.about || 'nothing more was said about it.'}`,
-        ...(s.drawing ? ['```html', s.drawing.html, '```', ...(s.drawing.css ? ['```css', s.drawing.css, '```'] : [])] : []),
+        ...(s.drawing ? sketchLines(s.drawing) : []),
       ]),
       '',
     ]),
-    'Built, a new screen is a real one of this app, made the way its others are, and looks like its drawing. Whatever counted on the order before still has to work: what a screen needs from an earlier one, checks that send people back, links and back buttons, "step 2 of 4".',
+    'What is built is what was decided on, not the drawing of it: what they set and what the frames work out goes into the project where such things are kept there, in its own form (or, where there is nothing yet, in the form this work is usually kept in), and frames that were only for seeing or trying it stay here. Built, a new screen of the app is a real one, made the way its others are, and looks like its drawing. Whatever counted on the order before still has to work: what a screen needs from an earlier one, checks that send people back, links and back buttons, "step 2 of 4".',
     '',
   ];
 }
@@ -154,6 +150,7 @@ export function redrawPrompt(o: { map: CodeMap; report: CheckReport; written: re
     '',
     '## How',
     '- It shows the app as it is now, nothing else. A screen that is gone goes in `remove`, and so do its arrows.',
+    '- Where the work isn\'t the screens of an app, its frames are the screens here, each under the id it has: a frame cites the lines that hold what it shows, and one that shows what is worked out from others cites a line it is worked out from. Keep every frame of what you built that way.',
     ...FLOW_RULES,
     '',
     `${PATCH_RULE} If nothing in it changed, return empty lists.`,

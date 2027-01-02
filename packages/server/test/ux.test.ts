@@ -421,12 +421,12 @@ describe('versions of the flow', () => {
     const id = await design(async (req) => {
       if (req.schema !== DESIGN_REPORT_SCHEMA || req.prompt.includes('at a place on the canvas')) return base(req);
       const draw = (flow: unknown, name = 'Short') => req.draw!([{ name, flow }]);
-      expect(draw({ arrows: [{ from: 'services', to: 'nowhere' }] }).problems[0]).toContain('no screen `nowhere`');
-      expect(draw({ arrows: [{ from: 'services', to: 'time' }], screens: [{ id: 'time', name: 'Time' }] }).problems[0]).toContain('a screen the app has');
-      expect(draw({ arrows: [{ from: 'services', to: 'booked' }] }, 'Yours').problems[0]).toContain('a version they made');
-      expect(draw({ arrows: [{ from: 'services', to: 'time' }, { from: 'time', to: 'details' }, { from: 'details', to: 'booked' }, { from: 'services', to: 'full' }] }).problems[0]).toContain('nothing in it differs');
+      expect((await draw({ arrows: [{ from: 'services', to: 'nowhere' }] })).problems[0]).toContain('no screen `nowhere`');
+      expect((await draw({ arrows: [{ from: 'services', to: 'time' }], screens: [{ id: 'time', name: 'Time' }] })).problems[0]).toContain('a screen the app has');
+      expect((await draw({ arrows: [{ from: 'services', to: 'booked' }] }, 'Yours')).problems[0]).toContain('a version they made');
+      expect((await draw({ arrows: [{ from: 'services', to: 'time' }, { from: 'time', to: 'details' }, { from: 'details', to: 'booked' }, { from: 'services', to: 'full' }] })).problems[0]).toContain('nothing in it differs');
       // A screen that is new in another version, by its id.
-      const r = draw({ arrows: [{ from: 'services', to: added }, { from: added, to: 'booked' }] });
+      const r = await draw({ arrows: [{ from: 'services', to: added }, { from: added, to: 'booked' }] });
       expect(r).toEqual({ problems: [], shown: [expect.stringContaining('Add "Bring a friend" between "Choose a service" and "Booked"; Take out "Pick a time"')] });
       return { output: { concept: 'Like yours, without the rest.' }, sessionId: 's', cost: 0 };
     });
@@ -566,10 +566,10 @@ describe('screens drawn from the code', () => {
     let build: (() => void) | null = null;
     const id = await drawn(async (req) => {
       if (req.schema !== DESIGN_REPORT_SCHEMA) return base(req);
-      expect(req.draw!([{ name: 'Reserve', screen: 'nowhere', html: '<p>x</p>' }]).problems[0]).toContain('no screen `nowhere`');
-      expect(req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: 'not there', replace: 'x' }] }]).problems[0]).toContain('not in the drawing');
-      expect(req.draw!('nonsense').problems).not.toEqual([]);
-      expect(req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: '>Finish booking<', replace: '>Reserve<' }] }]).problems).toEqual([]);
+      expect((await req.draw!([{ name: 'Reserve', screen: 'nowhere', html: '<p>x</p>' }])).problems[0]).toContain('no screen `nowhere`');
+      expect((await req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: 'not there', replace: 'x' }] }])).problems[0]).toContain('not in the drawing');
+      expect((await req.draw!('nonsense')).problems).not.toEqual([]);
+      expect((await req.draw!([{ name: 'Reserve', screen: 'details', edits: [{ find: '>Finish booking<', replace: '>Reserve<' }] }])).problems).toEqual([]);
       await new Promise<void>((r) => { build = r; });
       const { output, ...rest } = await base({ ...req, draw: undefined });
       return { ...rest, output: { concept: (output as any).concept } };
@@ -851,7 +851,7 @@ describe('a new flow', () => {
     const agent: Agent = async (req) => {
       prompts.push(req.prompt);
       // Its idea first, as a card: only what it is drawn in has to be known by then.
-      if (prompts.length === 1) expect(req.draw!([{ name: 'Table', flow: { look: { frame: 'phone' }, screens: [{ id: 'table', name: 'The table', about: 'Everything there is to bring' }] } }]).problems).toEqual([]);
+      if (prompts.length === 1) expect((await req.draw!([{ name: 'Table', flow: { look: { frame: 'phone' }, screens: [{ id: 'table', name: 'The table', about: 'Everything there is to bring' }] } }])).problems).toEqual([]);
       if (prompts.length === 3) between.push(...(await get(id)).ux.edits[1].flows);
       return { output: replies[prompts.length - 1], sessionId: 's', cost: 0 };
     };

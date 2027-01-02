@@ -18,4 +18,9 @@ describe('something a reply names on a drawing', () => {
     expect(findPart(doc, 'Ada Park')).not.toBeNull();
     expect(findPart(doc, '555 0100')).not.toBeNull();
   });
+  it('is the shape the drawing named, not the picture that shape is in', () => {
+    const svg = element('svg', '', { getBoundingClientRect: () => ({ x: 0, y: 5, width: 500, height: 300 }) });
+    const doc = page(svg, element('rect', '', { getAttribute: (n: string) => (n === 'data-part' ? 'second ledge' : null), closest: (s: string) => (s === '.ill-bar' ? null : svg) }));
+    expect(findPart(doc, 'second ledge')).toEqual({ x: 10, y: 15, w: 100, h: 30 });
+  });
 });

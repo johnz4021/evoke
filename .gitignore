@@ -1,6 +1,7 @@
 node_modules/
 .evoke/
 dist/
+dist-artifact/
 coverage/
 *.log
 .DS_Store

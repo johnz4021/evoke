@@ -9,6 +9,15 @@ pieces fit" below. It is a product of its own (public, at github.com/johnz4021/e
 code of illuminate (github.com/johnz4021/illuminate, checked maps of how code works), which is a separate project: nothing here
 draws, lists or mentions maps of code, and don't bring that back. Private notes (named in `.gitignore`) stay out of git.
 
+## The skill (`skill/evoke`)
+
+The same page as a claude.ai artifact, with a skill in place of the server, for anything that goes step by step. `SKILL.md` and
+`frames.md` are what Claude is told; `page/` is built, so don't edit it: `npm run skill` builds the page (`viewer/src/artifact`,
+`vite.artifact.config.ts`) and copies it in. The documents it reads are in `viewer/src/artifact/docs.ts`; keep `frames.md` true to
+them. Claude writes `flow`, `frames` and `replies` and the page writes `turns` and `yours` (the first turn, their question, is
+Claude's too), so neither overwrites the other. What can be edited on a frame is only what exists in the project as something to
+change. The rules below about the server, checking and Undo are the plugin's.
+
 ## Rules
 
 - **The agent decides, the code doesn't.** Whether to talk, draw or build is Claude's judgement. The prompts say what it has and

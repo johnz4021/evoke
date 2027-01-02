@@ -15,7 +15,24 @@ Nothing there yet? Say what you have in mind and it starts from an empty canvas.
 It's for people who build with agents and care how the result feels to use. It is early: [tell me](https://github.com/johnz4021/evoke/issues)
 what gets in your way.
 
-## Install
+## As a skill, without a server
+
+*Early, and only on this branch.* The same page as a private artifact on claude.ai: nothing to install but a folder, and not only
+for apps. Anything that goes step by step can be worked on this way: an app's screens, a data or AI pipeline, a process. Claude
+Code draws it from your project, you point and say what should be different, and it answers there while your session is open.
+
+```
+git clone --depth 1 --branch skill https://github.com/johnz4021/evoke.git evoke-skill
+mkdir -p ~/.claude/skills && cp -R evoke-skill/skill/evoke ~/.claude/skills/evoke
+```
+
+Start Claude Code in your project and type `/evoke` with what you want to work on. It needs a Claude account whose Claude Code can make artifacts.
+What is drawn goes to claude.ai, private to you until you share it. Pictures can't be attached on the page yet. If you have
+the plugin below as well, its skill is `/evoke:evoke`.
+
+[`skill/evoke`](skill/evoke) is all of it: what Claude is told (`SKILL.md`, `frames.md`) and the built page (`page/`).
+
+## Install the plugin
 
 You need [Claude Code](https://claude.com/claude-code) (2.1.275 or later) and [Node](https://nodejs.org) (20.19 or later). It
 has been used on macOS; Linux should work too, and Windows hasn't been tried. There's no account and no API key: it works
@@ -153,7 +170,7 @@ claude plugin marketplace update evoke
 claude plugin update evoke@evoke
 ```
 
-Then do steps 2 and 3 of [Install](#install) again (the link in step 2 changes with each version).
+Then do steps 2 and 3 of [Install the plugin](#install-the-plugin) again (the link in step 2 changes with each version).
 
 ## More
 

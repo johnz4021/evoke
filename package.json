@@ -12,7 +12,8 @@
     "evoke": "node packages/server/bin/evoke.mjs",
     "preview": "npm run build && tsx packages/server/scripts/preview.ts",
     "dev-plugin": "npm run build && node scripts/dev-plugin.mjs",
-    "release": "node scripts/release.mjs"
+    "release": "node scripts/release.mjs",
+    "skill": "npm run artifact -w @evoke/viewer && node scripts/skill.mjs"
   },
   "devDependencies": {
     "@types/node": "22.20.5",

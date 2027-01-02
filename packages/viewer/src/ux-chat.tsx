@@ -12,10 +12,12 @@ import { FlowRefs } from './flow-ref';
 import { Markdown } from './markdown';
 import { NowLine } from './now-line';
 import { FlowThumb, type Size } from './ux-flow';
-import type { Card } from './ux-layout';
+import { cardFor } from './ux-layout';
+import { isLive, type Values } from './frame-talk';
+import { createShared, SharedValues } from './shared';
 import { kindOf } from './ux-screen';
 import type { Look } from './ux-look';
-import { flowsIn, sameFlow, unmarked, type OnFlow, type Pointed, type Showing } from './ux-state';
+import { flowsIn, sameFlow, sizeIn, unmarked, type OnFlow, type Pointed, type Showing } from './ux-state';
 import type { UxState, UxTurn } from './types';
 import { workingOn } from './working';
 
@@ -46,8 +48,17 @@ function AboutLine({ about: a, known, onLook }: { about: { box: string | null; n
 /** The first screens of a flow that is all new: how they look can be what sets it apart, not only their order. */
 const firstDrawn = (v: UxTurn['flows'][number]) => v.flow.screens.flatMap((s) => v.sketches[s.id] ?? []).slice(0, 3);
 
-function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, onLook, onShow, onWay, onStop, onUndo, onDrop }: {
-  turn: UxTurn; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card; known: (box: string | null) => boolean; showing: Showing | null; way: OnFlow | null; /** Nothing of the flow is in the code yet. */ fresh: boolean;
+/** In a small picture of one, a script runs as it does where it starts, and what it sets stays there. */
+function Small({ v, at, label, values }: { v: string; at: Size; label: string; values: Values | undefined }) {
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const own = useMemo(() => createShared(values), [v]);
+  return <SharedValues.Provider value={own}><Drawn v={v} width={at.width} height={at.height} label={label} /></SharedValues.Provider>;
+}
+/** Only its shape says what sets it apart: it holds things to operate, or frames of all sizes. */
+const byShape = (v: UxTurn['flows'][number]) => Object.keys(v.sizes).length > 0 || Object.values(v.sketches).some(isLive);
+
+function Turn({ turn: e, ux, job, agent, drawnAt, known, showing, way, fresh, onLook, onShow, onWay, onStop, onUndo, onDrop }: {
+  turn: UxTurn; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null; known: (box: string | null) => boolean; showing: Showing | null; way: OnFlow | null; /** Nothing of the flow is in the code yet. */ fresh: boolean;
   onLook: (at: Look, ...more: Look[]) => void; onShow: (s: Showing, built: boolean) => void; onWay: (f: OnFlow | null) => void; onStop: () => void; onUndo: () => void; onDrop: () => void;
 }) {
   const drawn = e.versions.filter((v) => v.v);
@@ -71,9 +82,9 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
             const at = { turn: e.id, name: v.name };
             return (
               <button key={v.name} className="ux-version ux-version-flow" aria-pressed={!!way && sameFlow(way, at)} title={v.built ? 'This is how the app goes now' : v.lines.join('\n')} onClick={() => onWay(v.built ? null : at)}>
-                {fresh && firstDrawn(v).length ? (
+                {fresh && firstDrawn(v).length && !byShape(v) ? (
                   <span className="ux-version-picture ux-version-screens">{firstDrawn(v).map((d) => { const s = v.size ?? drawnAt!; return <span key={d} className={s.width > s.height ? 'ux-wide' : undefined} style={{ aspectRatio: `${s.width} / ${s.height}` }}><Drawn v={d} width={s.width} height={s.height} label={v.name} /></span>; })}</span>
-                ) : <span className="ux-version-picture"><FlowThumb flow={fresh ? unmarked(v.flow) : v.flow} size={card} /></span>}
+                ) : <span className="ux-version-picture"><FlowThumb flow={fresh ? unmarked(v.flow) : v.flow} cards={Object.fromEntries(v.flow.screens.map((s) => [s.id, cardFor(sizeIn(ux, v, s.id))]))} at={v.board?.at} /></span>}
                 <span>{v.name}{v.built && ' ✓'}</span>
               </button>
             );
@@ -83,10 +94,11 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
       {drawnAt && drawn.length > 0 && (
         <div className="ux-versions">
           {drawn.map((v) => {
+            const at = v.size ?? drawnAt;
             const on = showing?.turn === e.id && showing.name === v.name && showing.screen === v.screen;
             return (
-              <button key={`${v.screen}-${v.name}`} className={`ux-version ux-version-${drawnAt.frame}`} aria-pressed={on} title={v.built ? 'This is in the code now' : 'Look at it'} onClick={() => onShow({ turn: e.id, name: v.name, screen: v.screen }, v.built)}>
-                <span className="ux-version-picture" style={{ aspectRatio: `${drawnAt.width} / ${drawnAt.height}` }}><Drawn v={v.v!} width={drawnAt.width} height={drawnAt.height} label={v.name} /></span>
+              <button key={`${v.screen}-${v.name}`} className={`ux-version ux-version-${at.frame}`} aria-pressed={on} title={v.built ? 'This is in the code now' : 'Look at it'} onClick={() => onShow({ turn: e.id, name: v.name, screen: v.screen }, v.built)}>
+                <span className="ux-version-picture" style={{ aspectRatio: `${at.width} / ${at.height}` }}><Small v={v.v!} at={at} label={v.name} values={(flowsIn(ux).find((f) => f.name === e.flow) ?? ux).board?.values} /></span>
                 <span>{v.name}{v.built && ' ✓'}</span>
               </button>
             );
@@ -111,8 +123,10 @@ function Turn({ turn: e, job, agent, drawnAt, card, known, showing, way, fresh, 
   );
 }
 
-export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing, way, asked, closed, attach, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
-  mapId: string; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null; card: Card;
+export function Chat({ mapId, ux, job, agent, drawnAt, carried, screen, on, showing, way, asked, closed, attach, onLook, onPoint, onShow, onWay, onClear, onSend, onSent, onError }: {
+  mapId: string; ux: UxState; job: JobInfo | null; agent: string; drawnAt: Size | null;
+  /** What goes with a message from the frames: the version of the flow it is about once what they set is kept, and what happened in them. */
+  carried: () => Promise<Record<string, unknown>>;
   /** The screen that is open. */
   screen: { id: string; name: string } | null;
   /** What they clicked on it. */
@@ -165,7 +179,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
     if (!said || sending) return;
     setSending(true);
     onSend();
-    attach.sendWith((images) => api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, flow: way?.name, ...asked?.body, images, said }))
+    carried().then((c) => attach.sendWith((images) => api.ux(mapId, 'message', { box: screen?.id ?? null, on: on && { tag: on.tag, text: on.text }, showing: showing?.name, ...c, ...asked?.body, images, said })))
       .then(() => { setText(''); if (box.current) box.current.style.height = 'auto'; onSent(); }, (e: Error) => onError(e.message))
       .finally(() => setSending(false));
   };
@@ -178,7 +192,7 @@ export function Chat({ mapId, ux, job, agent, drawnAt, card, screen, on, showing
           <ol>
             {turns.map((e) => (
               <Turn
-                key={e.id} turn={e} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} card={card} known={known} showing={showing} way={way} fresh={!ux.flow.screens.length} onLook={onLook} onShow={onShow} onWay={onWay}
+                key={e.id} turn={e} ux={ux} job={e.status === 'working' ? job : null} agent={agent} drawnAt={drawnAt} known={known} showing={showing} way={way} fresh={!ux.flow.screens.length} onLook={onLook} onShow={onShow} onWay={onWay}
                 onStop={() => act(api.stopWork(mapId))} onUndo={() => act(api.ux(mapId, 'undo', { edit: e.id }))} onDrop={() => act(api.ux(mapId, 'drop', { edit: e.id }))}
               />
             ))}

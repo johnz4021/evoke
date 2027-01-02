@@ -2,7 +2,8 @@
 // whatever the app is written in, with a stylesheet the app's screens share. Nothing has to run for it. Two things are
 // checked here, by code:
 // - it is only a drawing: a fixed list of tags, no scripts, no links out, and no files but the repo's own pictures and
-//   fonts (`repo:<path>`). The page also shows it in a frame that can't run anything (server.ts);
+//   fonts (`repo:<path>`). The page also shows it in a frame that can't run anything (server.ts). One that has to be
+//   operated has a `script` beside its HTML, never in it, and runs in a frame that reaches nothing (server's drawings.ts);
 // - its words are the app's: each text must be in one of the files it was drawn from, unless it is marked as a sample
 //   (`data-sample`: a name, a price). What isn't found is reported, never passed off as the app's.
 // How it looks can't be checked, so the page always says a drawing is a drawing.
@@ -10,28 +11,27 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { z } from 'zod';
 import { isSafeRelativePath } from './format';
+import { FRAMES } from './frames';
 import { isSecretPath, type RepoReader } from './repo';
 
-export const FrameKind = z.enum(['phone', 'tablet', 'browser', 'window', 'terminal']);
+export const FrameKind = z.enum(['phone', 'tablet', 'browser', 'window', 'terminal', 'plain']);
 export type FrameKind = z.output<typeof FrameKind>;
-/** What an app's screens are drawn in. `top` and `bottom`: what the system draws over them there, in the same pixels. */
-export const FRAMES: Record<FrameKind, { width: number; height: number; top: number; bottom: number }> = {
-  phone: { width: 393, height: 852, top: 54, bottom: 34 },
-  tablet: { width: 834, height: 1112, top: 28, bottom: 20 },
-  browser: { width: 1280, height: 800, top: 0, bottom: 0 },
-  window: { width: 1100, height: 720, top: 0, bottom: 0 },
-  terminal: { width: 860, height: 520, top: 0, bottom: 0 },
-};
+export { FRAMES };
+/** How large a drawing of its own size can be. */
+export const FrameSize = z.object({ width: z.number().min(80).max(2400), height: z.number().min(40).max(2400).optional() });
 
 /** The most one screen may take up. A real one is 1 to 6 thousand characters. */
 export const MAX_DRAWING = 40_000;
 export const MAX_LOOK = 40_000;
+/** The most a drawing's script may be. */
+export const MAX_SCRIPT = 80_000;
 const FONT_TYPES: Record<string, string> = { '.ttf': 'font/ttf', '.otf': 'font/otf', '.woff': 'font/woff', '.woff2': 'font/woff2' };
 const MAX_FONT_BYTES = 8_000_000;
 
 const TAGS = new Set(('div span p h1 h2 h3 h4 h5 h6 ul ol li dl dt dd a button label input textarea select option img br hr b i strong em small s u sub sup mark code pre kbd blockquote '
   + 'section header footer nav main aside article form fieldset legend figure figcaption table thead tbody tfoot tr td th caption time progress meter '
-  + 'svg g path circle ellipse rect line polyline polygon text tspan defs lineargradient radialgradient stop clippath mask use symbol title').split(' '));
+  + 'svg g path circle ellipse rect line polyline polygon text tspan defs lineargradient radialgradient stop clippath mask use symbol title '
+  + 'canvas output details summary marker pattern').split(' '));
 const VOID = new Set(['br', 'hr', 'img', 'input']);
 const ATTR = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+)))?/g;
 
@@ -123,6 +123,9 @@ export function readLook(css: string): { files: string[]; problems: string[] } {
   readStyle(css, problems, files);
   return { files: [...files], problems: [...problems] };
 }
+
+/** What is wrong with a script as it is written. Whether it works only shows when it runs. */
+export const readScript = (script: string): string[] => (script.length > MAX_SCRIPT ? [`its script is ${script.length} characters long; keep it under ${MAX_SCRIPT}`] : []);
 
 const even = (s: string) => plainText(s).replace(/[‘’`´]/g, '\'').replace(/[“”]/g, '"').replace(/\s+/g, ' ').toLowerCase();
 const bare = (s: string) => even(s).replace(/[^\p{L}\p{N}]+/gu, '');

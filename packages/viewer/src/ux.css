@@ -127,7 +127,18 @@
 .drawn { position: relative; width: 100%; height: 100%; overflow: hidden; }
 .drawn-page { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 .drawn-page iframe { position: absolute; left: 0; top: 0; border: 0; pointer-events: none; background: transparent; }
+/* One with a script does, unless something around it is being moved. */
+.drawn-page iframe.ux-operate { pointer-events: auto; }
+.ux-moving .drawn-page iframe, .ux-pulling .drawn-page iframe, .ux-pointing .drawn-page iframe { pointer-events: none; }
+.ux-live .ux-name { cursor: grab; }
 .ux-shot-drawn .drawn { border-radius: inherit; }
+/* In nothing: at its own size, and no more than there is room for. */
+.ux-in-plain { width: min(100%, var(--own-width, 560px)); max-width: none; }
+.ux-open-plain { --wide: min(100% - 2 * (var(--beside) + 32px), var(--own-width, 560px)); }
+.ux-mode { display: inline-flex; padding: 3px; gap: 2px; border: 1px solid var(--line-strong); border-radius: 11px; background: var(--surface); }
+.ux-mode button { font: inherit; font-size: 13px; font-weight: 500; color: var(--muted); padding: 5px 12px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
+.ux-mode button:hover { color: var(--ink); }
+.ux-mode button[aria-pressed='true'] { background: var(--ai-soft); color: var(--ai); }
 .ux-in-phone { width: clamp(280px, calc((100vh - 190px) * 0.461), 393px); border-radius: 36px; border-color: var(--ink); outline: 5px solid var(--ink); outline-offset: -1px; margin: 6px 0; }
 .ux-in-tablet { width: clamp(440px, calc((100vh - 190px) * 0.75), 834px); border-radius: 24px; border-color: var(--ink); outline: 6px solid var(--ink); outline-offset: -1px; margin: 6px 0; }
 .ux-shot-planned { border-color: var(--ai); outline-color: var(--ai); }

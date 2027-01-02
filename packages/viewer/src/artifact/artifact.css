@@ -1,0 +1,4 @@
+/* Only for the page as an artifact. */
+.ux-share { --claude-height: 30px; --claude-radius: 999px; --claude-font-family: var(--font); flex: none; }
+/* Nothing to keep a picture in yet. */
+.ux-attach { display: none; }

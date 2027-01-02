@@ -143,7 +143,7 @@ describe('versions of the flow', () => {
   });
 
   it('to choose from are theirs, and those drawn last or that they opened', () => {
-    const view = (name: string, built = false) => ({ name, built, flow: NEW, lines: [], sketches: {}, undrawn: {} });
+    const view = (name: string, built = false) => ({ name, built, flow: NEW, lines: [], sketches: {}, undrawn: {}, sizes: {} });
     const edits = [{ id: '1', flows: [view('Short')] }, { id: '2', flows: [view('Long'), view('Same', true)] }] as unknown as UxTurn[];
     const names = (on: Parameters<typeof flowsOffered>[1], offered: string | null = '2') => flowsOffered({ yours: [view('Yours')], edits, offered }, on).map((v) => v.name);
     expect(names(null)).toEqual(['Yours', 'Long']);

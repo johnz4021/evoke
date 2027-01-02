@@ -15,7 +15,7 @@ export const FLOW_RULES = [
 
 /** Finds the screens of what they want to work on. `typed` is all of what they typed. */
 export const flowPrompt = (typed: string, headStart: string, images: readonly Attached[] = []): string => [
-  'Someone is about to work on the design of this app. Show them the part they mean as a flow: its screens, in the order people go through them. Explore the code with Read, Grep and Glob, then return the flow as JSON. You can\'t edit anything.',
+  'Someone is about to work on this project on a canvas. If what they mean is a part of the app people see, show it as a flow: its screens, in the order people go through them. Explore the code with Read, Grep and Glob, then return the flow as JSON. You can\'t edit anything.',
   '',
   '## What they want to work on',
   typed,
@@ -25,6 +25,7 @@ export const flowPrompt = (typed: string, headStart: string, images: readonly At
   '- Include every screen on the way, however many that is, and the few states that matter for the design. Leave out screens that aren\'t part of what they asked for.',
   ...FLOW_RULES,
   '- They may have asked for something the app doesn\'t have. If none of its screens are there yet, return `screens` and `arrows` empty: it is drawn as something new next. Don\'t put other screens in their place.',
+  '- Or for something that isn\'t screens at all: how something in the project works or comes about, or something to make that isn\'t a page of the app. Return `screens` and `arrows` empty then too, with a `title`: you draw it next, as whatever shows it best, so stop looking as soon as you can tell.',
   '- Evoke shows the screens themselves; you are asked to draw them after this.',
   '',
   '## What to return',
