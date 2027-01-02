@@ -12,8 +12,9 @@ import { MAX_IMAGE_BYTES, QUESTION_MAX, capturePaths, check, readCapture, repoFo
 import { DEFAULT_IGNORE, listRepoFiles } from '@evoke/facts';
 import { AgentStopped, sdkAgent, type Agent, type AskReply, type Asking, type Now, type Progress } from './agent';
 import { YOU_STOPPED } from './bridge';
-import { createDrawings } from './drawings';
-import { pictureDrawings } from './look';
+import { createDrawings, LIVE } from './drawings';
+import { LIVE_RULES } from './frame-page';
+import { closeLooks, pictureDrawings, tryDrawings, warmLooks } from './look';
 import { headCommit, writtenBetween } from './git';
 import { createLive } from './live';
 import { emptyFlow, makeFlow, type FlowMade, type Status } from './maker';
@@ -117,6 +118,8 @@ export type EvokeServer = {
 const DEFAULT_VIEWER = [new URL('../viewer/', import.meta.url), new URL('../../viewer/dist/', import.meta.url)]
   .map((u) => fileURLToPath(u))
   .find((dir) => fs.existsSync(path.join(dir, 'index.html'))) ?? fileURLToPath(new URL('../../viewer/dist/', import.meta.url));
+/** What a drawing with a script talks to the page through: built with the viewer (viewer/src/frame.ts). */
+const readRuntime = (viewerDir: string): string | null => { try { return fs.readFileSync(path.join(viewerDir, 'frame.js'), 'utf8'); } catch { return null; } };
 const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml',
   '.json': 'application/json', '.woff2': 'font/woff2', '.png': 'image/png', '.ico': 'image/x-icon', '.map': 'application/json',
@@ -238,7 +241,8 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       if (!shown && !ux.uses(capture)) dropCapture(root, capture);
     },
   });
-  const drawings = createDrawings({ root, agent, model: o.model, agentName: () => page.name, store, tell: (mapId) => ux.tell(mapId), every: o.live?.every });
+  const drawings = createDrawings({ root, agent, model: o.model, agentName: () => page.name, store, tell: (mapId) => ux.tell(mapId), every: o.live?.every, runtime: () => readRuntime(viewerDir) });
+  const drawingAt = (v: string) => `http://127.0.0.1:${port}/api/drawings/${v}${v.startsWith(LIVE) ? '' : `?t=${encodeURIComponent(token)}`}`;
   const ux = createUx({
     root, agent, model: o.model, edits: !!o.agentEdits, store, live, drawings, publish: publishMap,
     tell: (mapId, state) => broadcast({ type: 'ux', mapId, ux: state }),
@@ -274,7 +278,9 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       return true;
     },
     errorText: (err, signal) => endedBy(err, signal),
-    see: (which) => pictureDrawings(which, (v) => `http://127.0.0.1:${port}/api/drawings/${v}?t=${encodeURIComponent(token)}`),
+    see: (which, how) => pictureDrawings(which, drawingAt, how),
+    warm: warmLooks,
+    tries: (which, values) => tryDrawings(which, drawingAt, values),
     flows: () => flows(),
     start: (what, images) => startFlow(what, { images }),
   });
@@ -433,7 +439,8 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
     if (parts[0] === 'drawings' && parts.length === 2 && m === 'GET') {
       const doc = drawings.page(parts[1] ?? '', token);
       if (!doc) throw new HttpError(404, 'No such drawing.');
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'; sandbox allow-same-origin" });
+      const live = parts[1]!.startsWith(LIVE);
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'content-security-policy': live ? LIVE_RULES : "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; font-src 'self'; frame-ancestors 'self'; form-action 'none'; base-uri 'none'; sandbox allow-same-origin" });
       return void res.end(doc);
     }
     if (parts[0] === 'repo-asset' && parts.length === 1 && m === 'GET') {
@@ -441,6 +448,8 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       const image = repoImage(root, file);
       const asset = image.ok ? image : repoFont(root, file);
       if (!asset.ok) throw new HttpError(404, 'No such picture or font.');
+      // To a drawing with a script, which has no origin, a font of this repo is another's.
+      if (url.searchParams.has('k')) res.setHeader('access-control-allow-origin', '*');
       return sendFile(res, asset.path, asset.type);
     }
     // A picture they are about to say something with: the message then names it.
@@ -522,20 +531,20 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
     if (mapId && parts[2] === 'ux' && parts.length === 4 && m === 'POST') {
       const body = await readBody(req);
       const text = (v: unknown) => (typeof v === 'string' ? v : '');
-      const what: Record<string, () => void> = {
+      const what: Record<string, () => void | { name: string | null }> = {
         message: () => ux.message(mapId, body),
         take: () => ux.take(mapId, text(body.edit), text(body.name), text(body.flow)),
         undo: () => ux.undo(mapId, text(body.edit)),
         drop: () => ux.drop(mapId, text(body.edit)),
-        flow: () => ux.flow(mapId, body),
+        flow: () => ({ name: ux.flow(mapId, body) }),
+        set: () => ({ name: ux.set(mapId, body) }),
         describe: () => ux.describe(mapId, body),
         discard: () => ux.discard(mapId, text(body.flow)),
         focus: () => live.focus(mapId, text(body.box) || null),
       };
       const run = what[parts[3] ?? ''];
       if (!run) throw new HttpError(404, 'Not found.');
-      run();
-      return json(res, 202, { ok: true });
+      return json(res, 202, { ok: true, ...(run() ?? {}) });
     }
     throw new HttpError(404, 'Not found.');
   }
@@ -573,7 +582,9 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
         if (url.pathname.startsWith('/api/')) {
           // Pictures and drawings are loaded by the browser itself, which can't send a header, so these read-only routes also take the token in the URL.
           const picture = req.method === 'GET' && /^\/api\/(screens|repo-asset|drawings)(\/|$)/.test(url.pathname) && tokenOk(url.searchParams.get('t'));
-          if (!picture && !tokenOk(req.headers['x-evoke-token'])) throw new HttpError(401, 'Missing or wrong token. Open Evoke from the link it printed.');
+          // A drawing with a script goes by a name that is its key, and has one of its own for each of its files: what runs in it never holds the token.
+          const sealed = req.method === 'GET' && (url.pathname.startsWith(`/api/drawings/${LIVE}`) || (url.pathname === '/api/repo-asset' && drawings.opens(url.searchParams.get('file') ?? '', url.searchParams.get('k') ?? '')));
+          if (!picture && !sealed && !tokenOk(req.headers['x-evoke-token'])) throw new HttpError(401, 'Missing or wrong token. Open Evoke from the link it printed.');
           if (req.method !== 'GET' && !originOk(req)) throw new HttpError(403, 'Wrong origin.');
           return await api(req, res, url);
         }
@@ -665,6 +676,7 @@ export async function startServer(o: ServerOptions): Promise<EvokeServer> {
       }));
       await Promise.race([Promise.all(goodbyes), new Promise((r) => setTimeout(r, 500))]);
       for (const ws of clients) ws.terminate();
+      closeLooks();
       wss.close();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     })());

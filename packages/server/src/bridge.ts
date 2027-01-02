@@ -46,7 +46,7 @@ export type AtWork = {
   /** Takes what the person has said about this work that the agent hasn't heard yet. */
   said(): string[];
   /** Puts what it drew on the page, for a request that shows drawings; returns what came of it. */
-  draw?: (versions: unknown) => Drew;
+  draw?: (versions: unknown) => Promise<Drew>;
   /** Pictures of what it drew, for the same requests. */
   look?: AgentRequest['look'];
   /** It stopped without handing this in; `why` is a sentence for the person. */

@@ -219,7 +219,7 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         // The flow first, then its screens; with no look to go by, two of them to choose from.
         const looks = req.prompt.includes('- `look`, on a version') ? { Calm: newLook('#f4f1ea', '#23403a'), Loud: newLook('#ffd84d', '#1c1a17') } : { 'First idea': undefined };
         const versions = (full: boolean) => Object.entries(looks).map(([name, own]) => ({ name, flow: { ...(own ? { look: own } : {}), arrows: newArrows, screens: NEW.map((s) => newScreen(s, full)) } }));
-        req.draw?.(versions(false));
+        await req.draw?.(versions(false));
         await wait(3);
         return done({ concept: 'Here is a first version: [they get a link](box:invite) to share, and [see who it went to](box:shared). What should the friend get?', title: 'Inviting a friend', versions: versions(true) });
       }
@@ -290,7 +290,7 @@ export function bookingAgent(root: string, o: { pause?: number; asked?: AgentReq
         return done({ concept: say, drawings: { screens: [{ screen, from: chosen[0] }] } });
       }
       if (said.endsWith('?')) return done({ concept: /\bflow\b/.test(said) ? 'It reads well: [Pick a time](box:time) leads to [their details](box:details), and [the button](box:details "Finish booking") says what happens.' : 'It asks for only what the studio needs to reach them: [the phone number](box:details "555 0100") is for changes. [Pick a time](box:time) comes just before it.' });
-      if (words && to && screen && inDrawing(words)) req.draw?.([{ name: to.slice(0, 40), ...draws(words, to) }]);
+      if (words && to && screen && inDrawing(words)) await req.draw?.([{ name: to.slice(0, 40), ...draws(words, to) }]);
       await wait(3);
       const { files, say: concept } = reword(root, req.prompt);
       await wait(2);

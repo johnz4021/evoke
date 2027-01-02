@@ -1,6 +1,8 @@
 // Where a design page's screens go (ux-flow.tsx): left to right in the order people reach them. A column is one step
 // further in, so every arrow points right except one that goes back; the way most people take is the top row, and every
-// other way is a row below, in the columns of its own steps. It gets wide rather than tall, and is moved along.
+// other way is a row below, in the columns of its own steps. It gets wide rather than tall, and is moved along. Frames can be
+// of any size: a column is as wide as the widest in it, a row as tall as the tallest. Where they were put somewhere, by the
+// agent or by hand, that is where they are (`layoutPlaced`), and the arrows find their way between them.
 import { cornered, type Box, type Point } from './paths';
 import type { Flow } from './types';
 
@@ -9,9 +11,10 @@ export type Card = { w: number; picture: number; h: number };
 const NAME = 48;
 /** How wide a card is for each kind of app: a phone's is narrow and tall, so its words can still be read. */
 const WIDE = { phone: 216, tablet: 270, browser: 320, window: 320, terminal: 320 } as const;
-export function cardFor(d: { frame: keyof typeof WIDE; width: number; height: number } | null): Card {
+/** One that isn't in anything stands at its own size, one to one. (`cardOf` in the server's board.ts says the same to the agent.) */
+export function cardFor(d: { frame: keyof typeof WIDE | 'plain'; width: number; height: number } | null): Card {
   if (!d) return CARD;
-  const w = WIDE[d.frame];
+  const w = d.frame === 'plain' ? d.width + 3 : WIDE[d.frame];
   // Inside its border.
   const picture = Math.round(((w - 3) * d.height) / d.width);
   return { w, picture, h: picture + NAME };
@@ -180,16 +183,23 @@ function meet(a: Seg, b: Seg): { along: number; cross: boolean } {
  * The screens and arrows of a flow. The screens stand on a grid, so an arrow only ever runs between columns or between
  * rows: each takes the best of the few ways there are, the straight ones first, keeping its words off everything else.
  */
-export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
+export function layoutFlow(flow: Flow, card: Card = CARD, own: { cards?: Readonly<Record<string, Card>>; at?: Readonly<Record<string, { x: number; y: number }>> } = {}): FlowLayout {
   if (!flow.screens.length) return { boxes: {}, arrows: [], spots: [], branches: [] };
+  const cardOf = (id: string) => own.cards?.[id] ?? card;
+  if (own.at && flow.screens.some((s) => own.at![s.id])) return layoutPlaced(flow, cardOf, own.at);
   const { main, wayOf, ids, col } = waysIn(flow);
   // From one that is gone back to where the flow is now says nothing more, and would only run across it.
   const ways = joined(flow.arrows).filter((a) => a.from !== a.to && !(a.mark === 'gone' && wayOf(a.from) === GONE && col.get(a.to)! <= col.get(a.from)!));
   const row = rowsOf(ids, ways, col, wayOf);
   const rows = Math.max(...row.values()) + 1;
-  const X = (c: number) => c * (card.w + GAP);
-  const Y = (r: number) => r * (card.h + ROW);
-  const boxes: Record<string, Box> = Object.fromEntries(ids.map((id) => [id, { x: X(col.get(id)!), y: Y(row.get(id)!), w: card.w, h: card.h }]));
+  const most = (of: ReadonlyMap<string, number>, n: number, side: 'w' | 'h') => Math.max(0, ...ids.filter((id) => of.get(id) === n).map((id) => cardOf(id)[side])) || card[side];
+  const wide = Array.from({ length: Math.max(...col.values()) + 1 }, (_, c) => most(col, c, 'w'));
+  const tall = Array.from({ length: rows }, (_, r) => most(row, r, 'h'));
+  const upTo = (sizes: readonly number[], n: number, gap: number) => sizes.slice(0, n).reduce((a, b) => a + b + gap, 0);
+  const X = (c: number) => upTo(wide, c, GAP);
+  const Y = (r: number) => upTo(tall, r, ROW);
+  // In the middle of its column and its row, so what is on one row is joined straight.
+  const boxes: Record<string, Box> = Object.fromEntries(ids.map((id) => { const { w, h } = cardOf(id); const [c, r] = [col.get(id)!, row.get(id)!]; return [id, { x: X(c) + (wide[c]! - w) / 2, y: Y(r) + (tall[r]! - h) / 2, w, h }]; }));
   const cards = Object.values(boxes);
   /** Nothing stands on this row between these columns. */
   const open = (r: number, from: number, to: number) => !ids.some((id) => row.get(id) === r && col.get(id)! > from && col.get(id)! < to);
@@ -207,44 +217,47 @@ export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
   /** Arrows along the space above row `k` (below the last one too), and up and down beside a column, side by side. */
   const along = (k: number, n: number) => Y(k) - 26 - n * 14;
   const LANES = [0, 1, 2];
-  const middle = (r: number) => Y(r) + card.h / 2;
+  const middle = (r: number) => Y(r) + tall[r]! / 2;
   const mid = (a: number, b: number) => (a + b) / 2;
   const paths = (a: Way): Path[] => {
     const [ca, cb, ra, rb] = [col.get(a.from)!, col.get(a.to)!, row.get(a.from)!, row.get(a.to)!];
-    const [out, into] = [X(ca) + card.w, X(cb)];
+    const [ba, bb] = [boxes[a.from]!, boxes[a.to]!];
+    // Where the arrow leaves and arrives, and the sides of the columns it turns beside.
+    const [out, into] = [ba.x + ba.w, bb.x];
+    const [right, left] = [X(ca) + wide[ca]!, X(cb)];
     const [ya, yb] = [middle(ra), middle(rb)];
     const all: Path[] = [];
     if (cb > ca) {
-      const words = out + GAP / 2;
+      const words = right + GAP / 2;
       if (ra === rb && open(ra, ca, cb)) return [{ points: [[out, ya], [into, yb]], label: [words, ya], level: true, extra: 0 }];
       for (const n of LANES) {
-        const [early, late] = [out + 18 + n * 10, into - 30 - n * 10];
+        const [early, late] = [right + 18 + n * 10, left - 30 - n * 10];
         // Turning off at once and arriving straight; or going straight on and turning in at the end.
-        if (ra !== rb && open(rb, ca, cb)) all.push({ points: [[out, ya], [early, ya], [early, yb], [into, yb]], label: [out + GAP / 2 + 14, yb], level: true, extra: n * 20 + (rb > ra ? 0 : 60) });
+        if (ra !== rb && open(rb, ca, cb)) all.push({ points: [[out, ya], [early, ya], [early, yb], [into, yb]], label: [right + GAP / 2 + 14, yb], level: true, extra: n * 20 + (rb > ra ? 0 : 60) });
         if (ra !== rb && open(ra, ca, cb)) all.push({ points: [[out, ya], [late, ya], [late, yb], [into, yb]], label: [words - 14, ya], level: true, extra: n * 20 + (rb < ra ? 0 : 60) });
         for (let k = 0; k <= rows; k++) for (const m of LANES) {
           const y = along(k, m);
-          for (const at of [mid(early, Math.min(late, early + GAP + card.w)), mid(early, late), late - 80]) all.push({ points: [[out, ya], [early, ya], [early, y], [late, y], [late, yb], [into, yb]], label: [at, y], level: true, extra: 200 + (n + m) * 20 });
+          for (const at of [mid(early, Math.min(late, early + GAP + (wide[ca + 1] ?? 0))), mid(early, late), late - 80]) all.push({ points: [[out, ya], [early, ya], [early, y], [late, y], [late, yb], [into, yb]], label: [at, y], level: true, extra: 200 + (n + m) * 20 });
         }
       }
       return all;
     }
     // Back: out of the top or the bottom, along between the rows, and in from there.
-    const [xa, xb] = [mid(X(ca), out), mid(into, into + card.w)];
-    const side = (r: number, k: number) => (k === r ? Y(r) : Y(r) + card.h);
+    const [xa, xb] = [mid(ba.x, out), mid(into, into + bb.w)];
+    const side = (r: number, k: number, b: Box) => (k === r ? b.y : b.y + b.h);
     for (const ka of [ra, ra + 1]) for (const kb of [rb, rb + 1]) for (const n of LANES) for (const da of [0, 40, -40]) for (const db of [40, 0, -40]) {
       const [pa, pb] = [xa + da, xb + db];
       const extra = n * 20 + (Math.abs(da) + Math.abs(db)) / 4;
       if (ka === kb) {
         const y = along(ka, n);
-        if (pa === pb) all.push({ points: [[pa, side(ra, ka)], [pb, side(rb, kb)]], label: [pa, mid(side(ra, ka), side(rb, kb))], level: false, extra });
-        else all.push({ points: [[pa, side(ra, ka)], [pa, y], [pb, y], [pb, side(rb, kb)]], label: [mid(pa, pb), y], level: true, extra });
+        if (pa === pb) all.push({ points: [[pa, side(ra, ka, ba)], [pb, side(rb, kb, bb)]], label: [pa, mid(side(ra, ka, ba), side(rb, kb, bb))], level: false, extra });
+        else all.push({ points: [[pa, side(ra, ka, ba)], [pa, y], [pb, y], [pb, side(rb, kb, bb)]], label: [mid(pa, pb), y], level: true, extra });
         continue;
       }
-      for (const g of [into + card.w + 18 + n * 10, into - 30 - n * 10]) {
+      for (const g of [left + wide[cb]! + 18 + n * 10, left - 30 - n * 10]) {
         const [y1, y2] = [along(ka, n), along(kb, n)];
-        all.push({ points: [[pa, side(ra, ka)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb)]], label: [mid(pa, g), y1], level: true, extra: extra + 100 });
-        all.push({ points: [[pa, side(ra, ka)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb)]], label: [g, mid(y1, y2)], level: false, extra: extra + 120 });
+        all.push({ points: [[pa, side(ra, ka, ba)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb, bb)]], label: [mid(pa, g), y1], level: true, extra: extra + 100 });
+        all.push({ points: [[pa, side(ra, ka, ba)], [pa, y1], [g, y1], [g, y2], [pb, y2], [pb, side(rb, kb, bb)]], label: [g, mid(y1, y2)], level: false, extra: extra + 120 });
       }
     }
     return all;
@@ -296,6 +309,59 @@ export function layoutFlow(flow: Flow, card: Card = CARD): FlowLayout {
   return {
     boxes, arrows, branches: main ? [...new Set(named.map((n) => n.way!))] : [],
     spots: [...arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y, ...(a.mark === 'gone' ? { gone: true as const } : {}) })), ...ends],
+  };
+}
+
+/** Frames where they were put, and what wasn't in a row under them. An arrow leaves the side that faces where it goes. */
+function layoutPlaced(flow: Flow, cardOf: (id: string) => Card, at: Readonly<Record<string, { x: number; y: number }>>): FlowLayout {
+  const boxes: Record<string, Box> = {};
+  for (const s of flow.screens) { const p = at[s.id]; const c = cardOf(s.id); if (p) boxes[s.id] = { x: p.x, y: p.y, w: c.w, h: c.h }; }
+  const placed = Object.values(boxes);
+  let [x, y] = [Math.min(...placed.map((b) => b.x)), Math.max(...placed.map((b) => b.y + b.h)) + ROW];
+  for (const s of flow.screens) if (!boxes[s.id]) { const c = cardOf(s.id); boxes[s.id] = { x, y, w: c.w, h: c.h }; x += c.w + 80; }
+
+  const cards = Object.entries(boxes);
+  const ways = joined(flow.arrows).filter((a) => a.from !== a.to && boxes[a.from] && boxes[a.to]);
+  const taken: Box[] = [];
+  const arrows = ways.map((a) => {
+    const [p, q] = [boxes[a.from]!, boxes[a.to]!];
+    const [pc, qc]: [Point, Point] = [[p.x + p.w / 2, p.y + p.h / 2], [q.x + q.w / 2, q.y + q.h / 2]];
+    const all: { points: Point[]; label: Point; level: boolean }[] = [];
+    const step = (from: Point, to: Point, across: boolean) => {
+      const even = Math.abs(across ? from[1] - to[1] : from[0] - to[0]) < 2;
+      for (const t of even ? [0.5] : [0.5, 0.25, 0.75]) {
+        const m = across ? from[0] + (to[0] - from[0]) * t : from[1] + (to[1] - from[1]) * t;
+        const points: Point[] = even ? [from, to] : across ? [from, [m, from[1]], [m, to[1]], to] : [from, [from[0], m], [to[0], m], to];
+        all.push({ points, label: even ? [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2] : across ? [m, (from[1] + to[1]) / 2] : [(from[0] + to[0]) / 2, m], level: even ? across : !across });
+      }
+    };
+    // Straight across where they face each other over some of their height; else from their middles.
+    const share = (a0: number, a1: number, b0: number, b1: number, ca: number, cb: number): [number, number] => { const [lo, hi] = [Math.max(a0, b0), Math.min(a1, b1)]; return hi - lo > 40 ? [(lo + hi) / 2, (lo + hi) / 2] : [ca, cb]; };
+    if (q.x >= p.x + p.w || p.x >= q.x + q.w) {
+      const [ya, yb] = share(p.y, p.y + p.h, q.y, q.y + q.h, pc[1], qc[1]);
+      const on = q.x >= p.x + p.w;
+      step([on ? p.x + p.w : p.x, ya], [on ? q.x : q.x + q.w, yb], true);
+    }
+    if (q.y >= p.y + p.h || p.y >= q.y + q.h) {
+      const [xa, xb] = share(p.x, p.x + p.w, q.x, q.x + q.w, pc[0], qc[0]);
+      const down = q.y >= p.y + p.h;
+      step([xa, down ? p.y + p.h : p.y], [xb, down ? q.y : q.y + q.h], false);
+    }
+    // On top of each other: from middle to middle, for as long as that lasts.
+    if (!all.length) all.push({ points: [pc, qc], label: [(pc[0] + qc[0]) / 2, (pc[1] + qc[1]) / 2], level: true });
+    const cost = (w: (typeof all)[number]) => {
+      const label = words(w.label, w.level);
+      return w.points.length * 40 + segs(w.points).reduce((n, g) => n + (g[2] - g[0] + g[3] - g[1]) * 0.4 + cards.filter(([id, b]) => id !== a.from && id !== a.to && over(boxOf(g), b)).length * 2500, 0)
+        + cards.filter(([, b]) => over(label, b)).length * 900 + taken.filter((t) => over(label, t)).length * 1500;
+    };
+    const best = all.reduce((m, w) => (cost(w) < cost(m) ? w : m));
+    taken.push(words(best.label, best.level));
+    return { id: a.id, from: a.from, to: a.to, label: a.label, branch: a.branch, mark: a.mark ?? null, d: cornered(best.points, 18)[0], at: { x: best.label[0], y: best.label[1] }, level: best.level, back: false };
+  });
+  const main = flow.screens.some((s) => !s.branch && s.mark !== 'gone');
+  return {
+    boxes, arrows, branches: main ? [...new Set([...flow.screens.map((s) => s.branch), ...ways.map((a) => a.branch)].filter((b): b is string => !!b))] : [],
+    spots: arrows.map((a) => ({ id: `on-${a.id}`, after: a.from, before: a.to, x: a.at.x, y: a.at.y, ...(a.mark === 'gone' ? { gone: true as const } : {}) })),
   };
 }
 

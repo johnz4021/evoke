@@ -1,7 +1,7 @@
 // What the agent must return, as JSON Schema for structured output. Output is still validated with zod after it comes
 // back, and a flow with `parseMap` and the checker.
 import { z } from 'zod';
-import { Branch, Evidence, FrameKind } from '@evoke/core';
+import { Branch, Evidence, FrameKind, FrameSize } from '@evoke/core';
 import { AppPlan } from './app-plan';
 
 /** Keywords some structured-output validators reject; zod enforces them after the fact anyway. */
@@ -52,7 +52,9 @@ export type RawFix = z.output<typeof RawFix>;
 
 /** The look screens share. */
 const Look = z.object({ frame: FrameKind.optional(), /** The whole stylesheet. */ css: z.string().optional(), /** CSS added to the one there is. */ add: z.string().optional() });
-/** Changes to a drawing's HTML. `all`: everywhere it is, not only in one place. */
+/** What a drawing can have of its own besides its HTML: a script, and a frame and size that aren't those of the app's screens. */
+const Own = { script: z.string().min(1).optional(), frame: FrameKind.optional(), size: FrameSize.optional() };
+/** Changes to a drawing's HTML, and its script. `all`: everywhere it is, not only in one place. */
 const DrawingEdits = z.array(z.object({ find: z.string().min(1), replace: z.string(), all: z.boolean().optional() })).max(40);
 /**
  * Drawings of an app's screens (drawings.ts): the look they share, and each screen as HTML, or changes to the HTML it
@@ -70,6 +72,7 @@ export const RawDrawings = z.object({
         edits: DrawingEdits.optional(),
         files: z.array(z.string().min(1)).max(30).optional(),
         light: z.boolean().optional(),
+        ...Own,
       }),
     )
     .default([]),
@@ -83,11 +86,16 @@ const Drawing = {
   edits: DrawingEdits.optional(),
   css: z.string().optional(),
   light: z.boolean().optional(),
+  ...Own,
 };
 /** The flow as it could be: every way there is in it, and the screens the app doesn't have. What differs, flow.ts works out. */
 const RawFlow = z.object({
   /** How its screens look, where the app has no look of its own yet. Without one it looks like the version on show. */
   look: Look.optional(),
+  /** What its frames share, by name, and what each starts as. */
+  values: z.record(z.string(), z.unknown()).optional(),
+  /** Where frames stand on the canvas, by id: their top left corner. Those left out, and all of them without this, go where the arrows put them. */
+  at: z.record(z.string(), z.object({ x: z.number(), y: z.number() })).optional(),
   arrows: z.array(z.object({ from: z.string().min(1), to: z.string().min(1), label: z.string().max(80).optional(), branch: z.string().max(60).optional() })).default([]),
   screens: z.array(z.object({ id: ID, name: z.string().min(1).max(60), about: z.string().max(1000).default(''), branch: z.string().max(60).optional(), ...Drawing })).default([]),
 });
@@ -102,7 +110,22 @@ export const RawVersion = z.object({
 });
 export type RawVersion = z.output<typeof RawVersion>;
 /** Which drawings the agent wants to see (`evoke_look`). */
-export const RawLook = z.object({ version: z.string().optional(), screens: z.array(z.string()).optional() });
+export const RawLook = z.object({
+  version: z.string().optional(),
+  screens: z.array(z.string()).optional(),
+  /** What to do in them first, as a person would, one after the other (look.ts). */
+  do: z.array(z.object({
+    screen: z.string().optional(),
+    click: z.string().optional(),
+    drag: z.string().optional(), to: z.string().optional(), by: z.tuple([z.number(), z.number()]).optional(),
+    type: z.string().max(500).optional(),
+    key: z.string().max(20).optional(), hold: z.number().min(0).max(5000).optional(),
+    set: z.record(z.string(), z.unknown()).optional(),
+    wait: z.number().min(0).max(10_000).optional(),
+    see: z.boolean().optional(),
+  })).max(30).optional(),
+});
+export type LookStep = NonNullable<z.output<typeof RawLook>['do']>[number];
 export const RawVersions = z.array(RawVersion).min(1).max(6);
 /** What a message on the design page comes back with: the reply, and whatever was drawn or changed for it. */
 const DesignReply = z.object({

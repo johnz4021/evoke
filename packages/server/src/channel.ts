@@ -320,17 +320,19 @@ export function createChannel(o: ChannelOptions) {
         case 'evoke_draw': {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
           if (!at?.draw) return text(at ? 'This request has no canvas to draw on. Return what it asks for.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
-          const { problems, shown } = at.draw(args.versions);
+          const { problems, shown } = await at.draw(args.versions);
           if (problems.length) return text([shown.length ? 'What could be shown is on the canvas. Put these right and draw them again, under the same name (what is there already stays):' : 'Not shown yet. Put these right and draw them again:', ...problems.map((p) => `- ${p}`), ...shown].join('\n'), true);
           return text(['It is on the canvas. Carry on with the request.', ...shown].join('\n'));
         }
         case 'evoke_look': {
           const at = bridge.inHand().find((e) => e.id === args.request_id);
           if (!at?.look) return text(at ? 'This request has no canvas with drawings to look at.' : 'No such request is being worked on. It may have been answered already, or stopped.', true);
-          const got = await at.look({ version: args.version, screens: args.screens });
+          const got = await at.look({ version: args.version, screens: args.screens, ...(args.do ? { do: args.do } : {}) });
           if ('problem' in got) return text(got.problem, true);
           return { content: [
             ...got.pictures.flatMap((p) => [{ type: 'text' as const, text: p.name }, { type: 'image' as const, data: p.png, mimeType: 'image/png' }]),
+            ...(got.notes.length ? [{ type: 'text' as const, text: got.notes.join('\n') }] : []),
+            ...(got.values ? [{ type: 'text' as const, text: `The values they share, after that: ${JSON.stringify(got.values).slice(0, 4000)}` }] : []),
             ...(got.left.length ? [{ type: 'text' as const, text: `Not pictured, ${got.pictures.length} at a time is the most: ${got.left.join(', ')}.` }] : []),
           ] };
         }

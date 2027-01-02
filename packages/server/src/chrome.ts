@@ -36,6 +36,10 @@ export type Chrome = {
   on(sessionId: string, listener: (method: string, params: Params) => void): void;
   /** A blank tab in a profile of its own (its cookies and storage are no other tab's); returns its session. */
   tab(): Promise<string>;
+  /** Closes a tab, and its profile with it. */
+  shut(sessionId: string): Promise<void>;
+  /** Whether it is still there. */
+  alive(): boolean;
   close(): void;
 };
 
@@ -83,6 +87,7 @@ export async function openChrome(o: { width: number; height: number; args?: stri
       ws.once('error', reject);
     });
     let n = 0;
+    const contexts = new Map<string, unknown>();
     const listeners = new Map<string, ((method: string, params: Params) => void)[]>();
     ws.on('message', (data) => {
       const m = JSON.parse(String(data)) as { id?: number; method?: string; params?: Params; sessionId?: string; result?: Params; error?: { message: string } };
@@ -106,10 +111,18 @@ export async function openChrome(o: { width: number; height: number; args?: stri
         const { browserContextId } = await send('Target.createBrowserContext', { disposeOnDetach: true });
         const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
         const { sessionId } = (await send('Target.attachToTarget', { targetId, flatten: true })) as { sessionId: string };
+        contexts.set(sessionId, browserContextId);
         await send('Page.enable', {}, sessionId);
         await send('Emulation.setDeviceMetricsOverride', { width: o.width, height: o.height, deviceScaleFactor: 1, mobile: false }, sessionId);
         return sessionId;
       },
+      async shut(sessionId) {
+        const browserContextId = contexts.get(sessionId);
+        contexts.delete(sessionId);
+        listeners.delete(sessionId);
+        if (browserContextId) await send('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+      },
+      alive: () => child.exitCode === null && ws.readyState === WebSocket.OPEN,
       close,
     };
   } catch (err) {

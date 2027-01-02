@@ -3,6 +3,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parseMap, removeFromMap, slugify, type CodeMap } from '@evoke/core';
+import type { Board } from './board';
 import type { FlowVersion, UxEdit } from './ux';
 
 export type MapMeta = {
@@ -20,7 +21,7 @@ export type MapMeta = {
   ux?: true;
 };
 /** The person's own versions of the flow, and what was said and done on its page. */
-export type SavedUx = { yours: FlowVersion[]; edits: UxEdit[] };
+export type SavedUx = { yours: FlowVersion[]; edits: UxEdit[]; /** What the frames of the flow as it is share, and where they stand. */ board?: Board };
 export type StoredMap = { meta: MapMeta; map: CodeMap; ux?: SavedUx };
 
 const ID = /^[a-z0-9-]{1,80}$/;
@@ -101,7 +102,8 @@ export function createStore(root: string) {
       // A hand-edited file loses only what doesn't look right.
       const list = <T extends { id: string }>(x: T[] | undefined): T[] => (Array.isArray(x) ? x.filter((i) => i && typeof i.id === 'string') : []);
       const yours = (Array.isArray(raw.ux?.yours) ? raw.ux.yours : []).filter((v) => typeof v?.name === 'string' && [v.change?.add, v.change?.gone, v.change?.link, v.change?.cut].every(Array.isArray));
-      return { meta: raw.meta, map: parsed.map, ux: { yours, edits: list(raw.ux?.edits) } };
+      const board = raw.ux?.board;
+      return { meta: raw.meta, map: parsed.map, ux: { yours, edits: list(raw.ux?.edits), ...(board && typeof board === 'object' && !Array.isArray(board) ? { board } : {}) } };
     },
     save(stored: StoredMap): void {
       ensure();

@@ -7,8 +7,8 @@ import * as path from 'node:path';
 import { repoImage } from '@evoke/core';
 
 export const IMAGES_DIR = '.evoke/images';
-/** A picture they attached: where it is, from the repo's root, and what the file was called. */
-export type Attached = { file: string; name: string };
+export { imageList, type Attached } from './about';
+import type { Attached } from './about';
 
 /** What kind of picture these bytes are, going by the bytes: a file's name can say anything. */
 export function pictureKind(b: Buffer): 'png' | 'jpg' | 'gif' | 'webp' | 'svg' | null {
@@ -43,8 +43,3 @@ export function attachedTo(root: string, raw: unknown): Attached[] | null {
   }
   return out;
 }
-
-/** What a picture is called when it is pasted: that says nothing about it. */
-const NAMELESS = /^(image|blob|clipboard)?(\.\w+)?$/i;
-/** The pictures by where they are, for the agent. */
-export const imageList = (images: readonly Attached[]): string => images.map((i) => `\`${i.file}\`${NAMELESS.test(i.name) ? '' : ` ("${i.name}")`}`).join(', ');

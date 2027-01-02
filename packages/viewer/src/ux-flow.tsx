@@ -3,10 +3,11 @@
 // another place, or pull an arrow out of its side to another screen, or to an empty place to say what is there. What is changed here makes a version of the flow (flow.ts
 // on the server), shown like the agent's own: what is new dashed, what is gone still there but faint.
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
+import { BaseEdge, Handle, MarkerType, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore, type Edge, type EdgeProps, type Node, type NodeProps } from '@xyflow/react';
 import { ScreenThumb, type Shot } from './screen';
 import { Drawn } from './drawn';
 import { findPart } from './drawn-parts';
+import { isLive } from './frame-talk';
 import { AskHere } from './ask-here';
 import type { Attach } from './attach';
 import { shiftFor, viewFor, type Look } from './ux-look';
@@ -15,7 +16,10 @@ import { askedText, pick, type Asked } from './ux-state';
 import type { DrawingsState, Flow, FlowScreen } from './types';
 
 /** One thing changed in the flow by hand. */
-export type FlowEdit = { do: 'move'; screen: string; after: string | null; before: string | null } | { do: 'remove' | 'restore'; screen: string } | { do: 'connect' | 'disconnect'; from: string; to: string };
+export type FlowEdit = { do: 'place'; screen: string; x: number; y: number; /** Where all of them stand. */ at: Places } | { do: 'move'; screen: string; after: string | null; before: string | null } | { do: 'remove' | 'restore'; screen: string } | { do: 'connect' | 'disconnect'; from: string; to: string };
+
+/** Where frames were put, by id. */
+export type Places = Readonly<Record<string, { x: number; y: number }>>;
 
 const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean).join(' ');
 
@@ -23,8 +27,10 @@ const cls = (...xs: (string | false | null | undefined)[]) => xs.filter(Boolean)
 export type CardState = {
   /** Its picture, where the running app is shown. */
   show: Shot | null;
-  /** Its drawing, by name. */
+  /** Its drawing, by name, what that is made in, and how big that makes its card. */
   drawn: string | null;
+  at: Size | null;
+  size: Card;
   /** Why there is neither. */
   empty: string;
   /** Its code was changed since it was drawn. */
@@ -47,14 +53,20 @@ const useLooks = (id: string) => {
   return { named: hint?.id === id || on.some((l) => l.id === id), marks, hint: hint?.id === id ? hint.part : null };
 };
 
-type CardData = { screen: FlowScreen; card: CardState; size: Card; drawnAt: Size | null; colour: number; still: boolean; picked: boolean; onEdit: (e: FlowEdit) => void; onPull: (id: string) => void };
+/** From this share of its own size on, a drawing with a script takes the pointer; smaller, a click opens it. */
+const OPERABLE = 0.45;
+
+type CardData = { screen: FlowScreen; card: CardState; colour: number; still: boolean; picked: boolean; onEdit: (e: FlowEdit) => void; onPull: (id: string) => void };
 const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>) {
-  const { screen, card, colour, size, drawnAt } = data;
+  const { screen, card, colour } = data;
+  const { size, at: drawnAt } = card;
+  const live = !!card.drawn && isLive(card.drawn);
+  const big = useStore((s) => live && !!drawnAt && (s.transform[2] * (size.w - 3)) / drawnAt.width >= OPERABLE);
   const { named, marks, hint } = useLooks(screen.id);
   const gone = screen.mark === 'gone';
   const out = gone ? `Put “${screen.name}” back` : `Take “${screen.name}” out of the flow`;
   return (
-    <div className={cls('ux-card', screen.mark && `ux-${screen.mark}`, colour > 0 && `ux-way-${colour}`, card.busy && 'ux-busy', named && 'ux-named', data.picked && 'ux-picked')} style={{ width: size.w, height: size.h }}>
+    <div className={cls('ux-card', live && big && 'ux-live', screen.mark && `ux-${screen.mark}`, colour > 0 && `ux-way-${colour}`, card.busy && 'ux-busy', named && 'ux-named', data.picked && 'ux-picked')} style={{ width: size.w, height: size.h }}>
       <Handle type="target" position={Position.Left} className="handle" isConnectable={false} />
       <Handle
         type="source" position={Position.Right} className={data.still || gone ? 'handle' : 'ux-port'} isConnectable={!data.still && !gone}
@@ -62,7 +74,7 @@ const ScreenCard = memo(function ScreenCard({ data }: NodeProps<Node<CardData>>)
       />
       <div className="ux-picture" style={{ height: size.picture }}>
         {card.show ? <ScreenThumb show={card.show} name={screen.name} />
-          : card.drawn && drawnAt ? <Drawn v={card.drawn} width={drawnAt.width} height={drawnAt.height} label={`The screen “${screen.name}”, drawn from the code`} marks={marks} hint={hint} />
+          : card.drawn && drawnAt ? <Drawn v={card.drawn} width={drawnAt.width} height={drawnAt.height} label={screen.name} operate={big && !gone} marks={marks} hint={hint} />
           : <NotYet waiting={!!card.busy}>{card.busy ? '' : card.empty}</NotYet>}
         {card.busy && <span className="ux-chip ux-chip-busy"><i className="building-dot" aria-hidden="true" />{card.busy}</span>}
         {!card.busy && card.broken && <span className="ux-chip ux-chip-off" title={card.broken}>Can’t be shown now</span>}
@@ -115,9 +127,8 @@ const MOST = 3;
 type Props = {
   flow: Flow;
   cards: Record<string, CardState>;
-  /** How big a card is, and the size its drawing is made at. */
-  size: Card;
-  drawnAt: Size | null;
+  /** Where they were put; without it, they go where the arrows put them. */
+  at: Places | undefined;
   /** Nothing in it can be changed now. */
   still: boolean;
   /** Nothing can be said here either. */
@@ -138,15 +149,15 @@ type Props = {
 };
 
 /** Where everything goes, worked out again only when the flow itself is another. */
-function useLayout(flow: Flow, size: Card): FlowLayout {
-  const shape = JSON.stringify([flow.screens.map((s) => [s.id, s.branch, s.mark]), flow.arrows, size]);
+function useLayout(flow: Flow, cards: Readonly<Record<string, Card>>, at: Places | undefined): FlowLayout {
+  const shape = JSON.stringify([flow.screens.map((s) => [s.id, s.branch, s.mark, cards[s.id]]), flow.arrows, at]);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => layoutFlow(flow, size), [shape]);
+  return useMemo(() => layoutFlow(flow, Object.values(cards)[0], { cards, at }), [shape]);
 }
 
 /** A flow so small that only its shape shows, with what a version of it changes. */
-export function FlowThumb({ flow, size }: { flow: Flow; size: Card }) {
-  const { boxes, arrows } = useLayout(flow, size);
+export function FlowThumb({ flow, cards, at }: { flow: Flow; cards: Readonly<Record<string, Card>>; at: Places | undefined }) {
+  const { boxes, arrows } = useLayout(flow, cards, at);
   const all = Object.values(boxes);
   const [x, y] = [Math.min(...all.map((b) => b.x)) - 60, Math.min(...all.map((b) => b.y)) - 60];
   const [w, h] = [Math.max(...all.map((b) => b.x + b.w)) + 60 - x, Math.max(...all.map((b) => b.y + b.h)) + 60 - y];
@@ -159,10 +170,13 @@ export function FlowThumb({ flow, size }: { flow: Flow; size: Card }) {
   );
 }
 
-function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, onSay, attach, onOpen, onEdit, onMoved, onAway }: Props) {
+function Canvas({ flow, cards, at: places, still, mute, look, asking, onAsk, onSay, attach, onOpen, onEdit, onMoved, onAway }: Props) {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<{ id: string; x: number; y: number; spot: Spot | null } | null>(null);
-  const layout = useLayout(flow, size);
+  const sizes = useMemo(() => Object.fromEntries(Object.entries(cards).map(([id, c]) => [id, c.size])), [cards]);
+  const layout = useLayout(flow, sizes, places);
+  /** Moving one puts it there, rather than somewhere else in the order. */
+  const placed = !!places && flow.screens.some((s) => places[s.id]);
   const count = Object.keys(layout.boxes).length;
   const frame = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState({ w: 0, h: 0 });
@@ -187,7 +201,7 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
   // At first, and when screens were added or taken out: moving a screen leaves the view where it is. When the window is
   // resized too, unless they have been somewhere else since.
   const been = useRef(false);
-  const screens = `${count} ${size.h}`;
+  const screens = `${count} ${placed} ${Math.max(0, ...Object.values(sizes).map((c) => c.h))}`;
   const shown = useRef('');
   useEffect(() => {
     if (!room.w || (been.current && shown.current === screens)) return;
@@ -206,20 +220,21 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
     been.current = true;
     setWhole(false);
     const ids = [...new Set(look.at.map((l) => l.id))].filter((id) => layout.boxes[id]);
-    const box = (id: string) => ({ x: layout.boxes[id]!.x, y: layout.boxes[id]!.y, w: size.w, h: size.h });
+    const box = (id: string) => ({ x: layout.boxes[id]!.x, y: layout.boxes[id]!.y, w: layout.boxes[id]!.w, h: layout.boxes[id]!.h });
     const partOf = (l: Look | undefined) => {
+      const [size, drawnAt] = [l && cards[l.id]?.size, l && cards[l.id]?.at];
       const doc = l?.part && drawnAt ? frame.current?.querySelector<HTMLIFrameElement>(`.react-flow__node[data-id="${CSS.escape(l.id)}"] iframe`)?.contentDocument : null;
       const r = doc?.body ? findPart(doc, l!.part!) : null;
-      if (!r || !drawnAt) return null;
+      if (!r || !drawnAt || !size) return null;
       const [k, b, down] = [size.w / drawnAt.width, box(l!.id), shiftFor(r, drawnAt.height, doc!.documentElement.scrollHeight)];
       return { x: b.x + r.x * k, y: b.y + (r.y - down) * k, w: r.w * k, h: r.h * k };
     };
-    const see = (some: string[], part: ReturnType<typeof partOf>) => viewFor({ boxes: some.map(box), part, room, most: Math.min(MOST, drawnAt ? drawnAt.width / size.w : 1.6), least: READABLE });
+    const see = (some: string[], part: ReturnType<typeof partOf>) => viewFor({ boxes: some.map(box), part, room, most: Math.min(MOST, ...some.map((id) => { const c = cards[id]; return c?.at ? Math.max(1, c.at.width / c.size.w) : 1.6; })), least: READABLE });
     const one = look.at.length === 1 ? partOf(look.at[0]) : null;
     // Too far apart to be read together: the first one.
     const view = see(ids, one) ?? see(ids.slice(0, 1), look.at.filter((l) => l.id === ids[0]).length === 1 ? partOf(look.at.find((l) => l.id === ids[0])) : null);
     if (view) void rf.setViewport(view, { duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 550 });
-  }, [look, layout, room, rf, size, drawnAt]);
+  }, [look, layout, room, rf, cards]);
 
   /** A place out of this screen, on a way of its own: where they let go of its arrow, or beside it. */
   const pull = useCallback((id: string, at?: { x: number; y: number }) => {
@@ -268,18 +283,18 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
         const b = layout.boxes[s.id];
         const card = cards[s.id];
         if (!b || !card) return [];
-        return [{ id: s.id, type: 'screen', ...sized(size.w, size.h), position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, size, drawnAt, colour: colourOf(s.branch), still, picked: !!asking && 'picked' in asking && asking.picked.includes(s.id), onEdit, onPull: pull }, draggable: !still && s.mark !== 'gone', zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
+        return [{ id: s.id, type: 'screen', ...sized(b.w, b.h), position: drag?.id === s.id ? { x: drag.x, y: drag.y } : { x: b.x, y: b.y }, data: { screen: s, card, colour: colourOf(s.branch), still, picked: !!asking && 'picked' in asking && asking.picked.includes(s.id), onEdit, onPull: pull }, draggable: !still && s.mark !== 'gone', zIndex: drag?.id === s.id ? 20 : 3, className: drag?.id === s.id ? 'ux-dragged' : undefined, ariaLabel: `${s.name}. Open this screen` }];
       }),
       ...layout.spots.map((p) => {
         const arrow = layout.arrows.find((a) => `on-${a.id}` === p.id);
         const own = !!drag && (p.after === drag.id || p.before === drag.id);
         const out = flow.screens.some((s) => s.mark === 'gone' && (s.id === p.after || s.id === p.before));
-        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, back: !!arrow?.back, out, dragging: !!drag && !own && !p.gone, target: drag?.spot?.id === p.id, asked: !!asking && 'id' in asking && asking.id === p.id, onAsk, onEdit }, hidden: mute && !arrow, className: cls(still && 'ux-still', mute && 'ux-mute') };
+        return { id: `spot:${p.id}`, type: 'spot', ...sized(SPOT, SPOT), position: { x: p.x, y: p.y }, origin: [0.5, 0.5] as [number, number], draggable: false, selectable: false, focusable: false, zIndex: drag ? 30 : 5, data: { spot: p, label: arrow?.label ?? null, level: arrow?.level ?? true, back: !!arrow?.back, out, dragging: !!drag && !placed && !own && !p.gone, target: drag?.spot?.id === p.id, asked: !!asking && 'id' in asking && asking.id === p.id, onAsk, onEdit }, hidden: mute && !arrow, className: cls(still && 'ux-still', mute && 'ux-mute') };
       }),
     ];
     const edges: Edge[] = layout.arrows.map((a) => ({ id: a.id, source: a.from, target: a.to, type: 'way', data: { d: a.d, mark: a.mark, back: a.back }, className: a.branch && a.mark !== 'gone' ? `ux-way-${colourOf(a.branch)}` : undefined, markerEnd: { type: MarkerType.ArrowClosed, width: 18, height: 18, color: a.mark === 'new' ? 'var(--ai)' : a.mark === 'gone' ? 'var(--line-strong)' : 'var(--path)' }, selectable: false, focusable: false }));
     return { nodes, edges };
-  }, [layout, flow, cards, size, drawnAt, drag, still, mute, asking, onEdit, onAsk, pull]);
+  }, [layout, flow, cards, drag, still, mute, asking, onEdit, onAsk, pull, placed]);
 
   // Where the pointer is, which is what people aim with (and, when they let go, it can be further on than the card).
   const pointer = (e: MouseEvent | TouchEvent | React.MouseEvent) => {
@@ -287,7 +302,7 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
     return at ? { x: at.clientX, y: at.clientY } : null;
   };
   const over = (e: MouseEvent | TouchEvent | React.MouseEvent, id: string) => {
-    const at = pointer(e);
+    const at = placed ? null : pointer(e);
     return at ? spotFor(layout.spots, id, rf.screenToFlowPosition(at)) : null;
   };
   /** An arrow pulled out of a screen: from where, until it is let go on another screen, or beside them all. */
@@ -307,14 +322,15 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
   return (
     <>
     <ReactFlow
-      ref={frame}
+      ref={frame} className={drag ? 'ux-moving' : undefined}
       nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
       minZoom={0.02} maxZoom={MOST} zIndexMode="manual" nodeDragThreshold={6} nodesConnectable={!still} connectOnClick={false} elementsSelectable={false}
       onConnectStart={(e) => { pulled.current = pointer(e); frame.current?.classList.add('ux-pulling'); }}
       onConnectEnd={(e, s) => letGo(e, s.fromNode?.id)}
       // Two fingers move it, a pinch (or Ctrl or Cmd with the wheel) zooms.
       panOnScroll zoomOnScroll={false} zoomOnPinch proOptions={{ hideAttribution: true }}
-      onMoveStart={(e) => { if (e) { been.current = true; onMoved(); setWhole(false); } }}
+      onMoveStart={(e) => { frame.current?.classList.add('ux-moving'); if (e) { been.current = true; onMoved(); setWhole(false); } }}
+      onMoveEnd={() => frame.current?.classList.remove('ux-moving')}
       // Outlines stay as thin as they are, however close it goes.
       onMove={(_, v) => frame.current?.style.setProperty('--thin', String(1 / Math.max(1, v.zoom)))}
       // What they were typing is kept; an empty box goes.
@@ -328,7 +344,8 @@ function Canvas({ flow, cards, size, drawnAt, still, mute, look, asking, onAsk, 
       }}
       onNodeDragStop={(e, n) => {
         const spot = over(e, n.id);
-        if (spot) onEdit({ do: 'move', screen: n.id, after: spot.after, before: spot.before });
+        if (placed) onEdit({ do: 'place', screen: n.id, x: n.position.x, y: n.position.y, at: Object.fromEntries(Object.entries(layout.boxes).map(([id, b]) => [id, { x: b.x, y: b.y }])) });
+        else if (spot) onEdit({ do: 'move', screen: n.id, after: spot.after, before: spot.before });
         setDrag(null);
       }}
       onNodeDoubleClick={(e) => e.preventDefault()}

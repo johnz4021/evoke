@@ -1,6 +1,7 @@
 // What a design page (ux.tsx) knows, and how it changes with what the server says.
 import type { JobInfo } from './api';
 import { DEFAULT_AGENT } from './asking';
+import type { Size } from './ux-flow';
 import type { Spot } from './ux-layout';
 import type { CheckReport, Flow, FlowView, MapMeta, PageAgent, Pictures, ServerEvent, UxState, UxTurn } from './types';
 
@@ -42,6 +43,13 @@ export const flowsIn = (ux: Pick<UxState, 'yours' | 'edits'>): FlowVersion[] => 
 export function flowsOffered(ux: Pick<UxState, 'yours' | 'edits' | 'offered'>, on: OnFlow | null): FlowVersion[] {
   const turn = on?.turn ?? ux.offered;
   return [...theirs(ux), ...ux.edits.filter((e) => e.id === turn).flatMap(drawnIn)];
+}
+/** What a screen's drawing is made in: its own frame and size, or those of the others. */
+export function sizeIn(ux: Pick<UxState, 'drawings'>, v: Pick<FlowView, 'size' | 'sizes'> | null, id: string): Size | null {
+  const all = v?.size ?? ux.drawings;
+  const own = v?.sizes[id] ?? ux.drawings?.screens[id]?.size;
+  const s = own ?? all;
+  return s ? { frame: s.frame, width: s.width, height: s.height } : null;
 }
 /** Where nothing is in the code yet, a version of the flow is all there is to look at: the first there is to choose from. */
 export const firstFlow = (ux: Pick<UxState, 'flow' | 'yours' | 'edits' | 'offered'>): OnFlow | null => {

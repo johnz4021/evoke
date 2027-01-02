@@ -3,7 +3,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && npm run frame",
+    "frame": "esbuild src/frame.ts --bundle --minify --format=iife --target=es2022 --outfile=dist/frame.js",
+    "artifact": "vite build -c vite.artifact.config.ts",
     "dev": "vite",
     "test": "vitest run"
   },
